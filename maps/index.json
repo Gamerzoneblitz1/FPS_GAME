@@ -10,7 +10,9 @@
       "background": "#9fc9ff",
       "fogDensity": 0.004,
       "stepHeight": 0.8,
-      "modes": ["dm"]
+      "modes": [
+        "dm"
+      ]
     },
     {
       "id": "mirage",
@@ -20,7 +22,26 @@
       "scale": 120,
       "background": "#9fc9ff",
       "fogDensity": 0.003,
-      "modes": ["dm", "bomb", "rescue"]
+      "modes": [
+        "dm",
+        "bomb",
+        "rescue"
+      ]
+    },
+    {
+      "id": "mirage-cs2",
+      "name": "Mirage CS2",
+      "type": "glb",
+      "file": "maps/mirage_cs2.glb",
+      "scale": 1.2,
+      "stepHeight": 0.6,
+      "background": "#9fc9ff",
+      "fogDensity": 0.002,
+      "modes": [
+        "dm",
+        "bomb",
+        "rescue"
+      ]
     }
   ]
 }
