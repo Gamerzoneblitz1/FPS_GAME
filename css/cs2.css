@@ -457,6 +457,14 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
 /* Bedienelemente IN der Buehne bleiben klickbar, obwohl die Buehne selbst keine Maus faengt */
 #mm-views{pointer-events:auto!important}
 /* 981-1120px: Skin-Tabs nach rechts, sonst liegen sie unter der Menuespalte */
-@media (min-width:981px) and (max-width:1120px){
+@media (min-width:981px) and (max-width:1100px){
   #mm-views{left:auto!important;right:24px!important;transform:none!important}
+}
+
+/* Schmale Fenster: Navigation passte nicht (Installieren-Button lag ausserhalb des Bildes) */
+@media (max-width:560px){
+  #install-app-btn{display:none!important}
+  #cs-nav button{padding:0 9px!important;font-size:13px!important}
+  #cs-nav button.active{font-size:15px!important;letter-spacing:1px!important}
+  #cs-nav .nav-inner{gap:0!important}
 }
