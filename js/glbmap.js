@@ -239,6 +239,164 @@ function autoSpawns(meshes, bbox, colliders) {
     return out;
 }
 
+
+// ---------------------------------------------------------------------------
+// CS2-Umgebung ---------------------------------------------------------------
+// Himmel als Farbverlaufs-Kuppel mit Sonnenschein, weiches Sonnen-/Himmelslicht
+// und ein sichtbarer Boden (GLB-Karten haben oft keine Bodenflaeche -> man sah
+// vorher direkt den Hintergrund unter der Karte).
+// ---------------------------------------------------------------------------
+
+function makeSkyDome(entry, radius, sunDir) {
+    const top = new THREE.Color(entry.skyTop || '#3f6bab');
+    const horizon = new THREE.Color(entry.skyHorizon || '#c3d4e2');
+    const bottom = new THREE.Color(entry.skyBottom || '#8d8a80');
+    const mat = new THREE.ShaderMaterial({
+        uniforms: {
+            topColor: { value: top },
+            horizonColor: { value: horizon },
+            bottomColor: { value: bottom },
+            sunColor: { value: new THREE.Color(entry.sunColor || '#fff2dc') },
+            sunDir: { value: sunDir.clone().normalize() }
+        },
+        vertexShader: 'varying vec3 vWorld; void main(){ vWorld = (modelMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: [
+            'uniform vec3 topColor; uniform vec3 horizonColor; uniform vec3 bottomColor;',
+            'uniform vec3 sunColor; uniform vec3 sunDir; varying vec3 vWorld;',
+            'void main(){',
+            '  vec3 dir = normalize(vWorld);',
+            '  float h = dir.y;',
+            '  vec3 sky = mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55));',
+            '  sky = mix(sky, bottomColor, pow(clamp(-h, 0.0, 1.0), 0.45));',
+            '  float sd = max(dot(dir, normalize(sunDir)), 0.0);',
+            '  sky += sunColor * (pow(sd, 1200.0) * 2.2 + pow(sd, 26.0) * 0.16 + pow(sd, 4.0) * 0.05);',
+            '  gl_FragColor = vec4(sky, 1.0);',
+            '}'
+        ].join('\n'),
+        side: THREE.BackSide,
+        depthWrite: false,
+        fog: false
+    });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 32, 20), mat);
+    mesh.name = 'cs2-sky';
+    mesh.frustumCulled = false;
+    mesh.renderOrder = -1000;
+    return mesh;
+}
+
+function makeGroundTexture(entry) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 512;
+    const g = c.getContext('2d');
+    g.fillStyle = entry.groundColor || '#b3a68c';
+    g.fillRect(0, 0, 512, 512);
+    const img = g.getImageData(0, 0, 512, 512), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+        const n = (Math.random() - 0.5) * 30;
+        d[i] += n; d[i + 1] += n; d[i + 2] += n;
+    }
+    g.putImageData(img, 0, 0);
+    g.strokeStyle = 'rgba(0,0,0,0.14)';
+    g.lineWidth = 2;
+    for (let i = 0; i <= 512; i += 128) {
+        g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke();
+        g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke();
+    }
+    for (let i = 0; i < 70; i++) {
+        g.fillStyle = 'rgba(0,0,0,' + (0.015 + Math.random() * 0.05).toFixed(3) + ')';
+        g.beginPath();
+        g.arc(Math.random() * 512, Math.random() * 512, 8 + Math.random() * 46, 0, Math.PI * 2);
+        g.fill();
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = 4;
+    return t;
+}
+
+
+// Prozedurale Wanddetail-Textur: viele GLB-Karten sind "Whitebox" (weisse Flaechen
+// ohne Textur) und wirken mit Licht wie ein leerer Raum. Feine Putz-/Steinstruktur
+// plus warme Sandstein-Toenung macht daraus eine glaubwuerdige CS-Karte.
+let _wallTexCache = null;
+function getWallTexture() {
+    if (_wallTexCache) return _wallTexCache;
+    const c = document.createElement('canvas');
+    c.width = c.height = 256;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, 256, 256);
+    const img = g.getImageData(0, 0, 256, 256), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 26; d[i] += n; d[i+1] += n; d[i+2] += n * 0.9; }
+    g.putImageData(img, 0, 0);
+    for (let i = 0; i < 46; i++) {
+        g.fillStyle = 'rgba(120,108,88,' + (0.02 + Math.random() * 0.055).toFixed(3) + ')';
+        g.beginPath(); g.arc(Math.random() * 256, Math.random() * 256, 5 + Math.random() * 34, 0, Math.PI * 2); g.fill();
+    }
+    g.strokeStyle = 'rgba(96,86,70,0.10)'; g.lineWidth = 1;
+    for (let i = 0; i < 7; i++) { g.beginPath(); g.moveTo(Math.random() * 256, -4); g.lineTo(Math.random() * 256, 260); g.stroke(); }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.encoding = THREE.sRGBEncoding;
+    t.anisotropy = 4;
+    _wallTexCache = t;
+    return t;
+}
+
+function cs2Environment(adapter, entry, bbox) {
+    const size = bbox.getSize(new THREE.Vector3());
+    const center = bbox.getCenter(new THREE.Vector3());
+    const sunDir = new THREE.Vector3(
+        entry.sunDir ? entry.sunDir[0] : 0.45,
+        entry.sunDir ? entry.sunDir[1] : 0.82,
+        entry.sunDir ? entry.sunDir[2] : 0.35
+    ).normalize();
+    const sunColor = entry.sunColor || '#fff1da';
+
+    if (entry.lighting !== 'none') {
+        adapter.add(new THREE.AmbientLight(new THREE.Color(entry.ambientColor || '#b8c8dc'), entry.ambient ?? 0.5));
+        adapter.add(new THREE.HemisphereLight(
+            new THREE.Color(entry.skyHorizon || '#cfe0f0'),
+            new THREE.Color(entry.groundColor || '#8a7a63'),
+            entry.hemisphere ?? 0.8
+        ));
+        const sun = new THREE.DirectionalLight(new THREE.Color(sunColor), entry.sun ?? 2.0);
+        sun.position.copy(sunDir).multiplyScalar(Math.max(size.x, size.z) * 1.2 + 120).add(center);
+        sun.target.position.copy(center);
+        adapter.add(sun);
+        adapter.add(sun.target);
+        // Kein zusaetzliches Fill-Licht: jede Lichtquelle kostet pro Pixel Shader-Zeit.
+        // Der Himmel (Hemisphere) uebernimmt die Aufhellung der Schattenseite. Wer es
+        // weicher will, dreht in maps/index.json "hemisphere" hoch.
+    }
+
+    const radius = Math.max(size.x, size.z, size.y) * 2.2 + 900;
+    const sky = makeSkyDome(entry, radius, sunDir);
+    sky.position.copy(center);
+    adapter.add(sky);
+
+    let ground = null;
+    if (entry.ground !== false) {
+        const gsize = Math.max(size.x, size.z) * 1.4 + 80;
+        const tex = makeGroundTexture(entry);
+        const tile = entry.groundTile || 12;
+        tex.repeat.set(gsize / tile, gsize / tile);
+        const gmat = new THREE.MeshLambertMaterial({ map: tex, color: 0xffffff });
+        ground = new THREE.Mesh(new THREE.PlaneGeometry(gsize, gsize), gmat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.position.set(center.x, bbox.min.y - 0.015, center.z);
+        ground.name = 'cs2-ground';
+        ground.userData.noCollide = true;
+        ground.receiveShadow = false;
+        adapter.add(ground);
+    }
+
+    const bg = new THREE.Color(entry.background || entry.skyHorizon || '#9fc9ff');
+    adapter.background = bg;
+    adapter.fog = entry.fog === false ? null : new THREE.FogExp2(bg.getHex(), entry.fogDensity ?? 0.0016);
+    return ground;
+}
+
 export async function loadGlbMap(target, entry, adapter, onProgress = () => {}) {
     const url = new URL(entry.file, document.baseURI).href;
     const gltf = await loadGltf(url, onProgress);
@@ -269,19 +427,70 @@ export async function loadGlbMap(target, entry, adapter, onProgress = () => {}) 
     const wp = new THREE.Vector3();
     for (const o of spawnNodes) { o.getWorldPosition(wp); spawnFromNodes.push({ x: wp.x, y: wp.y + (o.isMesh ? 0 : 0), z: wp.z }); o.visible = false; }
 
-    // Materialien: Rückseiten sichtbar (Modelle aus Spielen haben oft Löcher in der Rückseite)
+    // ---- CS2-Look: unbeleuchtete MeshBasicMaterial -> beleuchtetes Lambert-Material ----
+    // Die GLB-Karten kommen mit KHR_materials_unlit (MeshBasicMaterial) und reagieren deshalb auf
+    // kein Licht. Mit Standardmaterialien formen Sonne/Himmel die Karte: Schattierung, Kontrast,
+    // Materialien. Texturen bleiben sRGB, damit die Ausgabe (ACES + sRGB im Composer) stimmt.
+    const matCache = new Map();
+    const wallTex = entry.wallDetail !== false ? getWallTexture() : null;
+    const wallTint = new THREE.Color(entry.wallColor || '#dccdb0');
     root.traverse((o) => {
         if (!o.isMesh) return;
-        const ms = Array.isArray(o.material) ? o.material : [o.material];
-        if (entry.doubleSide !== false) ms.forEach(m => { m.side = THREE.DoubleSide; });
-        // Helligkeit: Der Renderer gibt linear aus (kein sRGB), die glTF-Texturen werden aber als sRGB gelesen -> alles wirkt zu dunkel.
-        // Lösung: Texturen unverändert (linear) durchreichen = so hell wie im Original. Zusätzlich "brightness" pro Karte (Standard 1).
-        ms.forEach(m => {
-            if (!m) return;
-            if (entry.srgbFix !== false) for (const k in m) { const t = m[k]; if (t && t.isTexture && t.encoding !== THREE.LinearEncoding) { t.encoding = THREE.LinearEncoding; t.needsUpdate = true; } }
+        const src = Array.isArray(o.material) ? o.material : [o.material];
+        const out = src.map((m) => {
+            if (!m) return m;
+            if (entry.doubleSide !== false) m.side = THREE.DoubleSide;
+            if (m.isMeshBasicMaterial && entry.pbr !== false) {
+                const hasMap = !!m.map;
+                const lum = m.color ? m.color.r * 0.299 + m.color.g * 0.587 + m.color.b * 0.114 : 1;
+                const useWall = !hasMap && wallTex && m.transparent !== true && lum > 0.5;
+                // Materialien teilen: die Karten bestehen aus hunderten Meshes mit identischen
+                // Materialien. Ohne Cache entstehen 800 eigene PBR-Materialien (Shader-Kompilierung,
+                // State-Wechsel) und die Framerate bricht ein.
+                const key = [
+                    hasMap ? m.map.uuid : '-',
+                    m.color ? m.color.getHexString() : 'ffffff',
+                    m.transparent ? 1 : 0,
+                    m.opacity,
+                    m.alphaTest,
+                    m.side,
+                    m.vertexColors ? 1 : 0,
+                    m.depthWrite ? 1 : 0,
+                    m.alphaMap ? m.alphaMap.uuid : '-',
+                    m.emissiveMap ? m.emissiveMap.uuid : '-',
+                    useWall ? 'wall' : '-'
+                ].join('|');
+                const cached = matCache.get(key);
+                if (cached) return cached;
+                // Lambert statt Standard: matte Waende sehen identisch aus, der Shader ist aber
+                // deutlich guenstiger (wichtig fuer integrierte GPUs und Software-Rendering).
+                const std = new THREE.MeshLambertMaterial({
+                    color: m.color ? m.color.clone() : new THREE.Color(0xffffff),
+                    map: m.map || null,
+                    transparent: m.transparent,
+                    opacity: m.opacity,
+                    alphaTest: m.alphaTest,
+                    vertexColors: m.vertexColors,
+                    side: m.side,
+                    depthWrite: m.depthWrite,
+                    emissive: new THREE.Color(0x000000)
+                });
+                if (m.map) { m.map.encoding = THREE.sRGBEncoding; m.map.anisotropy = 4; m.map.needsUpdate = true; }
+                else if (useWall) {
+                    std.map = wallTex;
+                    std.color.multiply(wallTint);
+                }
+                if (m.alphaMap) std.alphaMap = m.alphaMap;
+                if (m.emissiveMap) { std.emissiveMap = m.emissiveMap; std.emissive = new THREE.Color(0xffffff); }
+                std.name = m.name || '';
+                matCache.set(key, std);
+                return std;
+            }
             if (m.color && entry.brightness && entry.brightness !== 1) m.color.multiplyScalar(entry.brightness);
             m.needsUpdate = true;
+            return m;
         });
+        o.material = Array.isArray(o.material) ? out : out[0];
     });
 
     // Große Meshes in Kacheln teilen
@@ -324,21 +533,12 @@ export async function loadGlbMap(target, entry, adapter, onProgress = () => {}) 
     let spawnSource = spawns.length ? 'Modell/Manifest' : 'automatisch';
     if (!spawns.length) spawns = autoSpawns(meshes, bbox, colliders);
 
-    // Licht + Himmel (das Modell bringt meist keins mit)
-    if (entry.lighting !== 'none') {
-        adapter.add(new THREE.AmbientLight(0xffffff, entry.ambient ?? 0.8));
-        adapter.add(new THREE.HemisphereLight(0xcfe3ff, 0x6a5a48, entry.hemisphere ?? 0.9));
-        const sun = new THREE.DirectionalLight(0xfff1d8, entry.sun ?? 1.1);
-        sun.position.set(60, 120, 40);
-        adapter.add(sun);
-    }
-    const bg = new THREE.Color(entry.background || '#9fc5e8');
-    adapter.background = bg;
-    adapter.fog = entry.fog === false ? null : new THREE.FogExp2(bg.getHex(), entry.fogDensity ?? 0.0022);
+    // ---- CS2-Umgebung: Sonne, Himmel, Boden, Nebel ----
+    const groundPlane = cs2Environment(adapter, entry, bbox);
 
     colliders.spawnPoints = spawns;
-    colliders.groundMeshes = meshes;
-    colliders.shootBlockers = meshes;
+    colliders.groundMeshes = groundPlane ? meshes.concat([groundPlane]) : meshes;
+    colliders.shootBlockers = groundPlane ? meshes.concat([groundPlane]) : meshes;
     colliders.skyboxGroup = null;
     colliders.portalRings = [];
     colliders.groundStepUp = Math.max(0.6, (entry.stepHeight ?? 0.5) + 0.2);               // Boden-Raycast startet nur knapp über den Füßen (sonst steht man in Gebäuden auf dem Dach)

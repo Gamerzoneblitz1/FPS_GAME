@@ -17,8 +17,8 @@ export const DEFAULTS = {
     leftHanded: false,     // Waffe links statt rechts
     weaponX: 0, weaponY: 0, weaponZ: 0,   // Waffenposition verschieben (Meter)
     weaponScale: 1,        // Waffengröße
-    bloomStrength: 1.2,    // Stärke des Glow-Effekts (wenn Bloom an)
-    crosshair: { style: 'dot', color: '#ffffff', size: 10, thickness: 2, gap: 4, opacity: 100, outline: true }
+    bloomStrength: 0.5,    // Stärke des Glow-Effekts (wenn Bloom an)
+    crosshair: { style: 'cross', color: '#00ff00', size: 7, thickness: 1, gap: 3, opacity: 100, outline: true }
 };
 
 export const LIMITS = {
@@ -28,7 +28,7 @@ export const LIMITS = {
 };
 
 export const CROSSHAIR_STYLES = [['dot', 'Punkt'], ['cross', 'Kreuz'], ['combo', 'Kreuz + Punkt'], ['circle', 'Kreis']];
-export const CROSSHAIR_COLORS = ['#ffffff', '#00f0ff', '#39ff14', '#ff3355', '#ffe14d', '#ff2bd6'];
+export const CROSSHAIR_COLORS = ['#00ff00', '#ffffff', '#00f0ff', '#39ff14', '#ff3355', '#ffe14d'];
 
 const num = (v, [min, max], def) => {
     const n = Number(v);

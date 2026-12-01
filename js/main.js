@@ -11,14 +11,18 @@ import { createBotHost } from './bots.js';
 import { createModes, TEAM_COLORS } from './modes.js';
 import { DEFAULTS as CONTROL_DEFAULTS, sanitizeControls, renderCrosshairSVG, wrapAngle, CROSSHAIR_STYLES, CROSSHAIR_COLORS } from './settings.js';
 
-const socket = io("https://fps-game-e18y.onrender.com");
+// Socket-Server: gleicher Origin wie die Seite (Render liefert Frontend + Socket aus).
+// Nur beim lokalen Oeffnen als Datei (file://) wird der produktive Render-Server genutzt.
+const SOCKET_URL = /^https?:$/.test(location.protocol) ? location.origin : 'https://fps-game-e18y.onrender.com';
+const socket = io(SOCKET_URL);
 let playerName = ''; // wird beim ersten Spielstart abgefragt
 const playerNames = {}; // id -> name, für Nametags + Kill-Feed
 
 let camera, scene, renderer, controls;
 let bloomPassRef = null; // Bloom-Pass (für den Stärke-Regler)
 let fpsEl = null, fpsFrames = 0, fpsLast = 0; // FPS-Anzeige
-let composer = null; // Bloom-Postprocessing (null = Fallback auf normales Rendering)
+let composer = null;
+let gradePass = null; // letzter Farb-Pass (ACES/sRGB/Grading) // Bloom-Postprocessing (null = Fallback auf normales Rendering)
 
 // Einstellungen: aus localStorage laden (bleiben nach Neuladen erhalten), sonst Standardwerte
 const SETTINGS_KEY = 'fpsGameSettings';
@@ -258,6 +262,10 @@ function init() {
     // Einstellungen (Standard 90%) und lässt sich im Einstellungsmenü live nachjustieren.
     renderer.setPixelRatio(isTouchDevice ? 1 : userPixelRatioPercent / 100);
     renderer.setSize(window.innerWidth, window.innerHeight);
+    // ---- CS2-Bildlook: Der Composer macht ACES-Tonemapping + sRGB + Grading im letzten Pass.
+    // Bis dahin rechnet der Renderer linear (kein doppeltes Tonemapping).
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.outputEncoding = THREE.LinearEncoding;
     // shadowMap bewusst deaktiviert: kein Licht im Spiel wirft aktuell Schatten (castShadow nirgends
     // gesetzt), die Shadow-Map-Infrastruktur würde also nur unnötig Overhead kosten.
     document.body.appendChild(renderer.domElement);
@@ -828,6 +836,7 @@ function updateHealthUI() {
         healthVal.style.color = health > 50 ? '#00ff00' : health > 25 ? '#ffff00' : '#ff0000';
     }
     if (healthBar) healthBar.style.width = Math.max(0, Math.min(100, health)) + '%';
+    document.body.classList.toggle('cs-low-hp', health > 0 && health <= 25);
 }
 
 function updateAmmoUI(ammoInMag, reserveAmmo, isReloading, weaponName, magSize) {
@@ -838,22 +847,22 @@ function updateAmmoUI(ammoInMag, reserveAmmo, isReloading, weaponName, magSize) 
     if (weaponNameEl && weaponName) weaponNameEl.innerText = weaponName.toUpperCase();
     if (!ammoVal) return;
 
+    ammoVal.classList.toggle('reloading', !!isReloading);
     if (isReloading) {
-        ammoVal.innerText = 'Nachladen…';
-        ammoVal.style.color = '#ffff00';
+        ammoVal.textContent = 'RELOADING';
         if (ammoBar) ammoBar.style.width = '100%';
         return;
     }
 
     if (weapon && weapon.infiniteAmmo) {
-        ammoVal.innerText = '∞';
-        ammoVal.style.color = '#00f0ff';
+        ammoVal.textContent = '∞';
         if (ammoBar) ammoBar.style.width = '100%';
         return;
     }
 
-    ammoVal.innerText = `${ammoInMag} / ${Number.isFinite(reserveAmmo) ? reserveAmmo : '∞'}`;
-    ammoVal.style.color = ammoInMag === 0 ? '#ff0000' : ammoInMag <= Math.ceil(magSize * 0.3) ? '#ffff00' : '#00f0ff';
+    // CS2-HUD: grosse Zahl im Magazin, klein dahinter die Reserve
+    const reserve = Number.isFinite(reserveAmmo) ? reserveAmmo : '∞';
+    ammoVal.innerHTML = '<b>' + ammoInMag + '</b><span>/ ' + reserve + '</span>';
     if (ammoBar) ammoBar.style.width = (ammoInMag / magSize) * 100 + '%';
 }
 
@@ -1290,7 +1299,7 @@ function refreshMenu() {
     const skinId = target === 'char' ? prog.getSkinId() : prog.getWeaponSkin(target);
     const sk = SKINS[skinId], r = rarityOf(sk);
     document.getElementById('mm-stage-info').innerHTML =
-        `<div class="i-weapon">${target === 'char' ? 'NEON-SOLDAT' : esc(WEAPON_CONFIGS[target].name.toUpperCase())}</div>` +
+        `<div class="i-weapon">${target === 'char' ? 'SOLDAT' : esc(WEAPON_CONFIGS[target].name.toUpperCase())}</div>` +
         `<div class="i-skin" style="color:${r.color}">${esc(skinId === 0 ? 'Standard' : sk.name)}</div><div class="i-rarity" style="color:${r.color}">${r.name.toUpperCase()}</div>`;
     if (!menuPreview) { menuPreview = createPreview(document.getElementById('mm-canvas')); menuPreview.start(); }
     menuPreview.show(target, skinId);
@@ -1912,6 +1921,8 @@ function ensureRoundUi() {
     const v = document.createElement('div');
     v.style.cssText = 'position:fixed;top:90px;left:50%;transform:translateX(-50%);z-index:5;display:none;min-width:300px;padding:14px 18px;background:rgba(5,8,22,.92);border:1px solid rgba(0,240,255,.5);border-radius:10px;font:14px monospace;color:#fff;box-shadow:0 0 24px rgba(0,240,255,.25)';
     document.body.appendChild(t); document.body.appendChild(v);
+    t.className = 'cs-round-timer';
+    v.className = 'cs-vote-panel';
     roundUi = { t, v };
     setInterval(updateRoundUi, 500);
     return roundUi;
@@ -1925,7 +1936,7 @@ function updateRoundUi() {
     }
     if (roundEndAt === null || voteState) { u.t.style.display = 'none'; return; }
     const s = Math.max(0, Math.ceil((roundEndAt - performance.now()) / 1000));
-    u.t.textContent = 'KARTENWECHSEL IN ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    u.t.textContent = 'NÄCHSTE KARTE IN ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
     u.t.style.display = hasEntered ? 'block' : 'none';
 }
 function showVote(v) {
@@ -2160,31 +2171,113 @@ function flashCrosshair() {
 // Bloom-Postprocessing für den Neon-Glow-Look.// Bloom-Postprocessing für den Neon-Glow-Look. Absichtlich mit try/catch + Feature-Check: falls die
 // Postprocessing-Scripts (CDN) nicht laden, rendert das Spiel einfach normal weiter, statt komplett
 // zu crashen. Eigene Funktion, damit das Bloom-Toggle im Einstellungsmenü sie erneut aufrufen kann.
-function initComposer() {
-    if (!bloomEnabled) { composer = null; return; }
-    try {
-        if (typeof THREE.EffectComposer === 'function' && typeof THREE.UnrealBloomPass === 'function') {
-            composer = new THREE.EffectComposer(renderer);
-            composer.addPass(new THREE.RenderPass(scene, camera));
+// ---- CS2-Bildlook -----------------------------------------------------------
+// Letzter Pass: ACES-Filmic-Tonemapping, sRGB-Ausgabe, leichte Schaerfe,
+// etwas mehr Saettigung/Kontrast, kuehle Schatten + warme Lichter und Vignette.
+// Dadurch wirkt die Szene wie ein moderner Shooter statt wie ein flaches Browserspiel.
+const CS2GradeShader = {
+    uniforms: {
+        tDiffuse: { value: null },
+        resolution: { value: new THREE.Vector2(1, 1) },
+        exposure: { value: 0.96 },
+        contrast: { value: 1.07 },
+        saturation: { value: 1.14 },
+        vignette: { value: 0.24 },
+        sharpen: { value: 0.34 }
+    },
+    vertexShader: [
+        'varying vec2 vUv;',
+        'void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }'
+    ].join('\n'),
+    fragmentShader: [
+        'uniform sampler2D tDiffuse;',
+        'uniform vec2 resolution;',
+        'uniform float exposure; uniform float contrast; uniform float saturation;',
+        'uniform float vignette; uniform float sharpen;',
+        'varying vec2 vUv;',
+        'vec3 aces(vec3 x){',
+        '  const float a = 2.51; const float b = 0.03; const float c = 2.43; const float d = 0.59; const float e = 0.14;',
+        '  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);',
+        '}',
+        'vec3 toSRGB(vec3 c){',
+        '  return mix(1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055, c * 12.92, step(c, vec3(0.0031308)));',
+        '}',
+        'void main(){',
+        '  vec2 px = 1.0 / resolution;',
+        '  vec3 c = texture2D(tDiffuse, vUv).rgb;',
+        '  vec3 nb = (texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb +',
+        '             texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb) * 0.25;',
+        '  c += (c - nb) * sharpen;',
+        '  c *= exposure;',
+        '  c = aces(c);',
+        '  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));',
+        '  c = mix(vec3(l), c, saturation);',
+        '  vec3 cool = c * vec3(0.955, 0.995, 1.05);',
+        '  vec3 warm = c * vec3(1.045, 1.005, 0.955);',
+        '  c = mix(cool, warm, smoothstep(0.18, 0.9, l));',
+        '  c = (c - 0.5) * contrast + 0.5;',
+        '  float vig = smoothstep(0.95, 0.32, length(vUv - 0.5) * 1.30);',
+        '  c *= mix(1.0, vig, vignette);',
+        '  gl_FragColor = vec4(toSRGB(clamp(c, 0.0, 1.0)), 1.0);',
+        '}'
+    ].join('\n')
+};
 
-            // Bloom bewusst in halber Auflösung: die internen Blur-Passes sind der teuerste Teil,
-            // halbe Auflösung senkt deren Kosten um ca. das Vierfache bei kaum sichtbarem Unterschied.
-            const bloomPass = new THREE.UnrealBloomPass(
-                new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2),
-                1.2,  // strength
-                0.4,  // radius
-                0.15  // threshold
-            );
-            bloomPass.strength = userControls.bloomStrength;
+function initComposer() {
+    // Immer ueber den Composer rendern: der letzte Pass macht ACES + sRGB + CS2-Grading,
+    // Bloom ist optional davor. Ohne Postprocessing-Scripts faellt alles auf den Renderer zurueck.
+    // "?nocomp" rendert direkt (Messung/Notausstieg fuer schwache GPUs).
+    if (location.search.indexOf('nocomp') !== -1) {
+        // Ohne Composer muss der Renderer selbst tonemappen, sonst wirkt das Bild dunkel/orange.
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        return null;
+    }
+    try {
+        if (typeof THREE.EffectComposer !== 'function' || typeof THREE.ShaderPass !== 'function') throw new Error('Postprocessing-Scripts fehlen');
+        const w = Math.max(2, Math.floor(window.innerWidth * renderer.getPixelRatio()));
+        const h = Math.max(2, Math.floor(window.innerHeight * renderer.getPixelRatio()));
+        // Software-Rendering (kein GPU) vertraegt keine Half-Float-Ziele: dort reicht 8 Bit,
+        // das spart den Grossteil der Postprocessing-Kosten.
+        let softwareGL = false;
+        try {
+            const gl = renderer.getContext();
+            const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+            const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+            softwareGL = /swiftshader|llvmpipe|software|swangle/i.test(gpu);
+            if (softwareGL) console.info('[CS2] Software-Renderer erkannt:', gpu);
+        } catch (e) { /* ignore */ }
+        const rt = new THREE.WebGLRenderTarget(w, h, {
+            type: softwareGL ? THREE.UnsignedByteType : THREE.HalfFloatType, format: THREE.RGBAFormat,
+            minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter
+        });
+        composer = new THREE.EffectComposer(renderer, rt);
+        composer.addPass(new THREE.RenderPass(scene, camera));
+
+        bloomPassRef = null;
+        if (bloomEnabled && typeof THREE.UnrealBloomPass === 'function') {
+            const bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(w / 2, h / 2), 0.45, 0.5, 0.85);
+            bloomPass.strength = Math.min(userControls.bloomStrength, 1.2);
             bloomPassRef = bloomPass;
             composer.addPass(bloomPass);
-        } else {
-            console.warn('Bloom-Postprocessing nicht verfügbar (Scripts nicht geladen) — normales Rendering wird genutzt.');
-            composer = null;
         }
+
+        const grade = new THREE.ShaderPass(CS2GradeShader);
+        grade.uniforms.resolution.value.set(w, h);
+        grade.renderToScreen = true;
+        gradePass = grade;
+        composer.addPass(grade);
+        renderer.toneMapping = THREE.NoToneMapping;
+        renderer.outputEncoding = THREE.LinearEncoding;
     } catch (err) {
-        console.error('Fehler beim Initialisieren des Bloom-Postprocessing, normales Rendering wird genutzt:', err);
+        console.warn('Postprocessing nicht verfuegbar - normales Rendering (ACES) wird genutzt:', err);
         composer = null;
+        bloomPassRef = null;
+        gradePass = null;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        renderer.outputEncoding = THREE.sRGBEncoding;
     }
 }
 
@@ -2331,6 +2424,7 @@ function setupSettingsPanel() {
             renderer.setPixelRatio(userPixelRatioPercent / 100);
             renderer.setSize(window.innerWidth, window.innerHeight);
             if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+            if (gradePass) gradePass.uniforms.resolution.value.set(window.innerWidth * renderer.getPixelRatio(), window.innerHeight * renderer.getPixelRatio());
         }
         saveSettings();
     });

@@ -10,6 +10,43 @@ const io = socketIo(server, {
     cors: { origin: "*", methods: ["GET", "POST"] }
 });
 
+// --- Schutz vor zyklischen Payloads ---
+// socket.io-parser laeuft bei zyklischen Objekten in einen Stack-Overflow und reisst
+// den kompletten Server mit. Alles, was rausgeht, wird deshalb vorher in reine
+// JSON-Daten umgewandelt (Zyklen, Funktionen, Socket-Referenzen fallen weg).
+function toPlain(v, seen = new WeakSet(), depth = 0) {
+    if (v === null || typeof v !== 'object') return typeof v === 'function' ? undefined : v;
+    if (depth > 8 || seen.has(v)) return undefined;
+    seen.add(v);
+    if (Array.isArray(v)) return v.map((x) => toPlain(x, seen, depth + 1));
+    if (v instanceof Date) return v.toISOString();
+    const out = {};
+    for (const k of Object.keys(v)) out[k] = toPlain(v[k], seen, depth + 1);
+    return out;
+}
+const ioEmitRaw = io.emit.bind(io);
+io.emit = (ev, ...args) => ioEmitRaw(ev, ...args.map((a) => toPlain(a)));
+
+// Broadcast- und Raum-Emits laufen ueber BroadcastOperator: den Prototyp einmal absichern,
+// damit auch socket.broadcast.emit und io.to(...).emit keine zyklischen Objekte sehen.
+try {
+    const proto = Object.getPrototypeOf(io.to('probe'));
+    const rawBroadcast = proto.emit;
+    if (typeof rawBroadcast === 'function' && !proto.__cs2safeEmit) {
+        proto.__cs2safeEmit = true;
+        proto.emit = function (ev, ...args) { return rawBroadcast.call(this, ev, ...args.map((a) => toPlain(a))); };
+    }
+} catch (e) { console.warn('Emit-Schutz (broadcast) nicht aktiv:', e.message); }
+
+// Nur Spieldateien ausliefern: Quellcode, Spielstand und node_modules bleiben verborgen.
+const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|data\/|node_modules\/|\.env|\.git)/i;
+app.use((req, res, next) => {
+    // req.path ist noch kodiert ("/%73erver.js"), express.static dekodiert aber selbst.
+    // Deshalb hier dekodieren, sonst laesst sich der Quellcode per Prozent-Kodierung laden.
+    let p = req.path;
+    try { p = decodeURIComponent(p); } catch (e) { p = req.path; }
+    return BLOCKED_PATH.test(p) ? res.status(404).end() : next();
+});
 app.use(express.static(__dirname));
 app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
 
@@ -499,7 +536,7 @@ const MODE_NAMES = { dm: 'Deathmatch', bomb: 'Bombplant', rescue: 'Rettungsmissi
 const mapModes = (id) => { const e = MANIFEST.maps.find(m => m.id === id); return e && Array.isArray(e.modes) && e.modes.length ? e.modes.filter(m => MODES.includes(m)) : MODES; };
 const MODE_ROUND_SEC = { bomb: 120, rescue: 150 };
 const PLANT_SEC = 3, DEFUSE_SEC = 5, BOMB_FUSE_SEC = 40, RESCUE_HOLD_SEC = 1.5, ROUND_END_MS = 6000, USE_RANGE = 3.2, RESCUE_ZONE = 9;
-let currentMode = 'dm';
+let currentMode = ['dm', 'bomb', 'rescue'].includes(process.env.MODE) ? process.env.MODE : 'dm'; // Startmodus per Render-Env ueberschreibbar
 const layouts = {};                     // mapId -> { t, ct, sites:[{x,y,z,name}], hostages:[{x,y,z}] } (Füße-Höhe)
 const isTeamMode = () => currentMode !== 'dm';
 const obj = { phase: 'idle', roundNo: 0, scoreT: 0, scoreCT: 0, liveEnds: 0, nextAt: 0, winner: null, reason: '', noRespawn: false, waitSince: 0,
@@ -682,6 +719,8 @@ setInterval(() => {
 }, 200);
 
 io.on('connection', (socket) => {
+    const socketEmitRaw = socket.emit.bind(socket);
+    socket.emit = (ev, ...args) => socketEmitRaw(ev, ...args.map((a) => toPlain(a)));
     console.log('Verbunden:', socket.id);
     let lastResetTime = 0;
 

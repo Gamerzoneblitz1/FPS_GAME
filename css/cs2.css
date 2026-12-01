@@ -1,0 +1,433 @@
+/* ============================================================================
+   cs2.css - Counter-Strike-2-Optik fuer HUD, Menues und Panels.
+   Wird NACH dem Inline-Style geladen und ueberschreibt das Neon-Design:
+   klare weisse Typografie, dunkle Glas-Panels, duenne Linien, keine Glows.
+   ============================================================================ */
+:root{
+  --cs-font:"Bahnschrift","DIN Alternate","Segoe UI Variable Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --cs-mono:"Consolas","SF Mono","Roboto Mono",monospace;
+  --cs-fg:#e8edf2;
+  --cs-dim:rgba(232,237,242,.56);
+  --cs-line:rgba(255,255,255,.10);
+  --cs-panel:rgba(10,12,14,.72);
+  --cs-panel-2:rgba(14,17,20,.94);
+  --cs-ct:#63a2dd;
+  --cs-t:#e5b04a;
+  --cs-blue:#7cc0e8;
+  --cs-green:#8dc63f;
+  --cs-red:#e0504a;
+  --cs-shadow:0 1px 2px rgba(0,0,0,.85);
+}
+html,body{font-family:var(--cs-font)!important;color:var(--cs-fg);letter-spacing:.01em}
+button,input,select,textarea,kbd{font-family:var(--cs-font)!important}
+#hud-bl,#hud-br,#kill-feed,#map-title,#own-name-display,#crosshair,#reset-hold{text-shadow:var(--cs-shadow)}
+
+/* ---------------- Fadenkreuz ---------------- */
+#crosshair.hit{transform:scale(1.35)}
+#crosshair.hit .ch-stroke{stroke:#ff4d4d!important}
+#crosshair.hit .ch-fill{fill:#ff4d4d!important}
+
+/* ---------------- HUD unten links: Leben ---------------- */
+#hud-bl{left:26px;bottom:20px;gap:0}
+#hud-bl .hud-icon{display:none}
+#hud-bl .hud-bar-bg{display:none}
+#hud-bl .hud-row{margin:0;gap:9px}
+#hud-bl .hud-row:nth-child(2){position:fixed;right:26px;bottom:18px;align-items:flex-end}
+#hud-bl .hud-row:nth-child(3){position:fixed;left:26px;bottom:72px;gap:7px}
+#hud-bl .hud-row:nth-child(4){position:fixed;left:26px;bottom:18px;gap:8px}
+#weapon-name{position:fixed;left:auto;right:26px;bottom:72px;font-size:12px;font-weight:600;
+  letter-spacing:.16em;color:var(--cs-dim);text-transform:uppercase;text-shadow:var(--cs-shadow)}
+.hud-val{min-width:0;font-size:34px!important;font-weight:600;line-height:1;letter-spacing:0}
+#health-val{color:#fff!important;position:relative;padding-left:27px}
+#health-val::before{content:"";position:absolute;left:0;top:7px;width:18px;height:18px;opacity:.9;
+  background:linear-gradient(#fff,#fff) center/16px 4px no-repeat,
+             linear-gradient(#fff,#fff) center/4px 16px no-repeat}
+body.cs-low-hp #health-val{color:#ff5a52!important}
+body.cs-low-hp::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:4;
+  background:radial-gradient(ellipse at center,rgba(120,0,0,0) 38%,rgba(150,10,10,.42) 100%);
+  animation:cs-hp-pulse 1.6s ease-in-out infinite}
+@keyframes cs-hp-pulse{50%{opacity:.55}}
+#ammo-val{color:#fff!important;display:inline-flex;align-items:baseline;gap:6px;font-size:34px!important}
+#ammo-val b{font-weight:600;font-size:34px}
+#ammo-val span{font-size:17px;font-weight:500;opacity:.6}
+#ammo-val.reloading{font-size:14px!important;letter-spacing:.2em;color:var(--cs-dim)!important;
+  animation:cs-blink .9s steps(2,end) infinite}
+@keyframes cs-blink{50%{opacity:.3}}
+#syringe-val{font-size:19px!important;color:var(--cs-fg)!important}
+#syringe-progress{font-size:10px!important;letter-spacing:.14em;color:var(--cs-dim)!important;text-transform:uppercase}
+#syringe-row>span:last-child{border:1px solid var(--cs-line)!important;color:var(--cs-dim)!important;
+  font-size:10px!important;padding:1px 5px!important;border-radius:2px!important}
+
+/* ---------------- HUD unten rechts: Munition, Slots, Distanz ---------------- */
+#hud-br{right:26px;bottom:124px;color:var(--cs-dim);text-align:right}
+#distance-val{font-size:13px;font-weight:600;letter-spacing:.08em;color:rgba(232,237,242,.72)}
+#distance-label{font-size:9px;letter-spacing:.16em;opacity:.5}
+#weapon-slots{position:fixed;right:26px;bottom:96px;left:auto;top:auto;transform:none;
+  display:flex;gap:4px;align-items:center;justify-content:flex-end}
+.wslot{background:rgba(255,255,255,.05);border:1px solid var(--cs-line);border-radius:2px;
+  color:var(--cs-dim);padding:2px 7px;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.wslot.active{background:rgba(124,192,232,.16);border-color:rgba(124,192,232,.5);color:#fff}
+.wslot.locked{opacity:.4}
+
+/* ---------------- XP-Leiste (dezent, untere Mitte) ---------------- */
+#xp-wrap{position:fixed;left:50%;bottom:9px;transform:translateX(-50%);width:250px;opacity:.45}
+#xp-top{font-size:9px;letter-spacing:.18em;color:var(--cs-dim);text-transform:uppercase}
+#xp-bar{height:2px;background:rgba(255,255,255,.12);border-radius:0}
+#xp-fill{background:var(--cs-blue);box-shadow:none}
+#xp-pop{font-family:var(--cs-font);color:var(--cs-blue);text-shadow:var(--cs-shadow)}
+
+/* ---------------- Karte / Modus oben ---------------- */
+#map-title{top:10px;font-size:11px;font-weight:600;letter-spacing:.3em;color:rgba(232,237,242,.8)}
+#own-name-display{top:26px;font-size:10px;letter-spacing:.2em;color:var(--cs-dim)}
+.cs-round-timer{position:fixed!important;top:43px!important;left:50%!important;transform:translateX(-50%)!important;
+  font-family:var(--cs-font)!important;font-size:11px!important;font-weight:600!important;letter-spacing:.22em!important;
+  color:rgba(232,237,242,.5)!important;background:none!important;padding:0!important;text-shadow:var(--cs-shadow)!important}
+.cs-vote-panel{background:var(--cs-panel-2)!important;border:1px solid var(--cs-line)!important;border-radius:2px!important}
+
+/* ---------------- Kill-Feed oben rechts ---------------- */
+#kill-feed{top:58px;right:22px;left:auto;align-items:flex-end;gap:2px}
+.kf-entry{background:rgba(8,10,12,.5);border:0;border-left:2px solid transparent;border-radius:1px;
+  padding:3px 8px;font-size:12px;color:rgba(232,237,242,.82);animation:kf-in .12s ease}
+.kf-entry.kf-me-kill{border-left-color:var(--cs-green)}
+.kf-entry.kf-me-died{border-left-color:var(--cs-red)}
+.kf-killer{color:#fff;font-weight:600}
+.kf-verb{color:rgba(232,237,242,.45);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.kf-victim{color:rgba(232,237,242,.78)}
+
+/* ---------------- Leaderboard / Scoreboard ---------------- */
+#leaderboard{background:rgba(8,10,12,.95);border:1px solid var(--cs-line);border-radius:2px;
+  padding:0;min-width:600px;box-shadow:0 30px 80px rgba(0,0,0,.65)}
+#leaderboard h2{color:var(--cs-fg);text-shadow:none;font-size:12px;letter-spacing:.34em;font-weight:600;
+  text-align:left;padding:14px 18px 12px;margin:0;border-bottom:1px solid var(--cs-line)}
+#leaderboard table{font-size:13px}
+#leaderboard th{color:var(--cs-dim);font-weight:600;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
+  border-bottom:1px solid var(--cs-line);padding:8px 12px}
+#leaderboard td{color:var(--cs-fg);padding:7px 12px;border-bottom:1px solid rgba(255,255,255,.05)}
+#leaderboard tr.lb-me td{color:#fff;font-weight:600;background:rgba(124,192,232,.12)}
+#lb-hint{color:var(--cs-dim);font-size:9px;letter-spacing:.18em;padding:10px 18px 14px;margin:0;text-align:left}
+
+/* ---------------- Tod ---------------- */
+#death-overlay{background:radial-gradient(ellipse at center,rgba(90,0,0,.15) 20%,rgba(20,0,0,.55) 100%)}
+#death-overlay h2{color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.8);font-size:26px;letter-spacing:.28em;font-weight:600}
+#death-overlay p{color:var(--cs-dim);font-size:13px;letter-spacing:.08em}
+#respawn-panel{background:var(--cs-panel-2)!important;border:1px solid var(--cs-line)!important;border-radius:2px!important;
+  box-shadow:0 30px 80px rgba(0,0,0,.65)!important}
+#respawn-panel h2{color:#fff!important;font-size:22px!important;letter-spacing:.28em!important;text-shadow:none!important}
+#respawn-panel h3{color:var(--cs-dim)!important;font-size:10px!important;letter-spacing:.18em!important;font-weight:500!important}
+#respawn-btn{background:rgba(141,198,63,.16)!important;border:1px solid rgba(141,198,63,.55)!important;
+  color:#b6e06a!important;border-radius:2px!important;letter-spacing:.14em!important}
+
+/* ---------------- Reset-Halten ---------------- */
+#reset-hold{font-size:10px;letter-spacing:.22em;color:var(--cs-dim)}
+#reset-hold-bar{background:rgba(255,255,255,.12);height:3px;border-radius:0}
+#reset-hold-fill{background:#fff;box-shadow:none}
+
+/* ---------------- Scope ---------------- */
+#scope-overlay .scope-ring{border-color:rgba(0,0,0,.92)!important}
+#scope-overlay .scope-h,#scope-overlay .scope-v{background:#000!important}
+#scope-overlay .scope-dot{background:#000!important}
+
+/* ============================ KAUFMENUE (B) ============================ */
+#buy-menu{background:rgba(4,5,6,.72);backdrop-filter:blur(3px)}
+#buy-menu .buy-box{background:var(--cs-panel-2);border:1px solid var(--cs-line);border-radius:2px;
+  padding:0;width:min(1080px,94vw);box-shadow:0 30px 90px rgba(0,0,0,.75);overflow:hidden}
+#buy-menu .buy-head{display:flex;align-items:center;justify-content:space-between;gap:18px;
+  padding:16px 20px;border-bottom:1px solid var(--cs-line);background:rgba(255,255,255,.02)}
+#buy-menu .buy-title{color:var(--cs-fg);font-size:13px;font-weight:600;letter-spacing:.24em}
+#buy-menu .buy-sub{color:var(--cs-dim);font-size:11px;letter-spacing:.06em;margin-top:4px}
+#buy-close{background:transparent;border:1px solid var(--cs-line);color:var(--cs-dim);border-radius:2px;
+  padding:6px 10px;font-size:10px;letter-spacing:.14em;cursor:pointer}
+#buy-close:hover{color:#fff;border-color:rgba(255,255,255,.3)}
+#buy-menu .buy-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(196px,1fr));gap:8px;
+  padding:14px;max-height:62vh;overflow-y:auto}
+.buy-card{position:relative;background:rgba(255,255,255,.03);border:1px solid var(--cs-line);
+  border-left:3px solid var(--rc,#666);border-radius:2px;padding:10px 12px 11px;cursor:pointer;
+  transition:background .12s,border-color .12s,transform .12s}
+.buy-card:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.25)}
+.buy-card.picked{background:rgba(141,198,63,.14);border-color:rgba(141,198,63,.6);border-left-color:var(--cs-green)}
+.buy-card .buy-key{position:absolute;top:8px;right:10px;font-family:var(--cs-mono);font-size:10px;
+  color:var(--cs-dim);border:1px solid var(--cs-line);border-radius:2px;padding:0 4px}
+.buy-card .buy-img{height:54px;background:center/contain no-repeat;margin:2px 26px 6px 0;opacity:.95}
+.buy-card .buy-name{color:#fff;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.buy-card small{display:block;color:var(--cs-dim);font-size:10px;letter-spacing:.06em;margin:1px 0 6px}
+.buy-card .buy-stat{color:rgba(232,237,242,.6);font-family:var(--cs-mono);font-size:10px;letter-spacing:.02em}
+.buy-card .buy-tag{position:absolute;bottom:8px;right:10px;color:#b6e06a;font-size:9px;letter-spacing:.16em}
+#buy-menu .buy-foot{padding:10px 20px;border-top:1px solid var(--cs-line);color:var(--cs-dim);
+  font-size:10px;letter-spacing:.1em;background:rgba(255,255,255,.02)}
+
+/* ============================ PAUSE ============================ */
+#pause-menu{background:rgba(5,6,7,.82);backdrop-filter:blur(4px);gap:6px}
+#pause-menu h1{color:var(--cs-fg);font-size:15px;font-weight:600;letter-spacing:.42em;text-shadow:none;
+  margin-bottom:18px;border-bottom:1px solid var(--cs-line);padding-bottom:12px}
+#pause-menu button{width:300px;background:rgba(255,255,255,.05);border:1px solid var(--cs-line);
+  color:var(--cs-fg);border-radius:2px;padding:12px 16px;font-size:11px;font-weight:600;letter-spacing:.18em;
+  cursor:pointer;text-align:center;transition:background .12s,border-color .12s}
+#pause-menu button:hover{background:rgba(124,192,232,.18);border-color:rgba(124,192,232,.55)}
+#pause-menu button.danger{color:#e8a0a0}
+#pause-menu button.danger:hover{background:rgba(224,80,74,.18);border-color:rgba(224,80,74,.55)}
+#pause-menu p{color:var(--cs-dim);font-size:10px;letter-spacing:.06em;max-width:420px;text-align:center;margin-top:10px}
+
+/* ============================ EINSTELLUNGEN ============================ */
+#settings-panel{background:#0b0d0f;font-family:var(--cs-font);color:var(--cs-fg)}
+#settings-panel .st-head{border-bottom:1px solid var(--cs-line);background:rgba(255,255,255,.02)}
+#settings-panel .st-head h3{color:var(--cs-fg);font-size:13px;font-weight:600;letter-spacing:.38em;text-shadow:none}
+#settings-close{background:transparent;border:1px solid var(--cs-line);color:var(--cs-dim);
+  border-radius:2px;font-size:10px;letter-spacing:.16em;padding:8px 12px}
+#settings-close:hover{color:#fff;border-color:rgba(255,255,255,.3);background:transparent}
+#settings-panel .st-tabs{border-right:1px solid var(--cs-line);padding:14px 10px;gap:2px;background:rgba(0,0,0,.25)}
+.st-tab{color:var(--cs-dim);border-radius:2px;font-size:10px;letter-spacing:.18em;padding:11px 14px;border-left:3px solid transparent}
+.st-tab:hover{background:rgba(255,255,255,.05);color:#fff}
+.st-tab.active{color:#fff;background:rgba(124,192,232,.14);border-left-color:var(--cs-blue);border-top-color:transparent;border-right-color:transparent;border-bottom-color:transparent}
+.st-pane h4{color:var(--cs-dim);font-size:10px;letter-spacing:.26em;border-bottom:1px solid var(--cs-line)}
+.st-row{border-bottom:1px solid rgba(255,255,255,.05);font-size:12px}
+.st-row .val{color:var(--cs-fg);font-family:var(--cs-mono);font-size:11px}
+.st-row input[type="range"]{accent-color:var(--cs-blue);height:18px}
+.st-row select{background:rgba(255,255,255,.05);border:1px solid var(--cs-line);color:var(--cs-fg);
+  border-radius:2px;font-size:12px;padding:7px}
+.st-switch{border-radius:2px;width:38px;height:20px;background:rgba(255,255,255,.12);border-color:var(--cs-line)}
+.st-switch::after{width:14px;height:14px;border-radius:1px;background:rgba(232,237,242,.85)}
+.st-switch:checked{background:rgba(124,192,232,.5);border-color:var(--cs-blue)}
+.st-switch:checked::after{transform:translateX(18px);background:#fff}
+#ch-preview{background:linear-gradient(135deg,#171b1f,#0e1114 60%,#191d21);border:1px solid var(--cs-line);border-radius:2px}
+#ch-swatches button.active{border-color:var(--cs-blue);box-shadow:none}
+#settings-reset{background:transparent;border:1px solid var(--cs-line);color:var(--cs-dim);border-radius:2px;
+  font-size:10px;letter-spacing:.14em;padding:9px 14px}
+#settings-reset:hover{background:rgba(224,80,74,.14);border-color:rgba(224,80,74,.5);color:#e8a0a0}
+#settings-btn{background:rgba(8,10,12,.6);border:1px solid var(--cs-line);border-radius:2px;color:var(--cs-dim);
+  font-size:15px;width:30px;height:30px;top:14px;right:16px}
+#settings-btn:hover{color:#fff;border-color:rgba(255,255,255,.3)}
+
+/* ============================ HAUPTMENUE ============================ */
+#instructions{background:#0a0c0e;font-family:var(--cs-font)}
+#instructions .mm-bg{background:
+  radial-gradient(ellipse 70% 55% at 72% 28%,rgba(124,192,232,.16),transparent 70%),
+  radial-gradient(ellipse 60% 50% at 18% 82%,rgba(229,176,74,.10),transparent 70%),
+  linear-gradient(180deg,#0e1216 0%,#0a0c0e 45%,#070809 100%)}
+#instructions .mm-glow,#instructions .mm-gridwrap,#instructions .mm-scan{display:none}
+#instructions .mm-vignette{background:radial-gradient(ellipse at center,transparent 45%,rgba(0,0,0,.85) 100%)}
+#cs-nav{background:rgba(6,8,9,.92);border-bottom:1px solid var(--cs-line);padding:0 22px;height:52px}
+#cs-nav .nav-logo{color:var(--cs-fg);font-size:12px;font-weight:600;letter-spacing:.24em}
+#cs-nav button{color:var(--cs-dim);font-size:10px;font-weight:600;letter-spacing:.22em;padding:0 16px;height:52px;
+  background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0}
+#cs-nav button:hover{color:#fff;background:rgba(255,255,255,.04)}
+#cs-nav button.active{color:#fff;border-bottom-color:var(--cs-green);background:transparent}
+#cs-nav button.active::after{display:none}
+#cs-nav .nav-lv{background:rgba(124,192,232,.15);border:1px solid rgba(124,192,232,.4);color:#cfe8f7;
+  border-radius:2px;font-size:10px;letter-spacing:.08em;padding:1px 6px}
+#cs-nav .nav-user{color:var(--cs-dim);font-size:10px;letter-spacing:.16em}
+.mm-wrap{padding:34px 40px;gap:40px}
+.mm-logo .t{color:#fff;font-weight:700;letter-spacing:-.01em;font-size:44px;text-shadow:none}
+.mm-logo .b{color:var(--cs-green);font-weight:700;letter-spacing:.02em;font-size:44px;text-shadow:none}
+.mm-tag{color:var(--cs-dim);font-size:10px;letter-spacing:.34em;margin-top:6px}
+#mm-status{color:var(--cs-dim);font-size:10px;letter-spacing:.16em}
+#mm-status.ok{color:var(--cs-green)}
+.mm-card{background:rgba(255,255,255,.03);border:1px solid var(--cs-line);border-radius:2px;padding:16px 18px}
+.mm-label,.lo-picker label,.inv-cat,.st-pane h4{color:var(--cs-dim);font-size:9px;letter-spacing:.24em;font-weight:600}
+#name-input,.mm-mapsel,.lo-picker select,.st-row select{background:rgba(255,255,255,.05);border:1px solid var(--cs-line);
+  color:var(--cs-fg);border-radius:2px;font-size:13px;padding:9px 11px}
+#name-input:focus,.mm-mapsel:focus{border-color:rgba(124,192,232,.6);outline:none}
+#name-input::placeholder{color:rgba(232,237,242,.28)}
+.mm-xpbar{background:rgba(255,255,255,.1);height:3px;border-radius:0}
+#mm-xpfill{background:var(--cs-blue)}
+#mm-xptext{color:var(--cs-dim);font-size:9px;letter-spacing:.1em}
+#enter-btn{background:linear-gradient(180deg,#9ed14a,#7cb32f);border:0;border-radius:2px;color:#0d1408;
+  font-size:15px;font-weight:700;letter-spacing:.24em;padding:16px;box-shadow:0 6px 22px rgba(124,179,47,.28)}
+#enter-btn:hover{background:linear-gradient(180deg,#aede5c,#8ac23a)}
+#enter-btn::after{display:none}
+#login-loadout-btn{background:rgba(255,255,255,.04);border:1px solid var(--cs-line);color:var(--cs-fg);
+  border-radius:2px;font-size:10px;font-weight:600;letter-spacing:.2em;padding:13px}
+#login-loadout-btn:hover{background:rgba(255,255,255,.09);border-color:rgba(255,255,255,.26)}
+.mm-save{color:rgba(232,237,242,.32);font-size:10px}
+.mm-stage{background:radial-gradient(ellipse at 50% 55%,rgba(124,192,232,.10),transparent 65%);border:0}
+.mm-stage-info,.inv-info{color:var(--cs-fg)}
+.mm-view{background:rgba(255,255,255,.04);border:1px solid var(--cs-line);border-radius:2px;color:var(--cs-dim);
+  font-size:9px;letter-spacing:.14em}
+.mm-view.active{background:rgba(124,192,232,.16);border-color:rgba(124,192,232,.5);color:#fff}
+.kc{color:var(--cs-dim);font-size:10px}
+.kc kbd{background:rgba(255,255,255,.06);border:1px solid var(--cs-line);border-radius:2px;color:var(--cs-fg);
+  font-size:9px;letter-spacing:.1em;padding:2px 6px}
+#controls-hint{color:rgba(232,237,242,.3);font-size:10px}
+
+/* ============================ INVENTAR ============================ */
+#loadout-panel{background:#0a0c0e;font-family:var(--cs-font)}
+.inv-head{border-bottom:1px solid var(--cs-line);background:rgba(255,255,255,.02)}
+.inv-head h2{color:var(--cs-fg);font-size:12px;font-weight:600;letter-spacing:.4em;text-shadow:none}
+#loadout-level{color:var(--cs-dim);font-size:10px;letter-spacing:.16em}
+#loadout-close{background:transparent;border:1px solid var(--cs-line);color:var(--cs-dim);border-radius:2px}
+.inv-side{border-right:1px solid var(--cs-line);background:rgba(0,0,0,.25)}
+.inv-row{border-radius:2px;color:var(--cs-dim);border-left:2px solid transparent}
+.inv-row:hover{background:rgba(255,255,255,.05);color:#fff}
+.inv-row.active{background:rgba(124,192,232,.14);border-left-color:var(--cs-blue);color:#fff}
+.inv-row.locked{opacity:.35}
+.inv-slot{color:var(--cs-dim);font-size:9px;letter-spacing:.2em}
+.inv-stage{background:radial-gradient(ellipse at 50% 45%,#1a1f24,#0d1013 70%)}
+.inv-hint{color:rgba(232,237,242,.28);font-size:9px;letter-spacing:.14em}
+.inv-btn{background:rgba(255,255,255,.05);border:1px solid var(--cs-line);color:var(--cs-fg);border-radius:2px;
+  font-size:10px;font-weight:600;letter-spacing:.16em}
+.inv-btn:hover:not(:disabled){background:rgba(255,255,255,.11);border-color:rgba(255,255,255,.28)}
+.inv-btn.primary{background:rgba(141,198,63,.16);border-color:rgba(141,198,63,.5);color:#b6e06a}
+.inv-btn.primary:hover:not(:disabled){background:rgba(141,198,63,.28)}
+.inv-btn.warn{background:rgba(224,80,74,.14);border-color:rgba(224,80,74,.45);color:#e8a0a0}
+.inv-btn.on{background:rgba(124,192,232,.18);border-color:rgba(124,192,232,.5);color:#fff}
+.inv-filter .inv-chip,.inv-chip{background:rgba(255,255,255,.04);border:1px solid var(--cs-line);color:var(--cs-dim);
+  border-radius:2px;font-size:9px;letter-spacing:.14em;padding:5px 9px}
+.inv-chip.active{background:rgba(124,192,232,.16);border-color:rgba(124,192,232,.5);color:#fff}
+.skin-grid{background:transparent}
+.skin-card{background:rgba(255,255,255,.03);border:1px solid var(--cs-line);border-radius:2px}
+.skin-card:hover{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.22)}
+.skin-card.viewing{border-color:rgba(124,192,232,.6)}
+.skin-card.equipped::after{background:var(--cs-green);color:#0d1408;border-radius:1px;font-size:8px;letter-spacing:.12em}
+.skin-card small{color:var(--cs-dim);font-size:9px}
+.inv-info .i-rarity{font-size:9px;letter-spacing:.2em}
+.inv-stat{background:rgba(255,255,255,.03);border:1px solid var(--cs-line);border-radius:2px}
+.inv-stat span{color:var(--cs-dim);font-size:9px;letter-spacing:.16em}
+.lo-picker select{background:rgba(255,255,255,.05);border:1px solid var(--cs-line);color:var(--cs-fg);border-radius:2px}
+
+/* ============================ KISTEN / TRADE-UP ============================ */
+#crate-overlay,#tu-overlay{background:rgba(4,5,6,.82);backdrop-filter:blur(3px)}
+.cr-box,.tu-box{background:var(--cs-panel-2);border:1px solid var(--cs-line);border-radius:2px;
+  box-shadow:0 30px 90px rgba(0,0,0,.75)}
+.cr-head h3{color:var(--cs-fg);font-size:12px;font-weight:600;letter-spacing:.28em}
+.cr-count{color:var(--cs-dim);font-size:10px;letter-spacing:.12em}
+.cr-window{background:rgba(0,0,0,.5);border-top:1px solid var(--cs-line);border-bottom:1px solid var(--cs-line)}
+.cr-marker{background:var(--cs-green);box-shadow:none}
+.cr-odds,.tu-help{color:var(--cs-dim);font-size:10px}
+.tu-tabs .inv-chip{font-size:9px}
+
+/* ============================ KLEINKRAM ============================ */
+#levelup-banner{background:rgba(8,10,12,.92);border:1px solid var(--cs-line);border-radius:2px}
+#levelup-banner .lu-title{color:#b6e06a;text-shadow:none;letter-spacing:.34em;font-size:11px}
+#levelup-banner .lu-level{color:#fff;letter-spacing:.2em}
+#xp-pop{color:#cfe8f7}
+#error-box{background:rgba(224,80,74,.92);color:#120404;border-radius:2px;font-size:11px;letter-spacing:.06em}
+#touch-controls .touch-btn{background:rgba(10,12,14,.55);border:1px solid rgba(255,255,255,.22);color:#fff;
+  border-radius:50%;opacity:.9}
+#joystick-base{background:rgba(10,12,14,.35);border:1px solid rgba(255,255,255,.2)}
+#joystick-knob{background:rgba(232,237,242,.55)}
+
+/* HUD-Skalierung fuer kleine Bildschirme */
+@media (max-width:760px){
+  #hud-bl{left:16px;bottom:14px}
+  #hud-bl .hud-row:nth-child(3){left:16px;bottom:58px}
+  #hud-bl .hud-row:nth-child(4){left:16px;bottom:14px}
+  #hud-bl .hud-row:nth-child(2){right:16px;bottom:14px}
+  #weapon-name{right:16px;bottom:58px;font-size:10px}
+  #weapon-slots{right:16px;bottom:78px}
+  #hud-br{right:16px;bottom:100px}
+  .hud-val,#ammo-val,#ammo-val b{font-size:26px!important}
+  #health-val{padding-left:22px}
+  #kill-feed{top:48px;right:12px}
+  #leaderboard{min-width:0;width:94vw}
+}
+
+/* Layout-Feinschliff Hauptmenue */
+#cs-nav .nav-user{margin-right:42px}
+.mm-views{position:relative!important;left:auto!important;right:auto!important;bottom:auto!important;top:auto!important;
+  transform:none!important;margin-top:10px;display:flex;gap:6px;justify-content:flex-end}
+#instructions .mm-save{margin-top:12px;padding-bottom:6px}
+
+/* Kartenname oben links (statt hinter der Rundenuhr) */
+#map-title{top:12px;left:20px;transform:none;font-size:11px;letter-spacing:.28em;color:rgba(232,237,242,.78)}
+#own-name-display{top:28px;left:20px;transform:none;font-size:9px}
+.cs-round-timer{top:58px!important;font-size:10px!important;letter-spacing:.18em!important;opacity:.8}
+
+/* Rechte HUD-Seite aufraeumen */
+#weapon-slots{bottom:92px;gap:3px;opacity:.85}
+#weapon-slots .wslot,#weapon-slots .wslot b{font-size:9px!important;line-height:1.5;padding:1px 5px}
+#hud-br{bottom:132px;opacity:.6}
+#hud-br #distance-val{font-size:11px}
+
+/* Runden-HUD (Modi) im CS2-Stil */
+body>div:has(.mb-row){background:rgba(8,10,12,.82)!important;border:1px solid var(--cs-line)!important;
+  border-radius:2px!important;padding:6px 16px 7px!important;box-shadow:0 10px 30px rgba(0,0,0,.45)!important}
+.mb-row{display:flex;align-items:center;justify-content:center;gap:16px}
+.mb-team{font-family:var(--cs-font)!important;font-size:12px!important;font-weight:600!important;letter-spacing:.14em!important}
+.mb-time{font-family:var(--cs-font)!important;font-size:19px!important;font-weight:600!important;letter-spacing:.04em!important;
+  font-variant-numeric:tabular-nums}
+.mb-sub{font-family:var(--cs-font)!important;font-size:9px!important;font-weight:500!important;letter-spacing:.2em!important;
+  color:rgba(232,237,242,.5)!important;text-transform:uppercase;margin-top:3px;text-align:center}
+.mb-my{font-family:var(--cs-font)!important;font-size:9px!important;letter-spacing:.14em!important;border-radius:2px!important}
+body>div:has(.b1) .b1{font-family:var(--cs-font)!important;font-size:22px!important;font-weight:600!important;letter-spacing:.22em!important}
+body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!important;letter-spacing:.16em!important;color:var(--cs-dim)!important}
+.cs-round-timer{top:74px!important}
+
+/* Vorschau-Tabs im Hauptmenue wieder unten andocken */
+.mm-views{position:absolute!important;left:0!important;right:0!important;bottom:4px!important;top:auto!important;
+  transform:none!important;margin:0!important;display:flex;gap:6px;justify-content:center}
+.mm-stage{padding-bottom:46px}
+
+/* Feinschliff HUD rechts */
+#weapon-slots{bottom:88px;opacity:.72}
+#weapon-slots .wslot,#weapon-slots .wslot b{font-size:8px!important;letter-spacing:.08em;padding:0 4px}
+#hud-br{bottom:126px;opacity:.5}
+#hud-br #distance-val{font-size:10px;font-weight:500}
+
+/* Pause-Menue sauber zentrieren */
+#pause-menu{align-items:center!important;justify-content:center!important;flex-direction:column!important}
+#pause-menu h1{width:100%;max-width:320px;text-align:center;margin:0 auto 20px!important}
+#pause-menu button{width:320px!important;margin:0 auto!important}
+#pause-menu p{width:100%;max-width:440px;margin:12px auto 0!important}
+#pause-menu button::before,#pause-menu button::after{display:none!important}
+
+/* Hauptmenue: linke Spalte liegt ueber der 3D-Vorschau */
+#instructions .mm-left{position:relative;z-index:3}
+#instructions .mm-card,#enter-btn,#login-loadout-btn,.mm-save{position:relative;z-index:3}
+
+/* z-index-Experiment zuruecknehmen (Layout bleibt wie im Original) */
+#instructions .mm-left{position:static!important;z-index:auto!important}
+#instructions .mm-card,#enter-btn,#login-loadout-btn,.mm-save{position:static!important;z-index:auto!important}
+
+/* 3D-Vorschau im Hauptmenue etwas nach rechts, damit sie den Spieler-Card nicht verdeckt */
+#mm-canvas{transform:translateX(13%) scale(.9);transform-origin:50% 55%}
+
+/* Linke Menue-Spalte: klare vertikale Reihenfolge */
+#instructions .mm-left{display:flex!important;flex-direction:column!important;justify-content:flex-start!important;gap:12px!important}
+#mm-status{position:static!important;margin:0 0 2px!important}
+#instructions .mm-card{margin-top:2px}
+#enter-btn{margin-top:6px}
+
+/* Wortmarke im Hauptmenue (war auf 0x0 zusammengeklappt) */
+#instructions .mm-logo{display:flex!important;align-items:baseline;gap:10px;height:auto!important;min-height:44px;position:relative}
+#instructions .mm-logo span{position:static!important;display:inline-block!important;font-size:40px!important;line-height:1.05!important}
+#instructions .mm-logo .b{color:var(--cs-green)!important}
+#instructions .mm-tag{position:static!important;display:block!important;margin-top:8px}
+/* Skin-Label der Vorschau an den Rand der Buehne */
+#mm-stage-info{left:auto!important;top:auto!important;right:30px!important;bottom:74px!important;text-align:right;width:auto!important}
+
+/* Waffen-Slots im HUD ausblenden (CS2 zeigt nur die aktuelle Waffe) */
+#weapon-slots{display:none!important}
+#hud-br{bottom:92px;right:26px;opacity:.55}
+
+/* "Nearest Target" nur als kleine Zahl, ohne Label */
+#distance-label{display:none!important}
+#hud-br{bottom:96px;opacity:.4}
+#hud-br #distance-val{font-size:10px;font-weight:500;letter-spacing:.08em;color:rgba(232,237,242,.8)}
+
+/* Waffen-Slots: kompakte Reihe ueber dem Waffennamen statt ausblenden */
+#weapon-slots{display:flex!important;gap:3px;align-items:center;justify-content:flex-end;position:fixed;right:26px;bottom:112px;z-index:6;opacity:.5}
+#weapon-slots>*{font-size:9px!important;line-height:1;padding:2px 5px!important;background:rgba(8,10,13,.55)!important;border:1px solid rgba(255,255,255,.08)!important;border-radius:2px!important;color:#c9d2dc!important}
+#hud-br{bottom:138px}
+
+/* Wortmarke ueber der Karte: der Wrapper war komplett ausgeblendet (display:none) */
+#instructions .mm-left>div:first-child{display:block!important;margin:0 0 8px!important}
+#instructions .mm-logo{display:flex!important;gap:8px;height:auto!important;min-height:24px}
+#instructions .mm-logo span{position:static!important;display:inline-block!important;font-size:22px!important;line-height:1.1!important;letter-spacing:-.01em}
+#instructions .mm-logo .b{color:var(--cs-green)!important}
+#instructions .mm-tag{position:static!important;display:none!important}
+
+/* Schmales/kleines Fenster: Vorschau aus, Karte volle Breite */
+@media (max-width:980px),(max-height:680px){
+  #mm-canvas,#mm-stage-info{display:none!important}
+  #instructions .mm-left{width:min(94vw,460px)!important;margin:0 auto!important;padding-top:16px!important}
+  #instructions .mm-card,#instructions .mm-btn{width:100%!important}
+}
+
+@media (max-width:980px),(max-height:680px){
+  /* Skin-Tabs wuerden die Inventar-Schaltflaeche ueberdecken */
+  #mm-views{display:none!important}
+  #instructions .mm-left>div:first-child{margin-top:8px!important}
+  #login-loadout-btn{margin-bottom:10px!important}
+}
+
+/* Abstand: Entfernungsanzeige ueber der Waffen-Slot-Reihe */
+#hud-br{bottom:152px}

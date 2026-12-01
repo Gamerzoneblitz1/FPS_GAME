@@ -82,7 +82,7 @@ function buildBody(group, id, skinId) {
         const pivot = new THREE.Group();
         pivot.position.set(side * 0.16, hipY, 0);
         part(pivot, 0.23, 0.95, 0.25, ARMOR, 0, -0.475, 0);
-        part(pivot, 0.236, 0.05, 0.256, accent, 0, -0.25, 0, false);  // Neon-Band am Knie
+        part(pivot, 0.238, 0.06, 0.258, ARMOR_MID, 0, -0.25, 0);        // Kniepolster
         part(pivot, 0.25, 0.16, 0.34, DARK, 0, -0.87, -0.04);         // Stiefel
         body.add(pivot);
         legs.push(pivot);
@@ -91,10 +91,9 @@ function buildBody(group, id, skinId) {
     // --- Oberkörper ---
     part(body, 0.64, 0.08, 0.40, DARK, 0, hipY + 0.06, 0);            // Gürtel
     part(body, 0.62, 0.72, 0.36, ARMOR, 0, 0.88, 0);                  // Brust/Bauch
-    part(body, 0.34, 0.05, 0.02, accent, 0, 1.03, -0.19, false);      // Brustleuchte (Querbalken)
-    part(body, 0.05, 0.30, 0.02, accent, 0, 0.90, -0.19, false);      // Brustleuchte (Längsbalken)
+    part(body, 0.50, 0.44, 0.07, ARMOR, 0, 0.94, -0.19);              // Kevlar-Weste
     part(body, 0.44, 0.52, 0.16, ARMOR_MID, 0, 0.92, 0.26);           // Rucksack
-    part(body, 0.30, 0.04, 0.17, accent, 0, 1.0, 0.26, false);        // Rucksack-Streifen
+    part(body, 0.30, 0.05, 0.17, ARMOR_MID, 0, 1.0, 0.26);            // Rucksack-Riemen
     part(body, 0.26, 0.14, 0.30, ARMOR_MID, -0.43, 1.2, 0);           // Schulterpolster links
     part(body, 0.26, 0.14, 0.30, ARMOR_MID, 0.43, 1.2, 0);            // Schulterpolster rechts
     part(body, 0.18, 0.08, 0.18, DARK, 0, 1.27, 0);                   // Hals
@@ -102,9 +101,8 @@ function buildBody(group, id, skinId) {
     // --- Kopf mit Visier (Augen bei y = 1.5 = Kamerahöhe) ---
     part(body, 0.42, 0.40, 0.42, ARMOR, 0, 1.5, 0);
     part(body, 0.36, 0.15, 0.05, 0x05050a, 0, 1.52, -0.22);           // Visier
-    part(body, 0.30, 0.05, 0.055, accent, 0, 1.52, -0.22, false);     // Visier-Leuchtstreifen
-    part(body, 0.10, 0.08, 0.34, ARMOR_MID, 0, 1.73, 0);              // Helmkamm
-    part(body, 0.03, 0.22, 0.03, accent, 0.18, 1.78, 0.12, false);    // Antenne
+    part(body, 0.30, 0.04, 0.056, 0x39463c, 0, 1.52, -0.22, false);   // Visier-Schlitz
+    part(body, 0.46, 0.15, 0.46, DARK, 0, 1.70, 0.01);               // Helm
 
     // --- Arme: nach vorn gehoben, halten das Gewehr (Euler-Reihenfolge YXZ: erst nach vorn, dann nach innen) ---
     const arms = [];
@@ -126,7 +124,7 @@ function buildBody(group, id, skinId) {
     rifle.position.set(0, 0.96, -0.55);
     part(rifle, 0.12, 0.16, 0.62, 0x1a1a24, 0, 0, 0);                 // Gehäuse
     part(rifle, 0.05, 0.05, 0.40, 0x0c0c12, 0, 0.02, -0.5);           // Lauf
-    part(rifle, 0.125, 0.025, 0.34, accent, 0, 0.09, -0.04, false);   // Neon-Schiene
+    part(rifle, 0.125, 0.025, 0.34, DARK, 0, 0.09, -0.04);            // Optik-Schiene
     part(rifle, 0.08, 0.20, 0.09, DARK, 0, -0.16, 0.04);              // Magazin
     part(rifle, 0.09, 0.10, 0.16, DARK, 0, -0.01, 0.37);              // Schulterstütze
     body.add(rifle);

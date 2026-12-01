@@ -678,7 +678,7 @@ export const WEAPON_CONFIGS = [
 export const KNIFE_INDEX = WEAPON_CONFIGS.length - 1;
 
 // ---------- Einzelne Waffe ----------
-const BASE_POS = new THREE.Vector3(0.3, -0.25, -0.5);
+const BASE_POS = new THREE.Vector3(0.28, -0.27, -0.62); // CS2-Viewmodel: etwas tiefer und weiter weg
 // Einstellungen für die Ego-Waffe (aus dem Einstellungsmenü): sichtbar, Linkshänder, Verschiebung, Größe
 export const viewSettings = { visible: true, left: false, x: 0, y: 0, z: 0, scale: 1,
     crouch: 0, slide: 0 }; // crouch 0..1 (Duck-Fortschritt) und slide 0/1 kommen jeden Frame aus main.js

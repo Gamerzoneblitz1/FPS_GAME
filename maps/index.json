@@ -3,45 +3,60 @@
   "maps": [
     {
       "id": "italy",
-      "name": "CS Italy",
+      "name": "Italy",
       "type": "glb",
       "file": "maps/italy.glb",
       "scale": 2,
-      "background": "#9fc9ff",
-      "fogDensity": 0.004,
       "stepHeight": 0.8,
+      "background": "#b9cfe2",
+      "fogDensity": 0.0018,
+      "lighting": "cs2",
+      "ambientColor": "#b4c6dc",
+      "ambient": 0.42,
+      "hemisphere": 0.85,
+      "sun": 2.3,
+      "sunColor": "#fff0d8",
+      "sunDir": [
+        0.42,
+        0.8,
+        0.36
+      ],
+      "fill": 0.3,
+      "fillColor": "#a8c6e6",
+      "skyTop": "#3f72b8",
+      "skyHorizon": "#c6d7e6",
+      "skyBottom": "#8b857a",
+      "groundColor": "#b3a68c",
+      "groundTile": 10,
       "modes": [
         "dm"
       ]
     },
     {
-      "id": "mirage",
+      "id": "mirage-cs2",
       "name": "Mirage",
       "type": "glb",
-      "file": "maps/mirage.glb",
-      "scale": 120,
-      "background": "#9fc9ff",
-      "fogDensity": 0.003,
+      "file": "maps/mirage-cs2.glb",
       "modes": [
-        "dm",
         "bomb",
         "rescue"
-      ]
-    },
-    {
-      "id": "mirage-cs2",
-      "name": "Mirage CS2",
-      "type": "glb",
-      "file": "maps/mirage_cs2.glb",
+      ],
       "scale": 1.2,
-      "stepHeight": 0.6,
-      "background": "#9fc9ff",
-      "fogDensity": 0.002,
-      "modes": [
-        "dm",
-        "bomb",
-        "rescue"
-      ]
+      "wallColor": "#d8c7a8",
+      "roughness": 0.9,
+      "sun": 2.2,
+      "sunColor": "#ffe9c9",
+      "sunDir": [
+        0.5,
+        0.8,
+        0.3
+      ],
+      "ambient": 0.55,
+      "hemisphere": 0.85,
+      "skyTop": "#7fb4e8",
+      "skyHorizon": "#e8dcc6",
+      "groundColor": "#cbb894",
+      "fogDensity": 0.0012
     }
   ]
 }

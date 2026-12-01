@@ -3,12 +3,12 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Neon Vault Megaplex</title>
+    <title>Counter-Strike 2 · Browser</title>
     <link rel="manifest" href="/manifest.json">
     <meta name="theme-color" content="#060810">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-title" content="Neon Vault">
+    <meta name="apple-mobile-web-app-title" content="CS2">
     <link rel="icon" type="image/png" href="/icons/icon-192.png">
     <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <style>
@@ -678,6 +678,7 @@
         .knife-types { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; align-items: center; padding-top: 6px; }
         .knife-types .kt-h { font-size: 10px; letter-spacing: 2px; font-weight: 700; color: var(--cs-dim); margin-right: 6px; }
     </style>
+    <link rel="stylesheet" href="/css/cs2.css">
 </head>
 <body>
     <div id="crosshair"></div>
@@ -690,7 +691,7 @@
     <div id="levelup-banner"><div class="lu-title">LEVEL UP!</div><div class="lu-level"></div><div class="lu-unlocks"></div></div>
     <div id="scope-overlay"><div class="scope-ring"></div><div class="scope-h"></div><div class="scope-v"></div><div class="scope-dot"></div></div>
     <div id="reset-hold">RESET<div id="reset-hold-bar"><div id="reset-hold-fill"></div></div></div>
-    <div id="map-title">NEON VAULT MEGAPLEX</div>
+    <div id="map-title">MIRAGE</div>
     <div id="own-name-display"></div>
 
     <!-- Kill Feed -->
@@ -908,7 +909,7 @@
     <div id="instructions">
         <div class="mm-bg"><div class="mm-glow g1"></div><div class="mm-glow g2"></div><div class="mm-gridwrap"><div class="mm-grid"></div></div><div class="mm-scan"></div><div class="mm-vignette"></div></div>
         <div id="cs-nav">
-            <div class="nav-logo">⌂ NEON VAULT</div>
+            <div class="nav-logo">⌂ COUNTER-STRIKE 2</div>
             <div class="nav-sp"></div>
             <button id="nav-inv">Inventar</button>
             <button id="nav-play" class="active">Spielen</button>
@@ -920,8 +921,8 @@
         <div class="mm-wrap">
             <section class="mm-left">
                 <div>
-                    <div class="mm-logo"><span class="t">NEON</span><span class="b">VAULT</span></div>
-                    <div class="mm-tag">MEGAPLEX · OPEN SNIPER ARENA</div>
+                    <div class="mm-logo"><span class="t">COUNTER</span><span class="b">STRIKE 2</span></div>
+                    <div class="mm-tag">CASUAL · DEATHMATCH · BROWSER</div>
                 </div>
                 <div id="mm-status">VERBINDE MIT SERVER …</div>
                 <div class="mm-card">
@@ -933,11 +934,11 @@
                     <label class="mm-label" for="map-select">KARTE</label>
                     <select id="map-select" class="mm-mapsel"></select>
                     <div id="mm-map-status"></div>
-                    <div class="mm-hint">Du startest nur mit dem <b>Messer</b>. Im Spiel wählst du mit <kbd>B</kbd> zwei Waffen (Primär + Sekundär), wie im Deathmatch.</div>
+                    <div class="mm-hint">Du startest mit dem <b>Messer</b>. Mit <kbd>B</kbd> kaufst du Primär- und Sekundärwaffe.</div>
                 </div>
                 <button id="enter-btn">▶ SPIELEN</button>
                 <button id="login-loadout-btn">INVENTAR · SKINS &amp; KISTEN</button>
-                <p class="mm-save">💾 Level, XP und Skins werden unter deinem Namen gespeichert (ohne Namen = Gast, nichts wird gespeichert).</p>
+                <p class="mm-save">Level, XP und Skins werden unter deinem Namen gespeichert. Ohne Namen spielst du als Gast.</p>
             </section>
             <section class="mm-right">
                 <div class="mm-stage">
