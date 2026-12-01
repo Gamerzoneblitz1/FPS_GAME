@@ -463,8 +463,17 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
 
 /* Schmale Fenster: Navigation passte nicht (Installieren-Button lag ausserhalb des Bildes) */
 @media (max-width:560px){
+  /* Auf sehr schmalen Displays ist kein Platz: Installieren aus, Navigation passt */
   #install-app-btn{display:none!important}
-  #cs-nav button{padding:0 9px!important;font-size:13px!important}
-  #cs-nav button.active{font-size:15px!important;letter-spacing:1px!important}
+  #cs-nav button{padding:0 7px!important;font-size:12px!important}
+  #cs-nav button.active{font-size:14px!important;letter-spacing:1px!important}
   #cs-nav .nav-inner{gap:0!important}
+  #cs-nav .nav-user{display:none!important}
+}
+
+/* Genug Platz fuer den Installieren-Knopf: als Symbol, ohne Text der ueberlappt */
+@media (min-width:421px) and (max-width:560px){
+  #install-app-btn{display:inline-flex!important;align-items:center;justify-content:center;width:30px!important;min-width:30px!important;padding:0!important;overflow:hidden!important}
+  #install-app-btn>*{display:none!important}
+  #install-app-btn::after{content:"\2B07";font-size:14px;line-height:1}
 }
