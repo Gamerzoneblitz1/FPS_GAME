@@ -431,3 +431,24 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
 
 /* Abstand: Entfernungsanzeige ueber der Waffen-Slot-Reihe */
 #hud-br{bottom:152px}
+
+/* --- FIX: .mm-stage lag als Vollbild-Ebene ueber dem Menue und schluckte jeden Klick.
+   Die Buehne selbst darf keine Maus fangen, nur die 3D-Vorschau darin. --- */
+.mm-stage{pointer-events:none!important}
+#mm-canvas{pointer-events:auto!important}
+#instructions .mm-wrap{position:relative;z-index:1}
+
+/* Schmales/kleines Fenster: Menue als scrollbares Panel ueber der Buehne */
+@media (max-width:980px),(max-height:680px){
+  #instructions .mm-left{
+    position:fixed!important;left:0!important;right:0!important;top:auto!important;bottom:0!important;
+    width:auto!important;max-width:540px!important;margin:0 auto!important;
+    max-height:calc(100vh - 76px);max-height:calc(100dvh - 76px);
+    overflow-y:auto!important;z-index:3!important;padding:12px!important;gap:8px!important;
+  }
+  #instructions .mm-left>div:first-child{display:none!important}
+  #instructions .mm-card{width:100%!important;box-sizing:border-box!important}
+  #instructions .mm-btn{width:100%!important;box-sizing:border-box!important}
+  #mm-canvas,#mm-stage-info,#mm-views{display:none!important}
+  #instructions{padding-top:0!important}
+}

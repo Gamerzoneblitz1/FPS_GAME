@@ -2013,6 +2013,12 @@ function fillMapSelect(mode, keep) {
     const sel = document.getElementById('map-select');
     if (!sel || !mapManifest) return;
     const list = mapManifest.maps.filter(e => mapSupports(e, mode));
+    // Die geladene Karte immer mit anzeigen, auch wenn sie den aktuellen Modus nicht unterstuetzt.
+    // Sonst bleibt das Dropdown leer, wenn Server-Karte und Modus kurzzeitig auseinanderlaufen.
+    if (keep) {
+        const cur = mapManifest.maps.find(e => e.id === keep);
+        if (cur && !list.some(e => e.id === cur.id)) list.push(cur);
+    }
     sel.innerHTML = list.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
     if (keep && list.some(e => e.id === keep)) sel.value = keep;
 }
