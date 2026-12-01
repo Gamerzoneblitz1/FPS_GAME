@@ -374,7 +374,8 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
 #instructions .mm-card,#enter-btn,#login-loadout-btn,.mm-save{position:relative;z-index:3}
 
 /* z-index-Experiment zuruecknehmen (Layout bleibt wie im Original) */
-#instructions .mm-left{position:static!important;z-index:auto!important}
+/* Menuespalte bleibt ueber der Vollbild-Buehne (vorher statisch -> Klicks gingen an die Buehne) */
+#instructions .mm-left{position:fixed!important;left:24px!important;right:auto!important;bottom:24px!important;top:auto!important;width:min(370px,92vw)!important;z-index:3!important}
 #instructions .mm-card,#enter-btn,#login-loadout-btn,.mm-save{position:static!important;z-index:auto!important}
 
 /* 3D-Vorschau im Hauptmenue etwas nach rechts, damit sie den Spieler-Card nicht verdeckt */
