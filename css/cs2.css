@@ -453,3 +453,10 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
   #mm-canvas,#mm-stage-info,#mm-views{display:none!important}
   #instructions{padding-top:0!important}
 }
+
+/* Bedienelemente IN der Buehne bleiben klickbar, obwohl die Buehne selbst keine Maus faengt */
+#mm-views{pointer-events:auto!important}
+/* 981-1120px: Skin-Tabs nach rechts, sonst liegen sie unter der Menuespalte */
+@media (min-width:981px) and (max-width:1120px){
+  #mm-views{left:auto!important;right:24px!important;transform:none!important}
+}
