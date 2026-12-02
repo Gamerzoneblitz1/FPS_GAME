@@ -236,7 +236,7 @@ let touchActive = false; // Ersatz für controls.isLocked auf Touch-Geräten
 
 let joystickTouchId = null;
 let joystickCenter = { x: 0, y: 0 };
-const JOYSTICK_MAX_RADIUS = 55;
+let joystickMaxRadius = 55; // wird beim Antippen aus der echten Stick-Groesse berechnet
 
 let lookTouchId = null;
 let lookLastX = 0, lookLastY = 0;
@@ -315,7 +315,7 @@ function init() {
 
     if (isTouchDevice) {
         const hint = document.getElementById('controls-hint');
-        if (hint) hint.innerText = 'Linker Stick = Bewegen | Rechte Bildschirmhälfte ziehen = Umsehen | 🔫 = Schießen | 1/2/3 = Waffe wechseln | Tippen zum Starten';
+        if (hint) hint.innerText = 'Linker Stick = Bewegen | Rechte Bildschirmhälfte ziehen = Umsehen | 🔫 Feuern | ⇄ Waffe | ◎ Zielen | Tippen zum Starten';
         document.getElementById('touch-controls').style.display = 'block';
         setupTouchControls();
     } else {
@@ -1066,6 +1066,8 @@ function onKeyChange(keyCode, isPressed) {
 }
 
 function setupTouchControls() {
+    document.body.classList.add('touch'); // CSS kann damit HUD und Knoepfe getrennt layouten
+    const touchLayer = document.getElementById('touch-controls');
     const joystickZone = document.getElementById('joystick-zone');
     const joystickKnob = document.getElementById('joystick-knob');
     const lookZone = document.getElementById('look-zone');
@@ -1083,6 +1085,8 @@ function setupTouchControls() {
         joystickTouchId = t.identifier;
         const rect = joystickZone.getBoundingClientRect();
         joystickCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        // Knopf darf nicht ueber den Ring hinauslaufen (Ringgroesse haengt vom Geraet ab)
+        joystickMaxRadius = Math.max(24, rect.width / 2 - joystickKnob.offsetWidth / 2 - 4);
         e.preventDefault();
     }, { passive: false });
 
@@ -1092,14 +1096,14 @@ function setupTouchControls() {
 
             const dx = t.clientX - joystickCenter.x;
             const dy = t.clientY - joystickCenter.y;
-            const dist = Math.min(Math.hypot(dx, dy), JOYSTICK_MAX_RADIUS);
+            const dist = Math.min(Math.hypot(dx, dy), joystickMaxRadius);
             const angle = Math.atan2(dy, dx);
             const knobX = Math.cos(angle) * dist;
             const knobY = Math.sin(angle) * dist;
             joystickKnob.style.transform = `translate(calc(-50% + ${knobX}px), calc(-50% + ${knobY}px))`;
 
-            const nx = knobX / JOYSTICK_MAX_RADIUS;
-            const ny = knobY / JOYSTICK_MAX_RADIUS;
+            const nx = knobX / joystickMaxRadius;
+            const ny = knobY / joystickMaxRadius;
 
             moveForward = ny < -0.3;
             moveBackward = ny > 0.3;
@@ -1189,7 +1193,7 @@ function setupTouchControls() {
         // Touch hat keine rechte Maustaste -> Zielen per Antippen ein/aus
         btnScope.addEventListener('touchstart', (e) => {
             weapon.setAiming(!weapon.aimWanted);
-            btnScope.style.background = weapon.aimWanted ? 'rgba(0,240,255,0.35)' : '';
+            btnScope.classList.toggle('aiming', !!weapon.aimWanted);
             e.preventDefault();
         }, { passive: false });
     }
@@ -1209,6 +1213,29 @@ function setupTouchControls() {
             e.preventDefault();
         }, { passive: false });
     }
+
+    // --- Druck-Rueckmeldung: jeder Knopf senkt sich beim Antippen sichtbar ab ---
+    touchLayer.addEventListener('touchstart', (e) => {
+        const btn = e.target.closest ? e.target.closest('.touch-btn') : null;
+        if (btn) btn.classList.add('pressed');
+    }, { passive: true });
+
+    // Beim Loslassen nur die Knoepfe freigeben, unter denen kein Finger mehr liegt
+    // (sonst bleibt beim Mehrfach-Tippen ein Knopf haengen).
+    function releasePressed(e) {
+        const still = touchLayer.querySelectorAll('.touch-btn.pressed');
+        if (!still.length) return;
+        still.forEach((btn) => {
+            let held = false;
+            for (const t of e.touches || []) {
+                const el = document.elementFromPoint(t.clientX, t.clientY);
+                if (el && btn.contains(el)) { held = true; break; }
+            }
+            if (!held) btn.classList.remove('pressed');
+        });
+    }
+    touchLayer.addEventListener('touchend', releasePressed);
+    touchLayer.addEventListener('touchcancel', releasePressed);
 }
 
 // --- Kill Feed ---

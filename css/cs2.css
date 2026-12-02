@@ -300,10 +300,7 @@ body.cs-low-hp::after{content:"";position:fixed;inset:0;pointer-events:none;z-in
 #levelup-banner .lu-level{color:#fff;letter-spacing:.2em}
 #xp-pop{color:#cfe8f7}
 #error-box{background:rgba(224,80,74,.92);color:#120404;border-radius:2px;font-size:11px;letter-spacing:.06em}
-#touch-controls .touch-btn{background:rgba(10,12,14,.55);border:1px solid rgba(255,255,255,.22);color:#fff;
-  border-radius:50%;opacity:.9}
-#joystick-base{background:rgba(10,12,14,.35);border:1px solid rgba(255,255,255,.2)}
-#joystick-knob{background:rgba(232,237,242,.55)}
+/* Touch-Optik (Knoepfe, Stick) steht im Inline-Style von index.html */
 
 /* HUD-Skalierung fuer kleine Bildschirme */
 @media (max-width:760px){
@@ -476,4 +473,31 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
   #install-app-btn{display:inline-flex!important;align-items:center;justify-content:center;width:30px!important;min-width:30px!important;padding:0!important;overflow:hidden!important}
   #install-app-btn>*{display:none!important}
   #install-app-btn::after{content:"\2B07";font-size:14px;line-height:1}
+}
+
+/* ============================ TOUCH: HUD weicht den Daumenknoepfen ============================ */
+/* Auf Handys sitzen Stick und Knoepfe unten links/rechts - Leben und Munition wandern
+   deshalb ueber den Stick, die Entfernung samt Waffenname nach oben links. */
+body.touch #weapon-slots{display:none!important}
+body.touch #weapon-name{position:fixed;left:var(--tb-hud-x);right:auto;top:70px;bottom:auto;
+  font-size:10px;letter-spacing:.14em}
+body.touch #hud-bl .hud-row:nth-child(4){
+  position:fixed;left:var(--tb-hud-x);right:auto;
+  bottom:calc(var(--tb-safe-b) + var(--tb-joy) + 18px);align-items:flex-start}
+body.touch #hud-bl .hud-row:nth-child(3){
+  position:fixed;left:var(--tb-hud-x);
+  bottom:calc(var(--tb-safe-b) + var(--tb-joy) + 60px)}
+body.touch #hud-bl .hud-row:nth-child(2){
+  position:fixed;left:var(--tb-hud-x);right:auto;
+  bottom:calc(var(--tb-safe-b) + var(--tb-joy) + 98px);align-items:flex-start}
+body.touch #hud-br{left:var(--tb-hud-x);right:auto;top:52px;bottom:auto;text-align:left}
+body.touch #hud-br #distance-val{font-size:12px}
+
+/* Querformat: Statistik-Reihe unten in die freie Mitte statt hochkant am Rand */
+@media (max-height:520px){
+  body.touch #hud-bl .hud-row:nth-child(3){display:none}
+  body.touch #hud-bl .hud-row:nth-child(4){
+    bottom:var(--tb-safe-b);left:calc(var(--tb-hud-x) + var(--tb-joy) + 16px)}
+  body.touch #hud-bl .hud-row:nth-child(2){
+    bottom:var(--tb-safe-b);left:calc(var(--tb-hud-x) + var(--tb-joy) + 150px)}
 }
