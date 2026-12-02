@@ -685,13 +685,34 @@ export const viewSettings = { visible: true, left: false, x: 0, y: 0, z: 0, scal
 const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 const bump = (p, c, w) => Math.exp(-(((p - c) / w) ** 2)); // glockenförmiger Impuls um c
 const _tmpColor = new THREE.Color();
-// Posen-Folge auswerten: keys = [[p, x, y, z, rx, ry, rz], ...], dazwischen weich (smoothstep) -> Pose wird "gehalten", dann schwungvoll gewechselt
+// Posen-Folge auswerten: keys = [[p, x, y, z, rx, ry, rz], ...]. Zwischen den Posen verläuft jede Achse als
+// kubische Hermite-Kurve (Fritsch-Carlson-Tangenten): die Geschwindigkeit bleibt stetig und nichts überschwingt -
+// die Waffe schwingt ruhig von Pose zu Pose, statt an jeder Pose zu stocken.
+const _keyOut = [0, 0, 0, 0, 0, 0];
 function sampleKeys(keys, p) {
+    const n = keys.length;
+    p = Math.min(1, Math.max(0, p));
     let i = 0;
-    while (i < keys.length - 2 && p > keys[i + 1][0]) i++;
+    while (i < n - 2 && p > keys[i + 1][0]) i++;
     const a = keys[i], b = keys[i + 1];
-    const t = smooth01((p - a[0]) / (b[0] - a[0]));
-    return [1, 2, 3, 4, 5, 6].map((j) => a[j] + (b[j] - a[j]) * t);
+    const h = b[0] - a[0];
+    const t = h > 0 ? (p - a[0]) / h : 0, t2 = t * t, t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t, h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+    const prev = keys[Math.max(0, i - 1)], next = keys[Math.min(n - 1, i + 2)];
+    const slope = (u, v, j) => (v[0] > u[0] ? (v[j] - u[j]) / (v[0] - u[0]) : 0);
+    for (let j = 1; j <= 6; j++) {
+        let m0 = i > 0 ? 0.5 * (slope(prev, a, j) + slope(a, b, j)) : 0;
+        let m1 = i + 1 < n - 1 ? 0.5 * (slope(a, b, j) + slope(b, next, j)) : 0;
+        const delta = h > 0 ? (b[j] - a[j]) / h : 0;
+        const s0 = delta !== 0 ? m0 / delta : 0, s1 = delta !== 0 ? m1 / delta : 0;
+        if (delta === 0 || s0 < 0 || s1 < 0) { m0 = 0; m1 = 0; }        // Richtungswechsel: ohne Überschwingen halten
+        else {
+            const sum = s0 * s0 + s1 * s1;
+            if (sum > 9) { const f = 3 / Math.sqrt(sum); m0 = f * s0 * delta; m1 = f * s1 * delta; }
+        }
+        _keyOut[j - 1] = h00 * a[j] + h10 * h * m0 + h01 * b[j] + h11 * h * m1;
+    }
+    return _keyOut; // gemeinsam genutzt: sofort auslesen, keine Referenz über den Frame hinaus behalten
 }
 
 export class Weapon {
@@ -737,6 +758,8 @@ export class Weapon {
         this.dryNudge = 0;     // "Klick" bei leerem Magazin
         this.reloadSink = 0;   // 0..1, Waffe wird beim Nachladen abgesenkt
         this._inspectT = -1; this._inspectDur = 3; this._spinNode = null; this._flipA = null; this._flipB = null;
+        this._inspectPose = [0, 0, 0, 0, 0, 0, 0, 0, 0]; // beim Abbruch eingefrorene Pose (blendet weich aus)
+        this._inspectBlend = 0;
         this._reloadStart = 0; this._crouchPrev = 0; this._crouchVel = 0; this._slideBlend = 0;
         this.flashTimer = 0;
 
@@ -1040,55 +1063,83 @@ export class Weapon {
         const cRZ = 0.1 * cr * cw * side + 0.42 * sl * side;
         const cRY = -0.25 * sl * side;
 
-        // --- Inspect-Animation (Taste F): Waffe wird zur Mitte gehoben und von allen Seiten gezeigt. Abbruch bei Schuss/Zielen/Nachladen.
-        let iX = 0, iY = 0, iZ = 0, iRX = 0, iRY = 0, iRZ = 0, spinA = 0, flipA = 0, flipB = 0;
+        // --- Inspect-Animation (Taste F): die Waffe wird zur Bildmitte gehoben, gedreht und von allen Seiten gezeigt.
+        // Beim Abbrechen (Schuss/Zielen/Nachladen) fährt die Pose weich zurück, sie springt nicht.
+        let iX = 0, iY = 0, iZ = 0, iRX = 0, iRY = 0, iRZ = 0;
         if (this._inspectT >= 0) {
             if (this.isReloading || this.aimT > 0.05 || this.drawT < 1 || this.recoil > 0.05) this._inspectT = -1;
             else {
                 this._inspectT += delta / this._inspectDur;
-                if (this._inspectT >= 1) this._inspectT = -1;
+                if (this._inspectT >= 1) {
+                    this._inspectT = -1;
+                    // ganze Umdrehungen am Ende auf 0 zurücknehmen: 2π-Schritte sind nicht sichtbar,
+                    // dadurch dreht die Ausblendung nicht rückwärts
+                    for (const j of [5, 6, 7, 8]) {
+                        const a = this._inspectPose[j];
+                        this._inspectPose[j] = a - Math.round(a / (Math.PI * 2)) * (Math.PI * 2);
+                    }
+                }
             }
         }
-        if (this._inspectT >= 0) {
-            // CS-Stil: Waffe wird zur Bildmitte gehoben und in Posen gezeigt (Pose halten, weich zur nächsten schwingen), dann zurück.
-            // Jede Pose: [p, x, y, z, rx, ry, rz] - x/ry/rz werden für Linkshänder gespiegelt.
+        // Ein-/Ausblenden der Pose: weicher Anlauf, beim Abbruch zügig aber sprungfrei zurück
+        const insOn = this._inspectT >= 0 ? 1 : 0;
+        this._inspectBlend += (insOn - this._inspectBlend) * (1 - Math.exp(-delta / (insOn ? 0.11 : 0.085)));
+        if (!insOn && this._inspectBlend < 0.002) this._inspectBlend = 0;
+        const ib = this._inspectBlend;
+        if (insOn && this._inspectT >= 0) {
+            // Posen: [p, x, y, z, rx, ry, rz] - x/ry/rz werden für Linkshänder gespiegelt. Kurze Halteposen
+            // lassen das Skin wirken, dazwischen schwingt die Waffe weich weiter. Die Pose wird eingefroren,
+            // damit ein Abbruch sie nicht springen lässt, sondern weich zur Ruhe fährt (ib blendet sie aus).
             const p = this._inspectT;
             const id = this.melee ? KNIFE_TYPES[knifeVariant].id : '';
             const sw = (a, b) => smooth01((p - a) / (b - a));
-            const hover = Math.sin(p * 31) * 0.006 * Math.min(1, p * 8) * Math.min(1, (1 - p) * 8); // leichtes Zittern der Hand
-            let k;
+            const amp = this.name === 'Sniper' || this.name === 'Shotgun' ? 0.9 : 1;  // lange Waffen: etwas weniger Ausschlag
+            let k, spin = 0, flip1 = 0, flip2 = 0;
             if (id === 'karambit') {
-                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.14, -0.13, 0.07, 0.12, -0.2, -0.45, 0.35], [0.3, -0.13, 0.07, 0.14, -0.3, -0.35, 0.2],
-                    [0.7, -0.13, 0.08, 0.14, -0.3, -0.35, 0.2], [0.82, -0.12, 0.06, 0.12, -0.15, -0.8, 0.5], [0.92, -0.08, 0.04, 0.06, 0.05, -0.55, 0.3], [1, 0, 0, 0, 0, 0, 0]], p);
-                spinA = -Math.PI * 4 * sw(0.28, 0.66);                         // zwei Umdrehungen um den Fingerring
+                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.16, -0.3, 0.1, 0.13, -0.22, -0.5, 0.4], [0.34, -0.31, 0.11, 0.15, -0.34, -0.36, 0.24],
+                    [0.68, -0.31, 0.12, 0.15, -0.34, -0.36, 0.24], [0.84, -0.3, 0.1, 0.12, -0.16, -0.9, 0.55], [0.93, -0.28, 0.08, 0.07, 0.04, -0.5, 0.3], [1, 0, 0, 0, 0, 0, 0]], p);
+                spin = -Math.PI * 4 * sw(0.3, 0.7);                     // zwei Umdrehungen um den Fingerring
             } else if (id === 'butterfly') {
-                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.12, -0.1, 0.07, 0.1, -0.3, -0.5, 0.3], [0.2, -0.1, 0.07, 0.1, -0.3, -0.5, 0.3],
-                    [0.76, -0.11, 0.08, 0.12, -0.35, -0.4, 0.25], [0.88, -0.1, 0.07, 0.1, -0.2, -0.9, 0.6], [0.95, -0.05, 0.03, 0.05, 0, -0.5, 0.3], [1, 0, 0, 0, 0, 0, 0]], p);
-                flipA = Math.PI * 2 * sw(0.2, 0.42) + Math.PI * 2 * sw(0.52, 0.72);       // Griffhälften klappen auf und zu
-                flipB = -Math.PI * 2 * sw(0.28, 0.5) - Math.PI * 2 * sw(0.52, 0.72);
+                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.14, -0.28, 0.1, 0.12, -0.3, -0.55, 0.32], [0.26, -0.3, 0.11, 0.14, -0.34, -0.4, 0.22],
+                    [0.74, -0.31, 0.12, 0.15, -0.36, -0.4, 0.22], [0.88, -0.29, 0.1, 0.1, -0.18, -0.95, 0.6], [0.95, -0.26, 0.06, 0.05, 0.02, -0.5, 0.3], [1, 0, 0, 0, 0, 0, 0]], p);
+                flip1 = Math.PI * 2 * sw(0.24, 0.44) + Math.PI * 2 * sw(0.54, 0.74);   // Griffhälften auf und zu
+                flip2 = -Math.PI * 2 * sw(0.3, 0.5) - Math.PI * 2 * sw(0.54, 0.74);
             } else if (this.melee) {
-                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.14, -0.1, 0.06, 0.1, 0.4, -0.75, 0.8], [0.36, -0.12, 0.07, 0.12, 0.45, -0.95, 0.8],
-                    [0.62, -0.1, 0.06, 0.1, 0.35, -0.7, 0.8 + Math.PI], [0.82, -0.12, 0.07, 0.12, 0.4, -0.95, 0.8 + Math.PI], [1, 0, 0, 0, 0, 0, Math.PI * 2]], p);
+                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.15, -0.28, 0.09, 0.12, 0.45, -0.8, 0.8], [0.4, -0.3, 0.1, 0.14, 0.5, -1.0, 0.8],
+                    [0.66, -0.29, 0.09, 0.12, 0.4, -0.7, 1.45], [0.85, -0.28, 0.08, 0.1, 0.42, -1.0, 0.8 + Math.PI], [1, 0, 0, 0, 0, 0, Math.PI * 2]], p);
             } else if (this.name === 'Pistol' || this.name === 'Revolver') {
-                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.15, -0.12, 0.08, 0.1, 0.3, -0.7, 0.55], [0.4, -0.13, 0.09, 0.12, 0.35, -1.05, 0.9],
-                    [0.58, -0.1, 0.08, 0.1, 0.2, 0.45, -0.55], [0.8, -0.11, 0.09, 0.11, 0.3, 0.9, -0.8], [1, 0, 0, 0, 0, 0, 0]], p);
+                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.16, -0.29, 0.1, 0.09, 0.3, -0.75, 0.55], [0.4, -0.3, 0.11, 0.1, 0.36, -1.15, 0.95],
+                    [0.56, -0.3, 0.11, 0.1, 0.36, -1.15, 0.95], [0.78, -0.29, 0.1, 0.09, 0.2, 0.5, -0.6], [0.9, -0.28, 0.08, 0.06, 0.1, 0.3, -0.3], [1, 0, 0, 0, 0, 0, 0]], p);
             } else {
-                const big = this.name === 'Sniper' || this.name === 'Shotgun' ? 0.85 : 1;                    // lange Waffen: etwas weniger Ausschlag
-                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.16, -0.1, 0.05, 0.07, 0.2, -0.6, 0.45], [0.42, -0.12, 0.07, 0.09, 0.28, -1.0 * big, 0.3],
-                    [0.58, -0.09, 0.05, 0.06, 0.15, 0.5, -0.45], [0.8, -0.1, 0.06, 0.08, 0.3, 0.85 * big, -0.3], [1, 0, 0, 0, 0, 0, 0]], p);
+                k = sampleKeys([[0, 0, 0, 0, 0, 0, 0], [0.18, -0.3, 0.1, 0.08, 0.22, -0.65, 0.45], [0.44, -0.3, 0.12, 0.1, 0.3, -1.05, 0.3],
+                    [0.6, -0.3, 0.12, 0.1, 0.3, -1.05, 0.3], [0.8, -0.29, 0.1, 0.08, 0.18, 0.55, -0.3], [0.92, -0.28, 0.08, 0.06, 0.08, 0.2, -0.1], [1, 0, 0, 0, 0, 0, 0]], p);
             }
-            iX = k[0] * 2.5 * side; iY = k[1] * 1.7 + hover; iZ = k[2] * 1.2;   // Waffe liegt rechts im Bild: hier in die Bildmitte holen iRX = k[3] + hover * 2; iRY = k[4] * side; iRZ = k[5] * side;
+            const sway = Math.sin(p * Math.PI * 2) * 0.006;              // ruhiges Atmen der Hand
+            this._inspectPose[0] = k[0] * side * amp;
+            this._inspectPose[1] = k[1] * amp + sway;
+            this._inspectPose[2] = k[2] * amp;
+            this._inspectPose[3] = k[3] * amp;
+            this._inspectPose[4] = k[4] * side * amp;
+            this._inspectPose[5] = k[5] * side * amp;
+            this._inspectPose[6] = spin;
+            this._inspectPose[7] = flip1;
+            this._inspectPose[8] = flip2;
         }
-        if (this._spinNode) this._spinNode.rotation.x = spinA;
-        if (this._flipA) this._flipA.rotation.x = flipA;
-        if (this._flipB) this._flipB.rotation.x = flipB;
+        if (ib > 0) {
+            iX = this._inspectPose[0] * ib; iY = this._inspectPose[1] * ib; iZ = this._inspectPose[2] * ib;
+            iRX = this._inspectPose[3] * ib; iRY = this._inspectPose[4] * ib; iRZ = this._inspectPose[5] * ib;
+        }
+        if (this._spinNode) this._spinNode.rotation.x = this._inspectPose[6] * ib;
+        if (this._flipA) this._flipA.rotation.x = this._inspectPose[7] * ib;
+        if (this._flipB) this._flipB.rotation.x = this._inspectPose[8] * ib;
 
         this.weaponGroup.position.set(
             side * (BASE_POS.x + (this.aimPos.x - BASE_POS.x) * e) + vs.x * off + this.dryNudge * 0.02 + d * 0.14 * side + rX + cX + iX,
             BASE_POS.y + (this.aimPos.y - BASE_POS.y) * e + vs.y * off + rY + cY + iY - d * 0.40,
             BASE_POS.z + (this.aimPos.z - BASE_POS.z) * e + vs.z * off + k * this.kick + d * 0.08 + rZ + iZ
         );
-        const sc = 1 + (vs.scale - 1) * off;
+        const isc = 1 + 0.06 * ib * (1 - e);   // beim Ansehen leicht heranzoomen (nicht beim Zielen)
+        const sc = (1 + (vs.scale - 1) * off) * isc;
         this.weaponGroup.scale.set(sc * side, sc, sc);
         this.weaponGroup.rotation.x = k * this.kickRot + rRX + cRX + iRX - d * 0.95;
         this.weaponGroup.rotation.y = rRY + cRY + iRY;
