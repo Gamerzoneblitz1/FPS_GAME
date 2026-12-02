@@ -179,6 +179,8 @@ body.cs-low-hp::after{content:"";position:fixed;inset:0;pointer-events:none;z-in
 .buy-card small{display:block;color:var(--rc,#8b949e);font-size:9px;letter-spacing:.02em;margin:1px 0 5px;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .buy-card .buy-stat{font-family:var(--cs-mono);font-size:8.5px;color:#8b949e;line-height:1.4;padding-right:36px}
+.buy-card .buy-list{display:block;margin-top:1px;font-size:8px;font-weight:500;color:#7d8792;letter-spacing:.02em}
+.buy-card .buy-list[hidden]{display:none}
 .buy-card .buy-price{position:absolute;right:8px;bottom:7px;font-family:var(--cs-mono);font-size:10px;font-weight:700;color:#c9d1d9}
 .buy-card .buy-price.owned{color:#9fd45a;font-weight:800}
 .buy-card.buy-nade{min-height:80px;padding-bottom:17px}

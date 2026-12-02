@@ -137,7 +137,7 @@ export function initEffects(sceneRef) {
     }
 }
 
-// Tracer von start nach end. width/life pro Waffe (Sniper: dicker + länger sichtbar).
+// Tracer von start nach end. width/life pro Waffe (AWP: dicker + länger sichtbar).
 export function createTracer(startPos, endPos, colorHex = 0xffcc00, width = 0.03, life = 0.1) {
     if (!initialized) return;
     const t = tracers[tracerIdx];

@@ -24,8 +24,8 @@ const SIGHT = 70;
 const CELL = 6;                // Rasterabstand des Wegenetzes (Meter)
 const NAV_BUDGET_MS = 5;       // so viel Rechenzeit pro Frame darf der Netzaufbau verbrauchen
 const BOT_GUNS = [
-    { w: 0, cd: 0.14, range: 55, pellets: 1, acc: 0.62 },   // Rifle
-    { w: 1, cd: 0.28, range: 35, pellets: 1, acc: 0.6 },    // Pistol
+    { w: 0, cd: 0.22, range: 55, pellets: 1, acc: 0.55 },   // AK-47: ~45 DPS bei 100 % Trefferquote
+    { w: 1, cd: 0.9,  range: 35, pellets: 1, acc: 0.5 },    // Desert Eagle (hoher Schaden, langsamer)
     { w: 3, cd: 0.09, range: 35, pellets: 1, acc: 0.5 },    // SMG
     { w: 4, cd: 0.9,  range: 18, pellets: 8, acc: 0.55 },   // Shotgun
     { w: 5, cd: 0.6,  range: 40, pellets: 1, acc: 0.6 }     // Revolver

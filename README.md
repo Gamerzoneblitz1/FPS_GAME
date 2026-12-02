@@ -9,7 +9,7 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 ## Was drin ist
 
 - **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades; die Granaten sind derzeit Platzhalter), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
-- **Sechs Schusswaffen + Messer** mit prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
+- **Sechs Schusswaffen + Messer** – darunter **AK-47**, **AWP** und **Desert Eagle** – mit prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
 - **Skins, Kisten und Inventar**: Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden.
 - **StatTrak** als kosmetischer Zähler pro Schusswaffe und Spielername (Messer ausgenommen; lokal im Browser, nicht server-synchronisiert).
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.

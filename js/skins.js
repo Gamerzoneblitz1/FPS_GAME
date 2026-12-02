@@ -1,22 +1,22 @@
-// skins.js — Skin-Katalog. JEDER Skin gehört zu GENAU EINER Waffe (oder zum Soldaten), wie bei CS2 ("Rifle | Redline").
+// skins.js — Skin-Katalog. JEDER Skin gehört zu GENAU EINER Waffe (oder zum Soldaten), wie bei CS2 ("AK-47 | Redline").
 // Ein Skin überzieht die ganze Waffe bzw. die Rüstung des Soldaten mit einem Muster und färbt Neon-Akzente, Tracer,
 // Einschusslöcher und Mündungsfeuer in der Akzentfarbe. Die Muster erzeugt skintex.js im Code (keine Bilddateien).
 //
 // Skins bekommt man NICHT mehr durch Level, sondern aus Kisten (pro Level-Aufstieg eine Kiste, siehe progression.js).
 // Die Seltenheit steht direkt im Eintrag und bestimmt die Droprate (RARITIES unten).
 //
-// Ziele (target): 0..6 = Waffenindex (WEAPON_CONFIGS in weapon.js: 0 Rifle, 1 Pistol, 2 Sniper, 3 SMG, 4 Shotgun,
+// Ziele (target): 0..6 = Waffenindex (WEAPON_CONFIGS in weapon.js: 0 AK-47, 1 Desert Eagle, 2 AWP, 3 SMG, 4 Shotgun,
 // 5 Revolver, 6 Knife) und 'char' = Soldat. ID 0 ist der Standard-Skin (gehört allen, immer vorhanden).
 //
 // WICHTIG: Die ID ist der Index im Array und wird gespeichert/zum Server geschickt. Neue Skins immer HINTEN anhängen
 // (Reihenfolge nie ändern). Maximal MAX_SKINS (Server: MAX_SKIN_ID).
 
 export const TARGET_CHAR = 'char';
-export const TARGET_NAMES = ['Rifle', 'Pistol', 'Sniper', 'SMG', 'Shotgun', 'Revolver', 'Knife'];
+export const TARGET_NAMES = ['AK-47', 'Desert Eagle', 'AWP', 'SMG', 'Shotgun', 'Revolver', 'Knife'];
 
 // target, Name, Seltenheit (m = Mil-Spec, r = Restricted, c = Classified, v = Covert, g = Gold), Muster, Farben, Akzent, Extras
 const DEFS = [
-    // ---- Rifle ----
+    // ---- AK-47 ----
     [0, 'Slate',            'm', 'tiger',     ['#e6e6e6', '#0c0c0c', '#ffffff'],                    0xdddddd],
     [0, 'Jungle Spray',     'm', 'woodland',  ['#2a3a1a', '#4a5e2a', '#7a8a3a', '#1a2410'],         0x8aa83a],
     [0, 'Redline',          'm', 'carbon',    ['#14070a', '#8a1428'],                               0xff3355],
@@ -25,7 +25,7 @@ const DEFS = [
     [0, 'Fire Serpent',     'c', 'scales',    ['#2a0a05', '#c0391a', '#ffd23a'],                    0xff7a1a],
     [0, 'Hyper Beast',      'v', 'hyper',     [],                                                   0xffffff, { rainbow: true, scroll: [0.12, 0] }],
     [0, 'Gold Arabesque',   'g', 'gold',      ['#4a3406', '#d9a521', '#fff0a8'],                    0xfff2a0],
-    // ---- Pistol ----
+    // ---- Desert Eagle ----
     [1, 'Gunmetal',         'm', 'steel',     ['#1a1c22', '#4a4e5a', '#a0a6b4'],                    0xa0a6b4],
     [1, 'Hazard',           'm', 'hazard',    ['#f5c400', '#111111'],                               0xffd000],
     [1, 'Racer',            'm', 'checker',   ['#f2f2f2', '#141414', '#888888'],                    0xff3355],
@@ -34,7 +34,7 @@ const DEFS = [
     [1, 'Pop Art',          'c', 'halftone',  ['#ffe14d', '#d4145a', '#2a2a8a'],                    0xd4145a],
     [1, 'Glitch',           'v', 'glitch',    ['#06060c', '#00f0ff', '#ff2bd6', '#ffe14d'],         0xff2bd6],
     [1, 'Rose Gold',        'g', 'steel',     ['#6a3a3a', '#d79a8a', '#ffe0d6'],                    0xffc0b0],
-    // ---- Sniper ----
+    // ---- AWP ----
     [2, 'Arctic Camo',      'm', 'woodland',  ['#e8eef2', '#b9c6d0', '#8798a6', '#d4dde4'],         0xffffff],
     [2, 'Desert',           'm', 'woodland',  ['#c9a66b', '#a98a50', '#7a6338', '#e6cf9a'],         0xe6cf9a],
     [2, 'Topo',             'm', 'topo',      ['#07140f', '#2aff8a', '#ffffff'],                    0x2aff8a],
@@ -165,7 +165,7 @@ export const SKINS = [
 ];
 export const MAX_SKINS = 127;
 
-// Anzeigename "Rifle | Redline" (Standard: nur "Standard")
+// Anzeigename "AK-47 | Redline" (Standard: nur "Standard")
 export function skinFullName(skin, target = null) {
     if (!skin) return 'Standard';
     const t = skin.target ?? target;

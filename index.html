@@ -272,19 +272,19 @@
         #respawn-btn { padding: 12px 40px; font-family: monospace; font-size: 18px; letter-spacing: 3px; cursor: pointer; color: #00ff99; background: rgba(0,255,153,0.12); border: 2px solid rgba(0,255,153,0.7); border-radius: 8px; margin-top: 6px; }
         #respawn-btn:hover { background: rgba(0,255,153,0.25); }
 
-        /* --- Zielfernrohr (Sniper, Rechtsklick) --- */
+        /* --- Zielfernrohr (AWP, Rechtsklick) --- */
         #scope-overlay {
             position: absolute; inset: 0; z-index: 1; display: none; pointer-events: none;
             background: radial-gradient(circle at 50% 50%, transparent 0, transparent 35.5vmin, rgba(0,0,0,0.9) 36.3vmin, #000 40vmin);
         }
         #scope-overlay .scope-ring {
             position: absolute; left: 50%; top: 50%; width: 72vmin; height: 72vmin; border-radius: 50%;
-            transform: translate(-50%, -50%); border: 2px solid rgba(255,43,214,0.75); box-shadow: 0 0 14px rgba(255,43,214,0.6);
+            transform: translate(-50%, -50%); border: 2px solid rgba(155,233,255,0.75); box-shadow: 0 0 14px rgba(155,233,255,0.55);
         }
         #scope-overlay .scope-h, #scope-overlay .scope-v { position: absolute; left: 50%; top: 50%; background: rgba(0,0,0,0.85); transform: translate(-50%, -50%); }
         #scope-overlay .scope-h { width: 72vmin; height: 2px; }
         #scope-overlay .scope-v { height: 72vmin; width: 2px; }
-        #scope-overlay .scope-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border-radius: 50%; transform: translate(-50%, -50%); background: #ff2bd6; box-shadow: 0 0 8px #ff2bd6; }
+        #scope-overlay .scope-dot { position: absolute; left: 50%; top: 50%; width: 5px; height: 5px; border-radius: 50%; transform: translate(-50%, -50%); background: #9be9ff; box-shadow: 0 0 8px #9be9ff; }
         /* HUD bleibt über dem Zielfernrohr-Overlay sichtbar */
         #hud-bl, #hud-br, #kill-feed, #map-title, #own-name-display, #crosshair, #reset-hold { z-index: 2; }
         #leaderboard, #death-overlay { z-index: 4; }

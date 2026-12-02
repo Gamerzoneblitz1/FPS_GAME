@@ -130,7 +130,7 @@ function shotSound(out, t, weaponIndex) {
         noise(out, t, { f0: 3200 * v, q: 0.9, dur: 0.07, gain: 0.7 });
         tone(out, t, { type: 'square', f0: 1900 * v, f1: 320, dur: 0.06, gain: 0.16 });
         tone(out, t, { f0: 230, f1: 70, dur: 0.09, gain: 0.55 });
-    } else if (weaponIndex === 2) {     // Sniper: tiefer Knall, scharfer Knack, langes Echo
+    } else if (weaponIndex === 2) {     // AWP: tiefer Knall, scharfer Knack, langes Echo
         noise(out, t, { filter: 'lowpass', f0: 1100, f1: 300, dur: 0.55, gain: 1.0 });
         noise(out, t, { filter: 'highpass', f0: 3000, dur: 0.07, gain: 0.8 });
         tone(out, t, { f0: 115 * v, f1: 28, dur: 0.6, gain: 1.1 });
@@ -155,7 +155,7 @@ function shotSound(out, t, weaponIndex) {
     } else if (weaponIndex === 6) {     // Messer: Luftzug
         noise(out, t, { filter: 'highpass', f0: 1800 * v, dur: 0.16, gain: 0.45 });
         noise(out, t + 0.03, { f0: 900 * v, q: 0.8, dur: 0.1, gain: 0.35 });
-    } else {                            // Rifle: Neon-Laser-Knall
+    } else {                            // AK-47: Neon-Laser-Knall
         noise(out, t, { f0: 2200 * v, q: 0.8, dur: 0.09, gain: 0.85 });
         tone(out, t, { type: 'sawtooth', f0: 1500 * v, f1: 190, dur: 0.09, gain: 0.3 });
         tone(out, t, { f0: 165 * v, f1: 45, dur: 0.12, gain: 0.8 });

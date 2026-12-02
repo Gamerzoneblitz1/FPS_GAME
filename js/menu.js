@@ -393,8 +393,8 @@ function equipSkin(target, id) {
 
 // ---------- Loadout ----------
 const LOADOUT_CATS = [
-    { name: 'PISTOLS', weapons: [1] },
-    { name: 'MID-TIER', weapons: [3, 4, 5] },
+    { name: 'PISTOLS', weapons: [1, 5] },
+    { name: 'MID-TIER', weapons: [3, 4] },
     { name: 'RIFLES', weapons: [0, 2] },
     { name: 'MELEE', weapons: [KNIFE_INDEX] }
 ];

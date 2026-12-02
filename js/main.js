@@ -2028,7 +2028,7 @@ function buyCardHTML(it, st, slots) {
         return `<div class="buy-card${off ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
             <span class="buy-key">7</span><div class="buy-img buy-emoji">🛡</div>
             <div class="buy-name">Kevlar + Helm</div><small>Equipment</small>
-            <div class="buy-stat">Schaden halbiert<br>Helm: Kopfschutz</div>
+            <div class="buy-stat">Panzerung absorbiert<br>Helm: Kopfschutz</div>
             <div class="buy-price${full ? ' owned' : ''}">${full ? 'GEKAUFT' : (st.armorPrice ? '$' + st.armorPrice : 'GRATIS')}</div></div>`;
     }
     if (it === 'knife') {
@@ -2051,12 +2051,13 @@ function buyCardHTML(it, st, slots) {
     const off = !st.canBuy || owned || (st.money || 0) < price;
     const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
     const stc = statTrakGet(i);
+    const showList = !owned && !price && c.price > 0;
     return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
         <span class="buy-key">${i + 1}</span>
         <span class="buy-st${stc ? '' : ' zero'}" data-st="${i}">ST™ ${stc}</span>
         <div class="buy-img" data-t="${i}:${sk.id}"></div>
         <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
-        <div class="buy-stat">${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} DMG · ${rpm}/min · ${c.magSize}</div>
+        <div class="buy-stat">${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} DMG · ${rpm}/min · ${c.magSize}${c.price > 0 ? `<span class="buy-list"${showList ? '' : ' hidden'}>LISTENPREIS $${c.price}</span>` : ''}</div>
         <div class="buy-price${owned ? ' owned' : ''}">${owned ? 'GEKAUFT' : (price ? '$' + price : 'GRATIS')}</div></div>`;
 }
 
@@ -2117,7 +2118,7 @@ function renderBuyMenu() {
             const price = buyPriceOf(st, i);
             const owned = slots.includes(i);
             card.classList.toggle('buy-off', !st.canBuy || owned || (st.money || 0) < price);
-            setBuyPrice(card, owned, price ? '$' + price : 'GRATIS');
+            setBuyPrice(card, owned, price ? '$' + price : 'GRATIS', !!st.free);
             const sb = card.querySelector('.buy-st');
             if (sb) { const n = statTrakGet(i); sb.textContent = 'ST™ ' + n; sb.classList.toggle('zero', !n); }
         }
@@ -2134,9 +2135,11 @@ function renderBuyMenu() {
     startBuyClock(st);
 }
 
-function setBuyPrice(card, on, priceText) {
+function setBuyPrice(card, on, priceText, free = false) {
     const pe = card.querySelector('.buy-price');
     if (pe) { pe.textContent = on ? 'GEKAUFT' : priceText; pe.classList.toggle('owned', on); }
+    const list = card.querySelector('.buy-list');
+    if (list) list.hidden = on || !free;
 }
 
 function openBuyMenu() {
@@ -2592,7 +2595,7 @@ function wireLoadoutUi() {
 }
 
 // Zielen: FOV gleitend zur Zoomstufe der Waffe, Empfindlichkeit passend zum Zoom (sonst wirkt die
-// Maus im Zielfernrohr viel zu schnell), Zielfernrohr-Overlay bei Sniper, Fadenkreuz dabei ausblenden.
+// Maus im Zielfernrohr viel zu schnell), Zielfernrohr-Overlay bei AWP, Fadenkreuz dabei ausblenden.
 const _scopeEl = () => document.getElementById('scope-overlay');
 let _scopeShown = false;
 function updateAimView() {
@@ -3428,7 +3431,7 @@ function animate() {
             friction = isGrounded ? GROUND_FRICTION : AIR_FRICTION;
         }
         if (weapon && !sliding) {
-            // Beim Zielen langsamer laufen (Sniper am stärksten)
+            // Beim Zielen langsamer laufen (AWP am stärksten)
             speedMultiplier *= 1 - (1 - weapon.aimMoveFactor) * weapon.aimAmount;
         }
         // Analoger Stick/Gamepad: halb ausgelenkt = leise gehen statt Vollgas

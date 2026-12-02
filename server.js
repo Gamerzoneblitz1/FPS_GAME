@@ -150,13 +150,13 @@ console.log('Karten:', MANIFEST.maps.map(m => m.id).join(', '), '| aktiv:', curr
 // Waffe X abgefeuert / getroffen". Die Werte werden direkt aus js/weapon.js gelesen (eine Quelle der Wahrheit, wie bei
 // der Map); schlägt das fehl, gilt die Rückfall-Tabelle (muss dann mit weapon.js übereinstimmen).
 const FALLBACK_WEAPONS = [
-    { name: 'Rifle',    price: 2700, damage: 20, pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 1700 },
-    { name: 'Pistol',   price: 500,  damage: 15, pellets: 1, fireCooldown: 0.18,  magSize: 12, reloadDuration: 1100 },
-    { name: 'Sniper',   price: 4750, damage: 75, pellets: 1, fireCooldown: 1.2,   magSize: 5,  reloadDuration: 2400 },
-    { name: 'SMG',      price: 1250, damage: 11, pellets: 1, fireCooldown: 0.055, magSize: 40, reloadDuration: 1600 },
-    { name: 'Shotgun',  price: 1050, damage: 12, pellets: 8, fireCooldown: 0.85,  magSize: 6,  reloadDuration: 2300 },
-    { name: 'Revolver', price: 700,  damage: 55, pellets: 1, fireCooldown: 0.5,   magSize: 6,  reloadDuration: 2100 },
-    { name: 'Knife',    price: 0,    damage: 40, pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7 }
+    { name: 'AK-47',        price: 2700, damage: 36,  pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 2500, armorPen: 0.775 },
+    { name: 'Desert Eagle', price: 700,  damage: 53,  pellets: 1, fireCooldown: 0.225, magSize: 7,  reloadDuration: 2200, armorPen: 0.938 },
+    { name: 'AWP',          price: 4750, damage: 115, pellets: 1, fireCooldown: 1.46,  magSize: 5,  reloadDuration: 3700, armorPen: 0.975 },
+    { name: 'SMG',      price: 1250, damage: 11, pellets: 1, fireCooldown: 0.055, magSize: 40, reloadDuration: 1600, armorPen: 0.6 },
+    { name: 'Shotgun',  price: 1050, damage: 12, pellets: 8, fireCooldown: 0.85,  magSize: 6,  reloadDuration: 2300, armorPen: 0.5 },
+    { name: 'Revolver', price: 700,  damage: 55, pellets: 1, fireCooldown: 0.5,   magSize: 6,  reloadDuration: 2100, armorPen: 0.938 },
+    { name: 'Knife',    price: 0,    damage: 40, pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7, armorPen: 0 }
 ];
 function loadWeaponTable() {
     try {
@@ -168,7 +168,8 @@ function loadWeaponTable() {
         const table = new Function('return ' + text)().map(c => ({
             name: String(c.name), price: Number(c.price || 0), damage: Number(c.damage), pellets: Number(c.pellets || 1),
             fireCooldown: Number(c.fireCooldown), magSize: Number(c.magSize), reloadDuration: Number(c.reloadDuration),
-            infinite: !!c.infiniteAmmo, melee: Number(c.melee || 0)
+            infinite: !!c.infiniteAmmo, melee: Number(c.melee || 0),
+            armorPen: Math.max(0, Math.min(1, Number(c.armorPen || 0)))
         }));
         if (!table.length || !table.every(w => [w.damage, w.pellets, w.fireCooldown, w.magSize, w.reloadDuration].every(v => Number.isFinite(v) && v > 0))) {
             throw new Error('ungültige Werte in WEAPON_CONFIGS');
@@ -337,13 +338,15 @@ function clearDrops() {
 }
 
 // ---------- Schaden wie in CS2: Trefferzonen + Weste ----------
+// armorPen = Anteil des Schadens, den die Weste nicht abfängt (0..1); die Weste absorbiert den Rest.
 const HITGROUPS = { head: 4, chest: 1, stomach: 1.25, legs: 0.75 };
-function applyDamage(victim, base, part) {
+function applyDamage(victim, base, part, armorPen = 0) {
     const mult = HITGROUPS[part] || 1;
     let dmg = base * mult;
     const armored = part !== 'legs' && (victim.armor || 0) > 0 && (part !== 'head' || victim.helmet);
     if (armored) {
-        const absorb = Math.min(victim.armor, dmg * 0.5);
+        const pen = Math.max(0, Math.min(1, Number(armorPen) || 0));
+        const absorb = Math.min(victim.armor, dmg * 0.5 * (1 - pen));
         victim.armor = Math.max(0, victim.armor - absorb);
         dmg -= absorb;
     }
@@ -632,7 +635,7 @@ setInterval(() => {
 // Karte. Der Host meldet Bewegung ('botMoves') und Schüsse ('botShoot'); der Server rechnet Schaden und Tod selbst.
 const BOT_COUNT = Math.max(0, Math.min(20, Number.isFinite(Number(process.env.BOT_COUNT)) && process.env.BOT_COUNT !== '' && process.env.BOT_COUNT !== undefined ? Math.floor(Number(process.env.BOT_COUNT)) : 10));
 const BOT_NAMES = ['Viper', 'Ghost', 'Rogue', 'Blaze', 'Nova', 'Raven', 'Kilo', 'Echo', 'Hawk', 'Zero', 'Dash', 'Onyx', 'Fang', 'Pixel', 'Storm', 'Rex', 'Jinx', 'Volt', 'Mako', 'Spike'];
-const BOT_WEAPONS = [0, 1, 3, 4, 5];          // Rifle, Pistol, SMG, Shotgun, Revolver
+const BOT_WEAPONS = [0, 1, 3, 4, 5];          // AK-47, Desert Eagle, SMG, Shotgun, Revolver
 const BOT_DAMAGE_SCALE = 0.5;                 // Bots machen halben Schaden (sonst unfair)
 const BOT_RESPAWN_MS = 3000;
 const BOT_CHAR_SKINS = [0, 57, 58, 59, 60, 61, 62, 63, 64];
@@ -1104,7 +1107,7 @@ io.on('connection', (socket) => {
         io.emit('playerShot', { id: d.id, start, end, w, c: null, n: null, hitPlayer: hit, silent: false });
         if (!hit || target.dead || (target.protectUntil || 0) > now) return;
         if (Math.hypot(bot.x - target.x, bot.z - target.z) > 90) return;
-        const res = applyDamage(target, cfg.damage * n * BOT_DAMAGE_SCALE, 'chest');
+        const res = applyDamage(target, cfg.damage * n * BOT_DAMAGE_SCALE, 'chest', WEAPONS[cfg.w]?.armorPen || 0);
         target.lastAttacker = d.id;
         target.lastDamageTime = now;
         if (target.health <= 0) killPlayer(d.targetId, d.id, 'hit');
@@ -1288,7 +1291,7 @@ io.on('connection', (socket) => {
         shot.credits -= n;
         // Trefferzone (Kopf/Brust/Bauch/Beine) und Weste: der Schaden entsteht komplett hier, nie im Client
         const part = typeof data.part === 'string' && HITGROUPS[data.part] ? data.part : 'chest';
-        const res = applyDamage(target, WEAPONS[shot.w].damage * n, part);
+        const res = applyDamage(target, WEAPONS[shot.w].damage * n, part, WEAPONS[shot.w].armorPen);
         target.lastAttacker = socket.id;   // für den Reset-Button
         target.lastDamageTime = now;
 
