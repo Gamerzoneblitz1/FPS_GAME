@@ -931,7 +931,10 @@ io.on('connection', (socket) => {
             const pendingStart = freshMatchSocket;
             const pendingOwner = pendingStart === socket.id;
             let restored = false;
-            if (saved && Date.now() - saved.at <= RECONNECT_GRACE_MS && (!pendingStart || pendingOwner)) {
+            // Jeder gültige Name+Token darf innerhalb der Gnadenfrist zurückkehren – auch wenn ein
+            // Mitspieler sich vorher benannt hat. Der erste erfolgreiche Restore beendet die
+            // "erster Socket entscheidet"-Phase, damit weitere Reconnects ebenfalls zählen.
+            if (saved && Date.now() - saved.at <= RECONNECT_GRACE_MS) {
                 me.money = clampMoney(saved.money);
                 me.armor = Math.max(0, Math.min(ARMOR_MAX, Math.round(saved.armor || 0)));
                 me.helmet = !!saved.helmet;
@@ -939,14 +942,15 @@ io.on('connection', (socket) => {
                 resetCombatState(me);
                 reconnectCache.delete(rkey);
                 restored = true;
+                if (pendingStart) freshMatchSocket = null;
                 console.log('Reconnect übernommen:', name, '| Geld', me.money, '| Slots', JSON.stringify(loadoutSlots(me)));
                 socket.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld und Loadout übernommen' });
                 emitBuyState(socket.id);
             }
-            // Nur der erste Socket nach einem leeren Server entscheidet, ob das alte Match weiterläuft.
-            // Ein setName eines Mitspielers darf dessen Reconnect-Stand nicht vorher löschen.
-            if (pendingStart && pendingOwner) {
-                if (!restored) reconnectCache.clear();   // neues Match: andere/alte Stände verfallen
+            // Nur der erste Socket nach einem leeren Server darf alte Stände verwerfen, wenn er
+            // selbst nichts wiederherstellen konnte (echtes neues Match).
+            if (pendingStart && pendingOwner && !restored) {
+                reconnectCache.clear();
                 freshMatchSocket = null;
             }
             io.emit('playerNameUpdate', { id: socket.id, name });
@@ -1306,6 +1310,8 @@ io.on('connection', (socket) => {
     socket.on('disconnect', () => {
         console.log('Getrennt:', socket.id);
         sockets.delete(socket.id);
+        // Der erste Socket nach leerem Server ist weg, ohne sich benannt zu haben: Andere dürfen wieder.
+        if (freshMatchSocket === socket.id) freshMatchSocket = null;
         const gone = players[socket.id];
         if (gone && !gone.isBot && gone.nameSet) {
             const rkey = gone.clientToken ? nameKey(gone.name) + '|' + gone.clientToken : '';
