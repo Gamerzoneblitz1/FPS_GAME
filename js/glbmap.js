@@ -206,36 +206,58 @@ function buildColliders(meshes, bbox, size, wallNy, stepH = 0) {
 }
 
 // ---------- Spawns automatisch finden ----------
+// Wichtig: NICHT einfach "alles unter bbox.min + 10 % Höhe". Karten wie Mirage haben einen Keller/Geländesockel unter
+// dem Spielfeld; dann findet die strenge Suche nichts und der alte Notfall setzte den Spieler auf bbox.max.y - also
+// über die Karte ("spawnt außerhalb der Map"). Jetzt werden zuerst begehbare Punkte gesammelt und daraus das
+// unterste zusammenhängende Höhenband (= Spielebene) gewählt; Dächer und Brücken liegen darüber und fliegen raus.
 function autoSpawns(meshes, bbox, colliders) {
     const ray = new THREE.Raycaster();
     const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
-    const out = [];
-    const height = bbox.max.y - bbox.min.y;
-    const maxY = bbox.min.y + Math.max(3, height * 0.1);
+    const height = Math.max(1, bbox.max.y - bbox.min.y);
     const player = new THREE.Box3();
     const nrm = new THREE.Vector3();
-    for (let spacing = 25; spacing >= 0 && out.length < 12; spacing -= 12) {
-        for (let tries = 0; tries < 2500 && out.length < 16; tries++) {
-            const x = bbox.min.x + 3 + Math.random() * (bbox.max.x - bbox.min.x - 6);
-            const z = bbox.min.z + 3 + Math.random() * (bbox.max.z - bbox.min.z - 6);
-            ray.set(new THREE.Vector3(x, bbox.max.y + 5, z), down);
-            ray.far = height + 20;
-            const hit = ray.intersectObjects(meshes, false)[0];
-            if (!hit || hit.point.y > maxY || !hit.face) continue;
-            nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-            if (nrm.y < 0.9) continue;
-            const p = hit.point;
-            if (out.some(s => Math.hypot(s.x - p.x, s.z - p.z) < spacing)) continue;
-            player.min.set(p.x - 0.6, p.y + 0.5, p.z - 0.6);
-            player.max.set(p.x + 0.6, p.y + 2.5, p.z + 0.6);
-            if (colliders.some(bx => bx.intersectsBox(player))) continue;
-            ray.set(new THREE.Vector3(p.x, p.y + 0.1, p.z), up);
-            ray.far = 3.5;
-            if (ray.intersectObjects(meshes, false).length) continue;      // Decke/Dach direkt darüber
-            out.push({ x: p.x, y: p.y + EYE, z: p.z });
-        }
+    const found = [];                                  // alle begehbaren Flächen (jede Höhe)
+    const tmp = new THREE.Vector3();
+
+    for (let tries = 0; tries < 3000 && found.length < 300; tries++) {
+        const x = bbox.min.x + 2 + Math.random() * Math.max(1, bbox.max.x - bbox.min.x - 4);
+        const z = bbox.min.z + 2 + Math.random() * Math.max(1, bbox.max.z - bbox.min.z - 4);
+        ray.set(tmp.set(x, bbox.max.y + 5, z), down);
+        ray.far = height + 20;
+        const hit = ray.intersectObjects(meshes, false)[0];
+        if (!hit || !hit.face) continue;
+        nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+        if (nrm.y < 0.9) continue;                      // keine Wand/Schräge
+        const p = hit.point;
+        if (found.some(s => Math.hypot(s.x - p.x, s.z - p.z) < 1.5)) continue;
+        found.push({ x: p.x, y: p.y, z: p.z });
     }
-    if (!out.length) out.push({ x: 0, y: bbox.max.y + EYE, z: 0 });
+    if (!found.length) return [{ x: bbox.min.x + (bbox.max.x - bbox.min.x) / 2, y: bbox.min.y + EYE, z: bbox.min.z + (bbox.max.z - bbox.min.z) / 2 }];
+
+    // Spielebene = unteres Höhenband. base ist das 15-%-Quantil (nicht das absolute Minimum: einzelne Löcher/Fugen
+    // liegen oft tiefer) und das Band reicht höchstens 6 m darüber.
+    const ys = found.map(s => s.y).sort((a, b) => a - b);
+    const base = ys[Math.floor(ys.length * 0.15)];
+    const bandTop = Math.min(bbox.min.y + Math.max(3, height * 0.12), base + 6);
+    let pool = found.filter(s => s.y <= bandTop);
+    if (pool.length < 6) pool = found.filter(s => s.y <= ys[Math.floor(ys.length * 0.4)] + 4);
+    if (!pool.length) pool = found.slice().sort((a, b) => a.y - b.y).slice(0, Math.max(6, Math.ceil(found.length * 0.25)));
+
+    const out = [];
+    const shuffled = pool.slice().sort(() => Math.random() - 0.5);
+    for (const s of shuffled) {
+        if (out.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 16)) continue;
+        player.min.set(s.x - 0.6, s.y + 0.5, s.z - 0.6);
+        player.max.set(s.x + 0.6, s.y + 2.5, s.z + 0.6);
+        if (colliders.some(bx => bx.intersectsBox(player))) continue;
+        ray.set(tmp.set(s.x, s.y + 0.1, s.z), up);
+        ray.far = 3.5;
+        if (ray.intersectObjects(meshes, false).length) continue;      // Decke/Dach direkt darüber
+        out.push({ x: s.x, y: s.y + EYE, z: s.z });
+        if (out.length >= 16) break;
+    }
+    // Kein freier Punkt (enge Karte): die niedrigsten Stellen nehmen - immer noch besser als das Dach.
+    if (!out.length) for (const s of pool.slice().sort((a, b) => a.y - b.y).slice(0, 8)) out.push({ x: s.x, y: s.y + EYE, z: s.z });
     return out;
 }
 

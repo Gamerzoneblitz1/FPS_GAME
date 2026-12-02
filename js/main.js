@@ -1,5 +1,5 @@
 import { fetchManifest, loadMap } from './maps.js';
-import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVariant, viewSettings } from './weapon.js';
+import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVariant, viewSettings, buildPreviewWeapon } from './weapon.js';
 import * as sfx from './audio.js';
 import { initEffects, createTracer, addBulletHole, spawnImpactSpark, updateEffects } from './effects.js';
 import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin } from './player.js';
@@ -673,15 +673,17 @@ function init() {
         progressSynced = false;
         if (prog.isPersistent()) socket.emit('syncProgress', prog.getState());
         sendProfile();
-        if (weapon) socket.emit('setLoadout', weapon.armed ? weapon.loadout : []); // neuer Server-Spieler kennt die Ausrüstung noch nicht
+        if (weapon) syncLoadout(); // neuer Server-Spieler kennt die Ausrüstung noch nicht
     });
 
     // Karte: der Server bestimmt die aktive Karte (alle Spieler spielen dieselbe)
     socket.on('mapInfo', (d) => {
         if (!d || typeof d.id !== 'string') return;
         serverMapId = d.id;
+        if (d.mode) curModeId = d.mode;                             // Menü soll Karte UND Modus des Servers zeigen
         setRoundLeft(d.roundLeftMs);
         if (!mapManifest) return;                                   // initMaps() nimmt serverMapId später
+        syncMapSelect();
         if (!mapHandle || mapHandle.entry.id !== d.id) switchMap(d.id); else reportMapSpawns();
     });
     socket.on('mapChanged', (d) => {
@@ -738,7 +740,9 @@ function init() {
     socket.on('mapVote', (v) => showVote(v));
     socket.on('mapVoteUpdate', (v) => showVote(v));
     socket.on('mapDenied', (d) => {
-        showNotice(d && d.reason === 'mode' ? 'Dieser Modus ist auf der Karte nicht verfügbar' : 'Kartenwechsel nur möglich, wenn du allein auf dem Server bist');
+        const msg = d && d.reason === 'mode' ? 'Dieser Modus ist auf der Karte nicht verfügbar' : 'Kartenwechsel nur möglich, wenn du allein auf dem Server bist';
+        showNotice(msg);
+        if (!hasEntered) setMapStatus('⚠ ' + msg);                   // im Menü sichtbar, nicht nur im Kill-Feed
         syncMapSelect();
     });
 
@@ -801,6 +805,7 @@ function init() {
         if (data.id === socket.id) {
             if (data.health < health) { sfx.playHurt(); buzz(25); } // Schaden bekommen
             health = data.health;
+            if (data.armor !== undefined && buyState) { buyState.armor = data.armor; updateBuyHud(); }
             updateHealthUI();
         }
     });
@@ -834,13 +839,42 @@ function init() {
         }
     });
 
-    // Treffer-Bestätigung (nur für den Schützen: rotes Fadenkreuz-Flash)
+    // Treffer-Bestätigung (nur für den Schützen: Fadenkreuz-Flash, Schadenszahl, HEADSHOT)
     socket.on('hitConfirm', (d) => {
         flashCrosshair();
+        showHitmarker(d);
         buzz(12); // kurzes haptisches Treffer-Feedback (Android)
         if (userControls.hitSound) sfx.playHitMarker();
         awardXp(Math.floor((d?.damage || 0) * prog.XP_PER_DAMAGE)); // kleine XP pro Schaden
     });
+
+    // ---- Kaufen / Geld / Waffen-Slots (der Server ist die Wahrheit) ----
+    socket.on('buyState', (d) => {
+        if (!d) return;
+        buyState = d;
+        updateBuyHud();
+        if (Array.isArray(d.slots)) applyServerLoadout(d.slots);
+        if (buyOpen) renderBuyMenu();
+    });
+    socket.on('weaponBought', (d) => {
+        if (!d || !WEAPON_CONFIGS[d.w]) return;
+        if (d.picked) showNotice('Aufgehoben: ' + WEAPON_CONFIGS[d.w].name);
+    });
+    socket.on('armorBought', () => showNotice('🛡 Kevlar + Helm gekauft'));
+    socket.on('buyDenied', (d) => {
+        showNotice('Kauf nicht möglich – ' + buyReasonText(d && d.reason).toLowerCase());
+        if (buyOpen) renderBuyMenu();
+    });
+    socket.on('pickupDenied', () => showNotice('Kein freier Waffenslot – G legt die aktuelle Waffe ab'));
+
+    // ---- Waffen am Boden ----
+    socket.on('drops', (list) => {
+        clearDropMeshes();
+        if (Array.isArray(list)) list.forEach(addDropMesh);
+    });
+    socket.on('weaponDropped', (d) => addDropMesh(d));
+    socket.on('weaponPicked', (d) => { if (d) removeDropMesh(d.id); });
+    socket.on('dropsCleared', () => clearDropMeshes());
 
     socket.on('syringeUpdate', (d) => {
         syringes = d.count || 0;
@@ -937,7 +971,14 @@ function handleShooting() {
             let hitGroup = nearestPlayerHit.object;
             while (hitGroup.parent && !hitGroup.userData.id) hitGroup = hitGroup.parent;
             if (hitGroup.userData.id) {
-                hitsByTarget[hitGroup.userData.id] = (hitsByTarget[hitGroup.userData.id] || 0) + 1;
+                const tid = hitGroup.userData.id;
+                // Trefferzone über die Höhe des Einschlags über den Füßen (Kopf/Brust/Bauch/Beine)
+                const rel = nearestPlayerHit.point.y - hitGroup.position.y;
+                const part = rel > 1.45 ? 'head' : rel > 1.0 ? 'chest' : rel > 0.6 ? 'stomach' : 'legs';
+                const rank = { legs: 0, stomach: 1, chest: 2, head: 3 };
+                const rec = hitsByTarget[tid] || (hitsByTarget[tid] = { n: 0, part: 'legs' });
+                rec.n++;
+                if (rank[part] > rank[rec.part]) rec.part = part;   // Schrot: die beste Zone zählt
             }
         } else if (nearestWallHit) {
             endPos = nearestWallHit.point;
@@ -957,8 +998,8 @@ function handleShooting() {
     }
 
     raycaster.far = Infinity;
-    for (const [targetId, n] of Object.entries(hitsByTarget)) {
-        socket.emit('hitPlayer', { targetId, w: weaponIndex, n }); // nur WEN und wie viele Kugeln - kein Schaden
+    for (const [targetId, rec] of Object.entries(hitsByTarget)) {
+        socket.emit('hitPlayer', { targetId, w: weaponIndex, n: rec.n, part: rec.part }); // WEN, wie viele Kugeln, welche Zone - Schaden rechnet der Server
     }
 }
 
@@ -1296,14 +1337,21 @@ function onKeyChange(keyCode, isPressed) {
             if (isPressed && !isDead && hasEntered && (controls.isLocked || touchActive) && !buyOpen) weapon.inspect();
             break;
         case 49: case 50: case 51: case 52: case 53: case 54: // 1-6
-            if (!isPressed || isDead) break;
-            if (buyOpen) buyPick(keyCode - 49);                       // Kaufmenü offen: Taste = Waffe wählen
-            else if (keyCode === 49) weapon.switchToSlot(0);          // 1 = Primärwaffe
+            if (!isPressed) break;
+            if (buyOpen) { buyPick(keyCode - 49); break; }            // Kaufmenü offen: Taste = Waffe kaufen (auch im Tod)
+            if (isDead) break;
+            if (keyCode === 49) weapon.switchToSlot(0);               // 1 = Primärwaffe
             else if (keyCode === 50) weapon.switchToSlot(1);          // 2 = Sekundärwaffe
             else if (keyCode === 51) weapon.switchToSlot(2);          // 3 = Messer
             break;
-        case 66: // B = Kaufmenü (Waffen wählen)
-            if (isPressed && !isDead && hasEntered && (controls.isLocked || touchActive)) { if (buyOpen) closeBuyMenu(); else openBuyMenu(); }
+        case 71: // G = aktuelle Waffe ablegen (mit Bombe: Bombe ablegen)
+            if (isPressed && hasEntered && !isDead && (controls.isLocked || touchActive)) dropCurrent();
+            break;
+        case 55: // 7 = Weste kaufen (nur im Kaufmenü)
+            if (isPressed && buyOpen) buyArmor();
+            break;
+        case 66: // B = Kaufmenü (Waffen kaufen, ablegen, Weste) - auch im Tod für die nächste Runde
+            if (isPressed && hasEntered && (isDead || controls.isLocked || touchActive)) { if (buyOpen) closeBuyMenu(); else openBuyMenu(); }
             break;
     }
 }
@@ -1462,10 +1510,19 @@ function setupTouchControls() {
     if (btnBuy) btnBuy.addEventListener('touchstart', (e) => { if (buyOpen) closeBuyMenu(); else openBuyMenu(); e.preventDefault(); }, { passive: false });
     const btnSwitch = document.getElementById('btn-switch-weapon');
     if (btnSwitch) {
+        // Kurzes Tippen = Waffe wechseln (Touch hat keine Zahlentasten), lange drücken = Waffe/Bombe ablegen (G)
+        let dropTimer = null;
+        const cancelDrop = () => { clearTimeout(dropTimer); dropTimer = null; };
         btnSwitch.addEventListener('touchstart', (e) => {
-            weapon.switchNext(); // Touch hat keine Zahlentasten -> zyklisch durchwechseln
+            cancelDrop();
+            dropTimer = setTimeout(() => { dropTimer = null; dropCurrent(); }, 550);
             e.preventDefault();
         }, { passive: false });
+        btnSwitch.addEventListener('touchend', (e) => {
+            if (dropTimer) { cancelDrop(); weapon.switchNext(); }
+            e.preventDefault();
+        }, { passive: false });
+        btnSwitch.addEventListener('touchcancel', cancelDrop);
     }
 
     // Waffe ansehen: auf dem Handy gibt es keine F-Taste, darum ein eigener Knopf
@@ -1679,25 +1736,98 @@ function renderWeaponSlots() {
     if (key === lastSlotKey) return;
     lastSlotKey = key;
     const slot = (n, wi, label) => `<div class="wslot${wi === weapon.activeIndex ? ' active' : ''}${label === null ? ' empty' : ''}"><b>${n}</b>${label === null ? '—' : esc(label)}</div>`;
-    el.innerHTML = slot(1, weapon.loadout[0], weapon.armed ? WEAPON_CONFIGS[weapon.loadout[0]].name : null) +
-        slot(2, weapon.loadout[1], weapon.armed ? WEAPON_CONFIGS[weapon.loadout[1]].name : null) +
+    const label = (w) => (w === null || w === undefined || !WEAPON_CONFIGS[w] ? null : WEAPON_CONFIGS[w].name);
+    el.innerHTML = slot(1, weapon.loadout[0], label(weapon.loadout[0])) +
+        slot(2, weapon.loadout[1], label(weapon.loadout[1])) +
         slot(3, WEAPON_CONFIGS.length - 1, 'Messer') + (weapon.armed ? '' : '<div class="wslot buyhint"><b>B</b>WAFFEN</div>');
 }
 
-// ================= Waffen: Kaufmenü (Taste B) wie im CS-Deathmatch, ohne Geld =================
-// Man startet nur mit dem Messer. B öffnet das Menü: erst Primär-, dann Sekundärwaffe wählen (Maus oder Tasten 1-6).
-// Nach dem Tod bekommt man die zuletzt gewählten Waffen wieder (wie im Deathmatch); mit B kann man jederzeit neu wählen.
+// ================= Kaufmenü (Taste B) wie in CS2 =================
+// Man startet nur mit dem Messer. Kaufen, Ablegen (G) und Aufheben laufen über den Server: er kennt Geld, Kaufzone,
+// Kaufzeit und die zwei Waffen-Slots. Im Bomben-/Rettungsmodus kostet jede Waffe Geld (Preise aus js/weapon.js),
+// im Deathmatch ist das Kaufen gratis, damit man dort ohne Geld spielen kann.
 const BUY_WEAPONS = [0, 1, 2, 3, 4, 5];
-let buyChosen = false;     // in dieser Sitzung schon gekauft?
-let buyOpen = false, buyFirst = null;
+let buyOpen = false, buyState = null;
 
 function applyLoadout() {
-    if (!(buyChosen && weapon.setLoadout(prog.getLoadout()))) weapon.disarm();
     lastSlotKey = '';
     renderWeaponSlots();
-    socket.emit('setLoadout', weapon.armed ? weapon.loadout : []); // Server erlaubt Schüsse nur mit gekauften Waffen + Messer
+    syncLoadout();
+}
+// Aktuelle Slots an den Server melden (er entscheidet, womit geschossen werden darf)
+function syncLoadout() {
+    if (!weapon) return;
+    socket.emit('setLoadout', [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null]);
+}
+// Slots vom Server übernehmen (nach Kauf, Aufheben, Ablegen oder Tod)
+function applyServerLoadout(slots) {
+    if (!weapon || !Array.isArray(slots)) return;
+    const cur = [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null];
+    const next = [slots[0] ?? null, slots[1] ?? null];
+    if (cur[0] === next[0] && cur[1] === next[1]) return;
+    weapon.setLoadout(next);
+    lastSlotKey = '';
+    renderWeaponSlots();
 }
 const renderAllPickers = () => refreshMenu(); // Hauptmenü-Schaufenster
+
+// ---------------- Waffen am Boden: ablegen (G) und aufheben (drüberlaufen) ----------------
+const weaponDropMeshes = new Map();
+function addDropMesh(d) {
+    if (!d || weaponDropMeshes.has(d.id) || !(d.w >= 0 && d.w < KNIFE_INDEX)) return;
+    const holder = new THREE.Group();
+    holder.position.set(d.x, d.y + 0.42, d.z);
+    const model = buildPreviewWeapon(d.w);
+    model.group.rotation.set(0, 0, Math.PI / 2);   // liegt flach auf dem Boden
+    model.group.scale.setScalar(0.85);
+    holder.add(model.group);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.66, 24),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.5, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = -0.4;
+    holder.add(ring);
+    holder.userData.dropId = d.id;
+    scene.add(holder);
+    weaponDropMeshes.set(d.id, holder);
+}
+function removeDropMesh(id) {
+    const h = weaponDropMeshes.get(id);
+    if (!h) return;
+    scene.remove(h);
+    h.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+    });
+    weaponDropMeshes.delete(id);
+}
+function clearDropMeshes() { [...weaponDropMeshes.keys()].forEach(removeDropMesh); }
+// Aufheben wie in CS2: einfach drüberlaufen - der Server prüft Nähe und freien Slot
+let lastPickupAt = 0;
+setInterval(() => {
+    if (!hasEntered || isDead || !weapon || !weaponDropMeshes.size) return;
+    const now = performance.now();
+    if (now - lastPickupAt < 500) return;
+    const slots = [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null];
+    if (!slots.includes(null)) return;                 // kein freier Slot -> nichts aufheben
+    for (const [id, h] of weaponDropMeshes) {
+        if (Math.hypot(h.position.x - camera.position.x, h.position.z - camera.position.z) > 1.9) continue;
+        if (Math.abs(h.position.y - feetY) > 3) continue;
+        lastPickupAt = now;
+        socket.emit('pickupWeapon', { id });
+        break;
+    }
+}, 200);
+
+// G: aktuelle Waffe ablegen - trägt man die Bombe, wird die Bombe abgelegt (wie in CS2)
+function dropCurrent() {
+    if (!weapon || isDead || !hasEntered) return false;
+    const carryingBomb = !!(modes && modes.state && modes.state.bomb && modes.state.bomb.carrier === socket.id);
+    if (carryingBomb) { socket.emit('dropBomb'); return true; }
+    const w = weapon.activeIndex;
+    if (w === KNIFE_INDEX || w === null || w === undefined) { showNotice('Keine Waffe in der Hand'); return false; }
+    socket.emit('dropWeapon', { w });
+    return true;
+}
 
 // ---- Vorschaubilder: Waffe MIT Skin als Bild (wie in CS2), lazy und nacheinander erzeugt ----
 let thumbMaker = null; const thumbQueue = []; let thumbBusy = false;
@@ -1730,45 +1860,76 @@ function pumpThumbs() {
     step();
 }
 
+function buyReasonText(r) {
+    return r === 'money' ? 'ZU WENIG GELD'
+        : r === 'zone' ? 'NUR IN DER KAUFZONE (EIGENER SPAWN)'
+        : r === 'time' ? 'KAUFZEIT VORBEI'
+        : r === 'full' ? 'KEIN FREIER SLOT (G = ABLEGEN)'
+        : r === 'phase' ? 'KAUFPAUSE' : 'KAUFEN NICHT MÖGLICH';
+}
+function updateBuyHud() {
+    if (!buyState) return;
+    const m = document.getElementById('money-val');
+    if (m) m.textContent = '$' + (buyState.money || 0);
+    const a = document.getElementById('armor-val');
+    if (a) a.textContent = '🛡 ' + (buyState.armor || 0) + (buyState.helmet ? '+H' : '');
+}
 function renderBuyMenu() {
     const el = document.getElementById('buy-menu');
-    if (!el) return;
-    el.querySelector('.buy-title').textContent = buyFirst === null ? 'PRIMÄRWAFFE WÄHLEN' : 'SEKUNDÄRWAFFE WÄHLEN';
-    el.querySelector('.buy-sub').textContent = weapon.armed
-        ? `Aktuell: ${WEAPON_CONFIGS[weapon.loadout[0]].name} + ${WEAPON_CONFIGS[weapon.loadout[1]].name}`
-        : 'Aktuell: nur Messer';
-    el.querySelector('.buy-list').innerHTML = BUY_WEAPONS.map(i => {
+    if (!el || !weapon) return;
+    const st = buyState || { money: 0, armor: 0, helmet: false, canBuy: true, reason: '', free: true, prices: [], armorPrice: 0 };
+    const slots = [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null];
+    el.querySelector('.buy-title').textContent = 'WAFFEN KAUFEN';
+    const status = st.canBuy ? (st.free ? 'DEATHMATCH · GRATIS' : 'KAUFZONE · KAUFEN ERLAUBT') : buyReasonText(st.reason);
+    el.querySelector('.buy-sub').innerHTML =
+        '💵 <b style="color:#8ec63f">$' + (st.money || 0) + '</b> · 🛡 <b style="color:#7fb2ff">' + (st.armor || 0) + (st.helmet ? ' + HELM' : '') +
+        '</b> · <span style="color:' + (st.canBuy ? '#8ec63f' : '#e05555') + '">' + status + '</span>';
+    const cards = BUY_WEAPONS.map(i => {
         const c = WEAPON_CONFIGS[i], sk = SKINS[prog.getWeaponSkin(i)], r = rarityOf(sk);
+        const price = st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
+        const owned = slots.includes(i);
+        const off = !st.canBuy || owned || (st.money || 0) < price;
         const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
-        return `<div class="buy-card${buyFirst === i ? ' picked' : ''}" data-w="${i}" style="--rc:${r.color}">
+        return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
             <span class="buy-key">${i + 1}</span><div class="buy-img" data-t="${i}:${sk.id}"></div>
             <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
-            <div class="buy-stat">${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} Schaden · ${rpm}/min · ${c.magSize} Schuss</div>
-            ${buyFirst === i ? '<div class="buy-tag">PRIMÄR</div>' : ''}</div>`;
+            <div class="buy-stat">${price ? '$' + price + ' · ' : 'GRATIS · '}${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} Schaden · ${rpm}/min · ${c.magSize} Schuss</div>
+            ${owned ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
     }).join('');
-    el.querySelectorAll('.buy-card').forEach(c => c.addEventListener('click', () => buyPick(parseInt(c.dataset.w, 10))));
+    const armorFull = (st.armor || 0) >= 100 && st.helmet;
+    const armorOff = !st.canBuy || armorFull || (st.money || 0) < (st.armorPrice || 0);
+    const armorCard = `<div class="buy-card${armorOff ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
+        <span class="buy-key">7</span><div class="buy-img" style="display:flex;align-items:center;justify-content:center;font-size:34px;">🛡</div>
+        <div class="buy-name">Kevlar + Helm</div><small>Westenschutz</small>
+        <div class="buy-stat">${st.armorPrice ? '$' + st.armorPrice : 'GRATIS'} · halber Schaden, Kopfschuss gedämpft</div>
+        ${armorFull ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
+    el.querySelector('.buy-list').innerHTML = cards + armorCard;
+    el.querySelectorAll('.buy-card').forEach(card => card.addEventListener('click', () => {
+        if (card.dataset.armor) buyArmor(); else buyPick(parseInt(card.dataset.w, 10));
+    }));
+    const foot = el.querySelector('.buy-foot');
+    if (foot) foot.textContent = 'Taste 1–6 = Waffe · 7 = Weste · G = Waffe ablegen · B schließt';
     queueThumbs(el);
 }
 function openBuyMenu() {
-    if (buyOpen || isDead || !hasEntered || !weapon) return;
-    buyOpen = true; buyFirst = null;
+    if (buyOpen || !hasEntered || !weapon) return;
+    buyOpen = true;
     document.getElementById('buy-menu').style.display = 'flex';
     renderBuyMenu();
 }
 function closeBuyMenu() {
-    buyOpen = false; buyFirst = null;
+    buyOpen = false;
     const el = document.getElementById('buy-menu');
     if (el) el.style.display = 'none';
 }
+// Kauf läuft über den Server: er prüft Geld, Kaufzone/Zeit und die Slots.
 function buyPick(i) {
     if (!buyOpen || !BUY_WEAPONS.includes(i)) return;
-    if (buyFirst === null) { buyFirst = i; renderBuyMenu(); return; }
-    if (i === buyFirst) return;
-    prog.setLoadout([buyFirst, i]);
-    buyChosen = true;
-    flushProgress();
-    applyLoadout();
-    closeBuyMenu();
+    socket.emit('buyWeapon', { w: i });
+}
+function buyArmor() {
+    if (!buyOpen) return;
+    socket.emit('buyArmor');
 }
 
 // ---- Tod / Respawn ----
@@ -2327,6 +2488,11 @@ function setMapStatus(text) {
     const el = document.getElementById('mm-map-status');
     if (el) el.textContent = text || '';
 }
+// Größe, Kollisionen, Skalierung und Spawnpunkte der geladenen Karte im Menü anzeigen
+function showMapInfo() {
+    const i = colliders.info;
+    setMapStatus(i ? `${i.size.map(v => Math.round(v)).join(' × ')} m · ${i.colliders} Kollisionsboxen · Skalierung ${i.scale} · Spawns: ${i.spawns} (${i.spawnSource})` : '');
+}
 function setPlayEnabled(on) {
     const b = document.getElementById('enter-btn');
     if (!b) return;
@@ -2335,24 +2501,36 @@ function setPlayEnabled(on) {
 }
 const MODE_LIST = [['dm', 'Deathmatch'], ['bomb', 'Bombplant'], ['rescue', 'Rettungsmission']];
 const mapSupports = (e, mode) => !Array.isArray(e.modes) || !e.modes.length || e.modes.includes(mode);
+// Kartenliste: immer ALLE Karten (Italy und Mirage), unabhängig vom Modus. Vorher war die Liste nach Modus gefiltert -
+// im Deathmatch blieb nur Italy übrig, Mirage war über das Menü nicht erreichbar. Wählt man eine Karte, die den
+// aktuellen Modus nicht kann, stellt fillModeSelect() automatisch einen passenden Modus ein.
 function fillMapSelect(mode, keep) {
     const sel = document.getElementById('map-select');
     if (!sel || !mapManifest) return;
-    const list = mapManifest.maps.filter(e => mapSupports(e, mode));
-    // Die geladene Karte immer mit anzeigen, auch wenn sie den aktuellen Modus nicht unterstuetzt.
-    // Sonst bleibt das Dropdown leer, wenn Server-Karte und Modus kurzzeitig auseinanderlaufen.
-    if (keep) {
-        const cur = mapManifest.maps.find(e => e.id === keep);
-        if (cur && !list.some(e => e.id === cur.id)) list.push(cur);
-    }
-    sel.innerHTML = list.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
-    if (keep && list.some(e => e.id === keep)) sel.value = keep;
+    const options = mapManifest.maps;
+    sel.innerHTML = options.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+    sel.value = options.some(e => e.id === keep) ? keep : options[0].id;
+}
+// Modusliste gehört zur Karte: Mirage kann Bombe/Rettung, Italy nur Deathmatch.
+function fillModeSelect(mapId, keep) {
+    const ms = document.getElementById('mode-select');
+    if (!ms || !mapManifest) return;
+    const entry = mapManifest.maps.find(e => e.id === mapId);
+    const list = MODE_LIST.filter(([id]) => !entry || mapSupports(entry, id));
+    const options = list.length ? list : MODE_LIST;
+    ms.innerHTML = options.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+    ms.value = options.some(([id]) => id === keep) ? keep : options[0][0];
 }
 function syncMapSelect() {
     const ms = document.getElementById('mode-select'), sel = document.getElementById('map-select');
-    if (ms && curModeId) ms.value = curModeId;
-    if (sel && mapManifest) fillMapSelect(curModeId || 'dm', currentMapId);
-    if (sel && currentMapId) sel.value = currentMapId;
+    if (!mapManifest) return;
+    const mode = curModeId || (ms && ms.value) || 'dm';
+    const wantMap = currentMapId || serverMapId || (sel && sel.value);
+    if (sel) {
+        fillModeSelect(wantMap, mode);
+        fillMapSelect(ms ? ms.value : mode, wantMap);
+        if (wantMap) sel.value = wantMap;
+    } else if (ms) fillModeSelect(currentMapId, mode);
 }
 function reportMapSpawns() {
     // .glb-Karten ohne feste Spawns: dem Server die automatisch gefundenen Spawnpunkte mitteilen (für Respawns)
@@ -2365,17 +2543,19 @@ async function initMaps() {
     mapManifest = await fetchManifest();
     const sel = document.getElementById('map-select'), msel = document.getElementById('mode-select');
     if (sel) {
-        if (msel) {
-            msel.innerHTML = MODE_LIST.map(([id, n]) => `<option value="${id}">${esc(n)}</option>`).join('');
-            msel.value = curModeId || 'dm';
-        }
-        fillMapSelect(msel ? msel.value : 'dm', serverMapId);
         const choose = () => {
             // Mit Server: er entscheidet (nur allein möglich) und meldet 'mapChanged'/'mapDenied'. Ohne Server: lokal wechseln.
-            if (socket.connected) socket.emit('selectMap', { id: sel.value, mode: msel ? msel.value : 'dm' }); else switchMap(sel.value);
+            const mode = msel ? msel.value : 'dm';
+            if (socket.connected) socket.emit('selectMap', { id: sel.value, mode }); else switchMap(sel.value);
+            const mapName = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : sel.value;
+            const modeName = msel && msel.options[msel.selectedIndex] ? ' · ' + msel.options[msel.selectedIndex].text : '';
+            setMapStatus('Lade ' + mapName + modeName + ' …');
         };
-        sel.addEventListener('change', choose);
-        if (msel) msel.addEventListener('change', () => { fillMapSelect(msel.value, sel.value); choose(); });   // Modus ändert die Kartenliste (z.B. Bombe nur Mirage)
+        // Karte zuerst: die Modusliste richtet sich danach, welche Modi die Karte kann.
+        sel.addEventListener('change', () => { fillModeSelect(sel.value, msel ? msel.value : ''); choose(); });
+        if (msel) msel.addEventListener('change', () => { fillMapSelect(msel.value, sel.value); choose(); });
+        if (msel) fillModeSelect(serverMapId || sel.value, curModeId || 'dm');
+        fillMapSelect(msel ? msel.value : 'dm', serverMapId);
     }
     let id = serverMapId;
     if (!id) { try { id = localStorage.getItem('nv_map'); } catch (e) { /* ignorieren */ } }
@@ -2387,7 +2567,7 @@ async function switchMap(id) {
     if (!mapManifest) { serverMapId = id; return; }
     if (mapLoading) { pendingMapId = id; return; }
     const entry = mapManifest.maps.find(e => e.id === id) || mapManifest.maps[0];
-    if (mapHandle && currentMapId === entry.id) { syncMapSelect(); return; }
+    if (mapHandle && currentMapId === entry.id) { syncMapSelect(); showMapInfo(); return; }
 
     mapLoading = true;
     setPlayEnabled(false);
@@ -2419,10 +2599,7 @@ async function switchMap(id) {
         teleportToRandomSpawn();
         const title = document.getElementById('map-title');
         if (title) title.textContent = handle.entry.name.toUpperCase();
-        if (colliders.info) {
-            const i = colliders.info;
-            setMapStatus(`${i.size.map(v => Math.round(v)).join(' × ')} m · ${i.colliders} Kollisionsboxen · Skalierung ${i.scale} · Spawns: ${i.spawns} (${i.spawnSource})`);
-        } else setMapStatus('');
+        showMapInfo();
         reportMapSpawns();
     }
     syncMapSelect();
@@ -2499,6 +2676,18 @@ function flashCrosshair() {
     if (!ch) return;
     ch.classList.add('hit');
     setTimeout(() => ch.classList.remove('hit'), 120);
+}
+
+// Schadenszahl + HEADSHOT unter dem Fadenkreuz (CS2-Trefferfeedback mit Trefferzone)
+let hitmarkerTimer = 0;
+function showHitmarker(d) {
+    const el = document.getElementById('hitmarker');
+    if (!el) return;
+    const head = !!(d && d.part === 'head');
+    el.innerHTML = '<b>' + (d && d.damage ? Math.round(d.damage) : '') + '</b>' + (head ? '<span>HEADSHOT</span>' : '');
+    el.className = 'show' + (head ? ' head' : '');
+    clearTimeout(hitmarkerTimer);
+    hitmarkerTimer = setTimeout(() => { el.className = ''; }, 750);
 }
 
 // Bloom-Postprocessing für den Neon-Glow-Look.// Bloom-Postprocessing für den Neon-Glow-Look. Absichtlich mit try/catch + Feature-Check: falls die

@@ -131,7 +131,7 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
             if (team === 'T') {
                 if (b.state === 'carried' && b.carrier === id) {
                     const near = layout && layout.sites.find(s => d2(s) <= 3.4);
-                    return near ? { text: '[E] HALTEN: BOMBE LEGEN (' + near.name + ')', hold: true } : { text: 'DU TRÄGST DIE BOMBE – BRING SIE ZU A ODER B' };
+                    return near ? { text: '[E] HALTEN: BOMBE LEGEN (' + near.name + ') · G = ABLEGEN', hold: true } : { text: 'DU TRÄGST DIE BOMBE – BRING SIE ZU A ODER B (G = ABLEGEN)' };
                 }
                 if (b.state === 'dropped') return { text: 'BOMBE LIEGT AM BODEN – LAUF HIN' };
                 if (b.state === 'planted') return { text: 'BEWACHE DIE BOMBE' };

@@ -52,6 +52,7 @@ app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
 
 // --- Spielerdaten ---
 const players = {};  // id -> { x, y, z, health, name, kills, deaths }
+const sockets = new Map();   // id -> Socket (für gezielte Nachrichten wie den Kauf-Status)
 
 // --- Spawnpunkte aus map.js lesen ---
 const FALLBACK_SPAWN_POINTS = [
@@ -149,13 +150,13 @@ console.log('Karten:', MANIFEST.maps.map(m => m.id).join(', '), '| aktiv:', curr
 // Waffe X abgefeuert / getroffen". Die Werte werden direkt aus js/weapon.js gelesen (eine Quelle der Wahrheit, wie bei
 // der Map); schlägt das fehl, gilt die Rückfall-Tabelle (muss dann mit weapon.js übereinstimmen).
 const FALLBACK_WEAPONS = [
-    { name: 'Rifle',    damage: 20, pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 1700 },
-    { name: 'Pistol',   damage: 15, pellets: 1, fireCooldown: 0.18,  magSize: 12, reloadDuration: 1100 },
-    { name: 'Sniper',   damage: 75, pellets: 1, fireCooldown: 1.2,   magSize: 5,  reloadDuration: 2400 },
-    { name: 'SMG',      damage: 11, pellets: 1, fireCooldown: 0.055, magSize: 40, reloadDuration: 1600 },
-    { name: 'Shotgun',  damage: 12, pellets: 8, fireCooldown: 0.85,  magSize: 6,  reloadDuration: 2300 },
-    { name: 'Revolver', damage: 55, pellets: 1, fireCooldown: 0.5,   magSize: 6,  reloadDuration: 2100 },
-    { name: 'Knife',    damage: 40, pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7 }
+    { name: 'Rifle',    price: 2700, damage: 20, pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 1700 },
+    { name: 'Pistol',   price: 500,  damage: 15, pellets: 1, fireCooldown: 0.18,  magSize: 12, reloadDuration: 1100 },
+    { name: 'Sniper',   price: 4750, damage: 75, pellets: 1, fireCooldown: 1.2,   magSize: 5,  reloadDuration: 2400 },
+    { name: 'SMG',      price: 1250, damage: 11, pellets: 1, fireCooldown: 0.055, magSize: 40, reloadDuration: 1600 },
+    { name: 'Shotgun',  price: 1050, damage: 12, pellets: 8, fireCooldown: 0.85,  magSize: 6,  reloadDuration: 2300 },
+    { name: 'Revolver', price: 700,  damage: 55, pellets: 1, fireCooldown: 0.5,   magSize: 6,  reloadDuration: 2100 },
+    { name: 'Knife',    price: 0,    damage: 40, pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7 }
 ];
 function loadWeaponTable() {
     try {
@@ -165,7 +166,7 @@ function loadWeaponTable() {
         if (start === -1 || end === -1) throw new Error('WEAPON_CONFIGS nicht gefunden');
         const text = src.slice(src.indexOf('[', start), end + 3).replace(/buildModel:\s*\w+/g, 'buildModel: null');
         const table = new Function('return ' + text)().map(c => ({
-            name: String(c.name), damage: Number(c.damage), pellets: Number(c.pellets || 1),
+            name: String(c.name), price: Number(c.price || 0), damage: Number(c.damage), pellets: Number(c.pellets || 1),
             fireCooldown: Number(c.fireCooldown), magSize: Number(c.magSize), reloadDuration: Number(c.reloadDuration),
             infinite: !!c.infiniteAmmo, melee: Number(c.melee || 0)
         }));
@@ -234,6 +235,87 @@ function hitPlausible(end, target) {
 }
 const MIN_SAFE_SPAWN_DISTANCE = 40;
 
+// ---------- Kaufen wie in CS2: Geld, Kaufzone, Kaufzeit ----------
+// Im Bomben-/Rettungsmodus kostet jede Waffe Geld (Preise stehen in js/weapon.js). Geld gibt es für Kills, das
+// Legen/Entschärfen der Bombe und den Rundenausgang. Gekauft wird am eigenen Spawn (Kaufzone) während der Kaufzeit -
+// oder im Tod für die nächste Runde. Im Deathmatch bleibt das Kaufen gratis, sonst steckt man dort ohne Waffe fest.
+const MONEY_START = 800, MONEY_MAX = 16000, MONEY_KILL = 300, MONEY_WIN = 3250, MONEY_LOSS = 1400;
+const MONEY_PLANT = 300, MONEY_DEFUSE = 300;
+const ARMOR_PRICE = 1000, ARMOR_MAX = 100;
+const BUY_TIME_SEC = 25, BUY_ZONE_R = 12;
+const clampMoney = (v) => Math.max(0, Math.min(MONEY_MAX, Math.round(Number(v) || 0)));
+const buyPrice = (w) => (isTeamMode() ? (WEAPONS[w] ? WEAPONS[w].price : 0) : 0);
+
+// Slots eines Spielers immer als zwei Einträge (null = leer)
+const loadoutSlots = (p) => [p.loadout[0] ?? null, p.loadout[1] ?? null];
+function setLoadoutSlots(p, slots) { p.loadout = [slots[0] ?? null, slots[1] ?? null]; }
+
+function buyWindow(p) {
+    if (!p) return { ok: false, reason: 'dead' };
+    if (p.dead) return { ok: true };                          // im Tod für die nächste Runde kaufen
+    if (!isTeamMode()) return { ok: true };                    // Deathmatch: keine Kaufzone/Zeit
+    if (obj.phase !== 'live') return { ok: false, reason: 'phase' };
+    if (obj.liveStart && Date.now() - obj.liveStart > BUY_TIME_SEC * 1000) return { ok: false, reason: 'time' };
+    const lay = curLayout();
+    if (!lay || !p.team) return { ok: true };
+    const base = p.team === 'T' ? lay.t : lay.ct;
+    return base && near(p, base, BUY_ZONE_R) ? { ok: true } : { ok: false, reason: 'zone' };
+}
+
+function buyStatePayload(p) {
+    const win = buyWindow(p);
+    return {
+        money: clampMoney(p.money), armor: Math.max(0, Math.round(p.armor || 0)), helmet: !!p.helmet,
+        canBuy: win.ok, reason: win.reason || '', free: !isTeamMode(),
+        prices: WEAPONS.map((w, i) => buyPrice(i)), armorPrice: isTeamMode() ? ARMOR_PRICE : 0,
+        slots: loadoutSlots(p)
+    };
+}
+function emitBuyState(id) {
+    const p = players[id], s = sockets.get(id);
+    if (p && s) s.emit('buyState', buyStatePayload(p));
+}
+function addMoney(id, amount) {
+    const p = players[id];
+    if (!p || !isTeamMode() || !amount) return;
+    p.money = clampMoney((p.money ?? MONEY_START) + amount);
+    emitBuyState(id);
+}
+
+// ---------- Abgelegte Waffen am Boden (aufheben wie in CS2) ----------
+const weaponDrops = [];      // { id, w, x, y, z, at }
+let nextDropId = 1;
+const MAX_DROPS = 40;
+function addWeaponDrop(p, w) {
+    if (!p || !WEAPONS[w] || w === KNIFE) return null;
+    const d = { id: nextDropId++, w, x: +p.x, y: +p.y, z: +p.z, at: Date.now() };
+    weaponDrops.push(d);
+    while (weaponDrops.length > MAX_DROPS) weaponDrops.shift();
+    io.emit('weaponDropped', d);
+    return d;
+}
+function clearDrops() {
+    if (!weaponDrops.length) return;
+    weaponDrops.length = 0;
+    io.emit('dropsCleared', {});
+}
+
+// ---------- Schaden wie in CS2: Trefferzonen + Weste ----------
+const HITGROUPS = { head: 4, chest: 1, stomach: 1.25, legs: 0.75 };
+function applyDamage(victim, base, part) {
+    const mult = HITGROUPS[part] || 1;
+    let dmg = base * mult;
+    const armored = part !== 'legs' && (victim.armor || 0) > 0 && (part !== 'head' || victim.helmet);
+    if (armored) {
+        const absorb = Math.min(victim.armor, dmg * 0.5);
+        victim.armor = Math.max(0, victim.armor - absorb);
+        dmg -= absorb;
+    }
+    const dealt = Math.max(1, Math.round(dmg));
+    victim.health -= dealt;
+    return { damage: dealt, remaining: Math.max(0, victim.health), armor: Math.max(0, Math.round(victim.armor || 0)), armored };
+}
+
 // --- Reset-Button-Regeln ---
 const LAST_ATTACKER_WINDOW_MS = 10000; // Schaden älter als 10s zählt nicht mehr als "wurde getötet von"
 const RESET_COOLDOWN_MS = 5000;
@@ -279,6 +361,7 @@ function killPlayer(victimId, killerId, reason = 'hit') {
             killer.syringes = (killer.syringes || 0) + 1;
             io.to(killerId).emit('syringeUpdate', { count: killer.syringes, awarded: true });
         }
+        addMoney(killerId, MONEY_KILL);   // Kopfgeld (nur im Bomben-/Rettungsmodus)
     }
     if (!victimAway && (killer || reason !== 'reset')) victim.deaths = (victim.deaths || 0) + 1;
 
@@ -289,6 +372,12 @@ function killPlayer(victimId, killerId, reason = 'hit') {
     clearTimeout(victim.deadTimer);
     victim.deadTimer = setTimeout(() => endDeadState(victimId), victim.isBot ? BOT_RESPAWN_MS : DEAD_TIMEOUT_MS); // Sicherung, falls der Client nie bestätigt (Bots: feste Wartezeit)
 
+    // Wie in CS2: die Waffen des Toten bleiben am Boden liegen und können wieder aufgehoben werden
+    if (!victimAway) {
+        for (const w of loadoutSlots(victim)) if (w !== null) addWeaponDrop(victim, w);
+        setLoadoutSlots(victim, [null, null]);
+        emitBuyState(victimId);          // Client leert seine Slots (die Waffen liegen jetzt am Boden)
+    }
     victim.hold = false;
     const tsp = isTeamMode() && curLayout() ? teamSpawnPos(victim) : null;
     const respawnPos = tsp ? { x: tsp.x, y: tsp.y + 2, z: tsp.z } : getRandomSpawnPoint(victimId);
@@ -613,7 +702,9 @@ function startRound() {
     if (!lay) return;
     obj.roundNo++; obj.winner = null; obj.reason = ''; obj.noRespawn = false; obj.prog = null;
     obj.phase = 'live';
+    obj.liveStart = Date.now();
     obj.liveEnds = Date.now() + MODE_ROUND_SEC[currentMode] * 1000;
+    clearDrops();                       // Waffen vom letzten Kampf gehören nicht in die neue Runde
     const pos = {};
     for (const [id, p] of Object.entries(players)) { if (!p.team) continue; const sp = teamSpawnPos(p); resetPlayerForRound(p, sp); if (sp) pos[id] = sp; }
     if (currentMode === 'bomb') {
@@ -632,11 +723,13 @@ function endRound(winner, reason) {
     if (obj.phase !== 'live') return;
     obj.phase = 'end'; obj.winner = winner; obj.reason = reason; obj.nextAt = Date.now() + ROUND_END_MS; obj.prog = null;
     if (winner === 'T') obj.scoreT++; else obj.scoreCT++;
+    if (isTeamMode()) for (const [id, p] of Object.entries(players)) if (p.team) addMoney(id, winner === p.team ? MONEY_WIN : MONEY_LOSS);
     for (const p of Object.values(players)) p.hold = false;
     broadcastMode();
 }
 function startMode(mode) {
     currentMode = mode;
+    clearDrops();                       // Positionen der alten Karte sind hier wertlos
     obj.phase = mode === 'dm' ? 'idle' : 'nolayout'; obj.roundNo = 0; obj.scoreT = 0; obj.scoreCT = 0; obj.winner = null; obj.noRespawn = false; obj.bomb = null; obj.hostages = []; obj.prog = null;
     obj.waitSince = Date.now();
     for (const p of Object.values(players)) { p.hold = false; p.noRespawn = false; }
@@ -672,11 +765,12 @@ function modeTick(dt) {
         // Träger weg/tot -> Bombe fällt
         if (b.state === 'carried') {
             const c = players[b.carrier];
-            if (!c || c.dead || c.team !== 'T') { b.state = 'dropped'; b.carrier = null; if (c) { b.x = c.x; b.y = c.y; b.z = c.z; } b.plantP = 0; }
+            if (!c || c.dead || c.team !== 'T') { b.state = 'dropped'; b.carrier = null; if (c) { b.x = c.x; b.y = c.y; b.z = c.z; } b.plantP = 0; b.noPickupUntil = now + 1200; }
             else { b.x = c.x; b.y = c.y; b.z = c.z; }
         }
         if (b.state === 'dropped') {                      // jeder lebende T in der Nähe hebt sie auf
-            for (const [id, p] of list) if (p.team === 'T' && alive(p) && near(p, b, 1.8)) { b.state = 'carried'; b.carrier = id; break; }
+            if (b.noPickupUntil && now < b.noPickupUntil) { /* gerade abgelegt: nicht sofort wieder aufheben */ }
+            else for (const [id, p] of list) if (p.team === 'T' && alive(p) && near(p, b, 2.2)) { b.state = 'carried'; b.carrier = id; b.noPickupUntil = 0; break; }
         }
         if (b.state === 'carried') {
             const c = players[b.carrier];
@@ -685,6 +779,7 @@ function modeTick(dt) {
                 b.plantP += dt;
                 obj.prog = { kind: 'plant', owner: b.carrier, p: Math.min(1, b.plantP / PLANT_SEC) };
                 if (b.plantP >= PLANT_SEC) {
+                    addMoney(b.carrier, MONEY_PLANT);
                     b.state = 'planted'; b.site = site; b.x = c.x; b.y = c.y; b.z = c.z; b.explodeAt = now + BOMB_FUSE_SEC * 1000; b.defP = 0; b.carrier = null;
                     obj.noRespawn = true;
                     io.emit('modeNotice', { text: 'Die Bombe wurde bei ' + lay.sites[site].name + ' platziert!' });
@@ -696,7 +791,7 @@ function modeTick(dt) {
             for (const [id, p] of list) if (p.team === 'CT' && alive(p) && p.hold && near(p, b, USE_RANGE)) { defuser = id; break; }
             if (defuser) { b.defP += dt; obj.prog = { kind: 'defuse', owner: defuser, p: Math.min(1, b.defP / DEFUSE_SEC) }; }
             else b.defP = 0;
-            if (b.defP >= DEFUSE_SEC) { b.state = 'defused'; endRound('CT', 'Die Bombe wurde entschärft'); return; }
+            if (b.defP >= DEFUSE_SEC) { addMoney(defuser, MONEY_DEFUSE); b.state = 'defused'; endRound('CT', 'Die Bombe wurde entschärft'); return; }
             if (now >= b.explodeAt) { b.state = 'exploded'; endRound('T', 'Die Bombe ist explodiert'); return; }
             if (!teamAlive('CT').length) { endRound('T', 'Alle Anti-Terror-Einheiten sind ausgeschaltet'); return; }
         } else if (now >= obj.liveEnds) { endRound('CT', 'Zeit abgelaufen – keine Bombe gelegt'); return; }
@@ -730,12 +825,13 @@ io.on('connection', (socket) => {
     const socketEmitRaw = socket.emit.bind(socket);
     socket.emit = (ev, ...args) => socketEmitRaw(ev, ...args.map((a) => toPlain(a)));
     console.log('Verbunden:', socket.id);
+    sockets.set(socket.id, socket);
     let lastResetTime = 0;
 
     // Spieler registrieren (Name kommt kurz danach via 'setName')
     if (!humanIds().length) { spawnBots(); startMode(currentMode); }   // erster Spieler: Bots starten (stehen dann schon in 'currentPlayers'), Modus frisch beginnen
     const spawn = getRandomSpawnPoint(socket.id);
-    players[socket.id] = { ...(spawn || { x: 0, y: 2, z: 0 }), health: 100, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [] };   // Start nur mit Messer, Waffen per Kaufmenü (B)
+    players[socket.id] = { ...(spawn || { x: 0, y: 2, z: 0 }), health: 100, armor: 0, helmet: false, money: MONEY_START, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [null, null] };   // Start nur mit Messer, Waffen per Kaufmenü (B)
     resetCombatState(players[socket.id]);
     if (isTeamMode()) {
         assignTeams();
@@ -749,6 +845,8 @@ io.on('connection', (socket) => {
     { const tm = {}; for (const [id, p] of Object.entries(players)) if (p.team) tm[id] = p.team; socket.emit('teams', tm); }
     if (mapVote) socket.emit('mapVote', votePayload());
     socket.emit('currentPlayers', players);
+    socket.emit('drops', weaponDrops);          // Waffen, die gerade am Boden liegen
+    emitBuyState(socket.id);                    // Geld, Weste und Kaufzone
     updateBotHost();
     socket.emit('botHost', { id: botHostId });
     socket.broadcast.emit('newPlayer', { id: socket.id, position: players[socket.id], name: players[socket.id].name });
@@ -913,11 +1011,11 @@ io.on('connection', (socket) => {
         io.emit('playerShot', { id: d.id, start, end, w, c: null, n: null, hitPlayer: hit, silent: false });
         if (!hit || target.dead || (target.protectUntil || 0) > now) return;
         if (Math.hypot(bot.x - target.x, bot.z - target.z) > 90) return;
-        target.health -= Math.max(1, Math.round(cfg.damage * n * BOT_DAMAGE_SCALE));
+        const res = applyDamage(target, cfg.damage * n * BOT_DAMAGE_SCALE, 'chest');
         target.lastAttacker = d.id;
         target.lastDamageTime = now;
         if (target.health <= 0) killPlayer(d.targetId, d.id, 'hit');
-        else io.emit('playerHealthUpdate', { id: d.targetId, health: target.health });
+        else io.emit('playerHealthUpdate', { id: d.targetId, health: target.health, armor: res.armor });
     });
 
     socket.on('playerMove', (data) => {
@@ -960,14 +1058,97 @@ io.on('connection', (socket) => {
     socket.on('setLoadout', (pair) => {
         const me = players[socket.id];
         if (!me || !Array.isArray(pair) || !rateOk(me, 'loadout', 4)) return;
-        if (pair.length === 0) { me.loadout = []; return; }
+        if (pair.length === 0) { setLoadoutSlots(me, [null, null]); return; }
         if (pair.length !== 2) return;
-        const [a, b] = pair;
-        const valid = (v) => Number.isInteger(v) && v >= 0 && v < KNIFE; // strikt; das Messer ist keine Kaufwaffe
-        if (valid(a) && valid(b) && a !== b) {
-            for (const w of [a, b]) if (!me.loadout.includes(w)) { me.mags[w] = { ammo: WEAPONS[w].magSize, reloadUntil: 0 }; me.tokens[w] = 2; me.tokenAt[w] = Date.now(); }
-            me.loadout = [a, b];
-        }
+        const [ra, rb] = pair;
+        const a = ra === undefined ? null : ra, b = rb === undefined ? null : rb;
+        const valid = (v) => v === null || (Number.isInteger(v) && v >= 0 && v < KNIFE); // strikt; das Messer ist keine Kaufwaffe
+        if (!valid(a) || !valid(b) || (a !== null && a === b)) return;
+        for (const w of [a, b]) if (w !== null) { me.mags[w] = { ammo: WEAPONS[w].magSize, reloadUntil: 0 }; me.tokens[w] = 2; me.tokenAt[w] = Date.now(); }
+        setLoadoutSlots(me, [a, b]);
+    });
+
+    // ---- Kaufen (Taste B) mit Geld, Kaufzone und Kaufzeit ----
+    socket.on('buyWeapon', (d) => {
+        const me = players[socket.id];
+        if (!me || !rateOk(me, 'buy', 8)) return;
+        const w = Number.isInteger(d && d.w) ? d.w : -1;
+        if (!WEAPONS[w] || w >= KNIFE || WEAPONS[w].melee) return;
+        const win = buyWindow(me);
+        if (!win.ok) { socket.emit('buyDenied', { reason: win.reason }); emitBuyState(socket.id); return; }
+        const slots = loadoutSlots(me);
+        if (slots.includes(w)) return;                                  // schon im Inventar
+        const slot = slots.indexOf(null);
+        if (slot < 0) { socket.emit('buyDenied', { reason: 'full' }); return; }   // erst mit G eine Waffe ablegen
+        const price = buyPrice(w);
+        if (clampMoney(me.money) < price) { socket.emit('buyDenied', { reason: 'money', price }); emitBuyState(socket.id); return; }
+        me.money = clampMoney((me.money ?? MONEY_START) - price);
+        slots[slot] = w;
+        setLoadoutSlots(me, slots);
+        me.mags[w] = { ammo: WEAPONS[w].magSize, reloadUntil: 0 };
+        me.tokens[w] = 2; me.tokenAt[w] = Date.now();
+        socket.emit('weaponBought', { w, slot, price });
+        emitBuyState(socket.id);
+    });
+    socket.on('buyArmor', () => {
+        const me = players[socket.id];
+        if (!me || !rateOk(me, 'buy', 8)) return;
+        const win = buyWindow(me);
+        if (!win.ok) { socket.emit('buyDenied', { reason: win.reason }); emitBuyState(socket.id); return; }
+        if ((me.armor || 0) >= ARMOR_MAX && me.helmet) return;           // schon voll ausgerüstet
+        const price = isTeamMode() ? ARMOR_PRICE : 0;
+        if (clampMoney(me.money) < price) { socket.emit('buyDenied', { reason: 'money', price }); emitBuyState(socket.id); return; }
+        me.money = clampMoney((me.money ?? MONEY_START) - price);
+        me.armor = ARMOR_MAX; me.helmet = true;
+        socket.emit('armorBought', { armor: me.armor, helmet: true });
+        emitBuyState(socket.id);
+    });
+
+    // ---- Waffe ablegen (G) und wieder aufheben ----
+    socket.on('dropWeapon', (d) => {
+        const me = players[socket.id];
+        if (!me || me.dead || !rateOk(me, 'drop', 6)) return;
+        const w = Number.isInteger(d && d.w) ? d.w : -1;
+        const slots = loadoutSlots(me);
+        const i = slots.indexOf(w);
+        if (w < 0 || w >= KNIFE || i < 0) return;
+        slots[i] = null;
+        setLoadoutSlots(me, slots);
+        if (me.shot && me.shot.w === w) me.shot = null;
+        addWeaponDrop(me, w);
+        emitBuyState(socket.id);
+    });
+    socket.on('pickupWeapon', (d) => {
+        const me = players[socket.id];
+        if (!me || me.dead) return;
+        const id = Number(d && d.id);
+        const i = weaponDrops.findIndex(x => x.id === id);
+        if (i < 0) return;
+        const drop = weaponDrops[i];
+        if (Math.hypot(drop.x - me.x, drop.z - me.z) > 6) return;        // Position kommt zeitversetzt -> großer Radius
+        const slots = loadoutSlots(me);
+        if (slots.includes(drop.w)) { weaponDrops.splice(i, 1); io.emit('weaponPicked', { id, by: socket.id }); return; }
+        const slot = slots.indexOf(null);
+        if (slot < 0) { socket.emit('pickupDenied', { reason: 'full' }); return; }
+        weaponDrops.splice(i, 1);
+        slots[slot] = drop.w;
+        setLoadoutSlots(me, slots);
+        me.mags[drop.w] = { ammo: WEAPONS[drop.w].magSize, reloadUntil: 0 };
+        me.tokens[drop.w] = 2; me.tokenAt[drop.w] = Date.now();
+        socket.emit('weaponBought', { w: drop.w, slot, picked: true });
+        io.emit('weaponPicked', { id, by: socket.id });
+        emitBuyState(socket.id);
+    });
+    // Bombe ablegen (G, wenn man sie trägt)
+    socket.on('dropBomb', () => {
+        const me = players[socket.id];
+        if (!me || me.dead || currentMode !== 'bomb' || !obj.bomb) return;
+        const b = obj.bomb;
+        if (b.state !== 'carried' || b.carrier !== socket.id) return;
+        b.state = 'dropped'; b.carrier = null; b.plantP = 0;
+        b.x = me.x; b.y = me.y; b.z = me.z;
+        b.noPickupUntil = Date.now() + 1500;                            // nicht sofort selbst wieder aufheben
+        io.emit('modeNotice', { text: 'Bombe abgelegt' });
     });
 
     // Nachladen gemeldet: erst nach Ablauf der Nachladezeit (minus kleiner Toleranz) darf wieder geschossen werden
@@ -1023,19 +1204,19 @@ io.on('connection', (socket) => {
         if (!shot.ends.some(e => hitPlausible(e, target))) return;                        // Einschlag nicht beim Ziel
         const n = Math.min(Math.max(1, Math.floor(Number(data.n)) || 1), shot.credits);  // höchstens so viele Kugeln wie übrig
         shot.credits -= n;
-        const damage = WEAPONS[shot.w].damage * n;                                         // Schaden kommt vom Server, nie vom Client
-
-        target.health -= damage;
+        // Trefferzone (Kopf/Brust/Bauch/Beine) und Weste: der Schaden entsteht komplett hier, nie im Client
+        const part = typeof data.part === 'string' && HITGROUPS[data.part] ? data.part : 'chest';
+        const res = applyDamage(target, WEAPONS[shot.w].damage * n, part);
         target.lastAttacker = socket.id;   // für den Reset-Button
         target.lastDamageTime = now;
 
         // Schaden-Feedback an den Schützen (Treffermeldung im Client)
-        socket.emit('hitConfirm', { targetId, damage, remaining: Math.max(0, target.health) });
+        socket.emit('hitConfirm', { targetId, damage: res.damage, part, armored: res.armored, armor: res.armor, remaining: res.remaining });
 
         if (target.health <= 0) {
-            killPlayer(targetId, socket.id, 'hit');
+            killPlayer(targetId, socket.id, part === 'head' ? 'head' : 'hit');
         } else {
-            io.emit('playerHealthUpdate', { id: targetId, health: target.health });
+            io.emit('playerHealthUpdate', { id: targetId, health: target.health, armor: res.armor });
         }
     });
 
@@ -1073,6 +1254,7 @@ io.on('connection', (socket) => {
 
     socket.on('disconnect', () => {
         console.log('Getrennt:', socket.id);
+        sockets.delete(socket.id);
         if (players[socket.id]) clearTimeout(players[socket.id].deadTimer);
         delete players[socket.id];
         if (!humanIds().length) removeBots(); else updateBotHost();

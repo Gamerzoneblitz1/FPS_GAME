@@ -618,7 +618,7 @@ function buildKnifeModel(g) { return KNIFE_TYPES[knifeVariant].build(g); }
 // kick/kickRot = Rückstoß (Rückwärtsversatz / Hochschlag in rad); holeSize = Größe des Einschussloches
 export const WEAPON_CONFIGS = [
     {
-        name: 'Rifle', damage: 20, fireCooldown: 0.1, automatic: true,
+        name: 'Rifle', price: 2700, damage: 20, fireCooldown: 0.1, automatic: true,
         magSize: 30, reserveAmmo: Infinity, reloadDuration: 1700, infiniteAmmo: false,
         color: 0x00f0ff, tracerWidth: 0.03, tracerLife: 0.09, holeSize: 0.26,
         kick: 0.05, kickRot: 0.05,
@@ -626,7 +626,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildRifleModel
     },
     {
-        name: 'Pistol', damage: 15, fireCooldown: 0.18,
+        name: 'Pistol', price: 500, damage: 15, fireCooldown: 0.18,
         magSize: 12, reserveAmmo: Infinity, reloadDuration: 1100, infiniteAmmo: false,
         color: 0xffcc00, tracerWidth: 0.024, tracerLife: 0.08, holeSize: 0.22,
         kick: 0.06, kickRot: 0.09,
@@ -634,7 +634,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildPistolModel
     },
     {
-        name: 'Sniper', damage: 75, fireCooldown: 1.2,
+        name: 'Sniper', price: 4750, damage: 75, fireCooldown: 1.2,
         magSize: 5, reserveAmmo: Infinity, reloadDuration: 2400, infiniteAmmo: false,
         color: 0xff2bd6, tracerWidth: 0.06, tracerLife: 0.28, holeSize: 0.42,
         kick: 0.14, kickRot: 0.16,
@@ -642,7 +642,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildSniperModel
     },
     {
-        name: 'SMG', damage: 11, fireCooldown: 0.055, automatic: true,
+        name: 'SMG', price: 1250, damage: 11, fireCooldown: 0.055, automatic: true,
         magSize: 40, reserveAmmo: Infinity, reloadDuration: 1600, infiniteAmmo: false,
         color: 0x39ff14, tracerWidth: 0.022, tracerLife: 0.07, holeSize: 0.2,
         kick: 0.035, kickRot: 0.035,
@@ -650,7 +650,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildSmgModel
     },
     {
-        name: 'Shotgun', damage: 12, pellets: 8, spread: 0.05, fireCooldown: 0.85,
+        name: 'Shotgun', price: 1050, damage: 12, pellets: 8, spread: 0.05, fireCooldown: 0.85,
         magSize: 6, reserveAmmo: Infinity, reloadDuration: 2300, infiniteAmmo: false,
         color: 0xff7a00, tracerWidth: 0.02, tracerLife: 0.08, holeSize: 0.16,
         kick: 0.16, kickRot: 0.14,
@@ -658,7 +658,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildShotgunModel
     },
     {
-        name: 'Revolver', damage: 55, fireCooldown: 0.5,
+        name: 'Revolver', price: 700, damage: 55, fireCooldown: 0.5,
         magSize: 6, reserveAmmo: Infinity, reloadDuration: 2100, infiniteAmmo: false,
         color: 0xff3355, tracerWidth: 0.045, tracerLife: 0.16, holeSize: 0.3,
         kick: 0.12, kickRot: 0.15,
@@ -667,7 +667,7 @@ export const WEAPON_CONFIGS = [
     },
     {
         // Nahkampf: man startet jede Runde nur damit (Slot 3). melee = Reichweite in Metern, kein Magazin, kein Zielen
-        name: 'Knife', damage: 40, fireCooldown: 0.55, melee: 2.7,
+        name: 'Knife', price: 0, damage: 40, fireCooldown: 0.55, melee: 2.7,
         magSize: 1, reserveAmmo: Infinity, reloadDuration: 1000, infiniteAmmo: true,
         color: 0xffffff, tracerWidth: 0.01, tracerLife: 0.05, holeSize: 0.1,
         kick: -0.22, kickRot: -0.95, recoilDecay: 5.5,
@@ -1161,7 +1161,7 @@ export class WeaponManager {
     constructor(camera, scene, onAmmoChange = null) {
         this.onAmmoChange = onAmmoChange;
         this.activeIndex = KNIFE_INDEX;
-        this.loadout = [0, 1]; // Indizes der zwei gewählten Waffen (Tasten 1 und 2), gilt erst wenn armed (Kaufmenü, Taste B)
+        this.loadout = [null, null]; // zwei Slots (Tasten 1 und 2); null = leer (nichts gekauft / Waffe abgelegt)
         this.armed = false;    // false = nur das Messer
         this._ready = false; // Ammo-Callback darf während des Aufbaus (this.weapons existiert noch nicht) nicht feuern
         this.weapons = WEAPON_CONFIGS.map(
@@ -1216,27 +1216,29 @@ export class WeaponManager {
         this._notify();
     }
 
-    // Neue Auswahl übernehmen (der Aufrufer ruft das nur beim Spawn auf). Gibt false zurück, wenn die Auswahl ungültig ist
-    // (gleiche Waffe zweimal, außerhalb des Bereichs oder noch nicht freigeschaltet) - dann bleibt alles wie es war.
+    // Neue Auswahl übernehmen (Server-Abgleich). Slots dürfen leer sein (null).
     setLoadout(pair) {
         if (!Array.isArray(pair) || pair.length !== 2) return false;
-        const [a, b] = pair;
-        const ok = (i) => Number.isInteger(i) && i >= 0 && i < this.weapons.length && this.weapons[i].unlocked;
-        if (a === b || !ok(a) || !ok(b)) return false;
+        const [ra, rb] = pair;
+        const a = ra === undefined ? null : ra, b = rb === undefined ? null : rb;
+        const ok = (i) => i === null || (Number.isInteger(i) && i >= 0 && i < KNIFE_INDEX && this.weapons[i].unlocked);
+        if (!ok(a) || !ok(b) || (a !== null && a === b)) return false;
         this.loadout = [a, b];
-        this.armed = true;
-        this.weapons[a].refill(); this.weapons[b].refill();   // frisch gekauft: volle Magazine
-        this.switchTo(a, true);                              // Primärwaffe ziehen
+        this.armed = a !== null || b !== null;
+        for (const i of [a, b]) if (i !== null) this.weapons[i].refill();   // frisch gekauft: volle Magazine
+        const first = a !== null ? a : b;
+        if (first !== null) this.switchTo(first, true); else this.switchTo(KNIFE_INDEX, true);
         this._notify();
         return true;
     }
 
-    // Taste 1/2: Slot wählen
+    // Taste 1/2: Slot wählen (leerer Slot -> Messer)
     switchToSlot(slot) {
         if (slot === 2) { this.switchTo(KNIFE_INDEX, true); return; }
-        if (!this.armed) return;
+        if (!this.armed) { this.switchTo(KNIFE_INDEX, true); return; }
         const i = this.loadout[slot];
-        if (i !== undefined) this.switchTo(i);
+        if (Number.isInteger(i)) this.switchTo(i);
+        else this.switchTo(KNIFE_INDEX, true);
     }
 
     // Zielen (Rechtsklick): setAiming(true/false). aimAmount = 0..1 (geglättet) für FOV-Zoom im Frame-Loop.
@@ -1275,8 +1277,11 @@ export class WeaponManager {
     }
 
     switchNext() {
-        if (!this.armed) return;
-        this.switchToSlot(this.activeIndex === this.loadout[0] ? 1 : 0); // Touch/Zyklus: wechselt zwischen den beiden gekauften Waffen
+        const [a, b] = this.loadout;
+        if (Number.isInteger(a) && Number.isInteger(b)) { this.switchToSlot(this.activeIndex === a ? 1 : 0); return; } // zwei Waffen: durchwechseln
+        const only = Number.isInteger(a) ? a : Number.isInteger(b) ? b : null;
+        if (only === null) { this.switchTo(KNIFE_INDEX, true); return; }
+        this.switchTo(this.activeIndex === only ? KNIFE_INDEX : only, true);   // eine Waffe: Waffe <-> Messer
     }
 
     _handleWeaponAmmoChange(weapon) {
