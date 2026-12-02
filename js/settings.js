@@ -18,12 +18,17 @@ export const DEFAULTS = {
     weaponX: 0, weaponY: 0, weaponZ: 0,   // Waffenposition verschieben (Meter)
     weaponScale: 1,        // Waffengröße
     bloomStrength: 0.5,    // Stärke des Glow-Effekts (wenn Bloom an)
+    touchSens: 1,          // Empfindlichkeit beim Umsehen per Finger (Faktor auf den Touch-Faktor)
+    touchBtnScale: 1,      // Größe der Bildschirm-Knöpfe (Faktor)
+    touchBtnOpacity: 1,    // Deckkraft der Bildschirm-Knöpfe
+    leftyControls: false,  // Touch-Layout spiegeln (Stick rechts, Knöpfe links)
     crosshair: { style: 'cross', color: '#00ff00', size: 7, thickness: 1, gap: 3, opacity: 100, outline: true }
 };
 
 export const LIMITS = {
     sens: [0.1, 4], adsSens: [0.3, 1.5], fov: [60, 110],
     weaponX: [-0.15, 0.15], weaponY: [-0.12, 0.12], weaponZ: [-0.2, 0.2], weaponScale: [0.7, 1.2], bloomStrength: [0.2, 3],
+    touchSens: [0.4, 2.5], touchBtnScale: [0.8, 1.3], touchBtnOpacity: [0.35, 1],
     size: [2, 30], thickness: [1, 6], gap: [0, 14], opacity: [30, 100]
 };
 
@@ -58,6 +63,10 @@ export function sanitizeControls(raw) {
         weaponZ: num(r.weaponZ, LIMITS.weaponZ, 0),
         weaponScale: num(r.weaponScale, LIMITS.weaponScale, 1),
         bloomStrength: num(r.bloomStrength, LIMITS.bloomStrength, D.bloomStrength),
+        touchSens: num(r.touchSens, LIMITS.touchSens, D.touchSens),
+        touchBtnScale: num(r.touchBtnScale, LIMITS.touchBtnScale, D.touchBtnScale),
+        touchBtnOpacity: num(r.touchBtnOpacity, LIMITS.touchBtnOpacity, D.touchBtnOpacity),
+        leftyControls: r.leftyControls === true,
         crosshair: {
             style: CROSSHAIR_STYLES.some(([k]) => k === c.style) ? c.style : DC.style,
             color: /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color.toLowerCase() : DC.color,

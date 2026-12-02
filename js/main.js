@@ -243,6 +243,217 @@ let lookLastX = 0, lookLastY = 0;
 const TOUCH_LOOK_SENSITIVITY = 0.0035;
 const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 
+// Touch: aus Stick-Gesten abgeleitet (Sprint = ganz nach vorne, Ducken = ganz nach hinten)
+let touchSprint = false, touchCrouch = false, touchMoveScale = 1;
+
+// Touch-Einstellungen sofort auf die Oberfläche anwenden (Knopfgröße/-deckkraft, Linkshänder)
+function applyTouchSettings() {
+    const root = document.documentElement;
+    root.style.setProperty('--tb-scale', String(userControls.touchBtnScale || 1));
+    root.style.setProperty('--tb-op', String(userControls.touchBtnOpacity ?? 1));
+    document.body.classList.toggle('lefty', !!userControls.leftyControls);
+}
+
+// Touch-Eingaben loslassen (z.B. wenn das Pause-Menü aufgeht)
+function resetTouchInput() {
+    fireHeld = false;
+    moveForward = moveBackward = moveLeft = moveRight = false;
+    touchSprint = touchCrouch = false;
+    touchMoveScale = 1;
+    joystickTouchId = null;
+    lookTouchId = null;
+    const knob = document.getElementById('joystick-knob');
+    if (knob) knob.style.transform = 'translate(-50%, -50%)';
+}
+
+// ---------- Bildschirm wach halten, Vollbild ----------
+let wakeLockRef = null;
+async function requestWakeLock() {
+    if (!isTouchDevice || !('wakeLock' in navigator) || document.hidden) return;
+    try { wakeLockRef = await navigator.wakeLock.request('screen'); } catch (e) { wakeLockRef = null; }
+}
+function releaseWakeLock() {
+    try { if (wakeLockRef) wakeLockRef.release(); } catch (e) { /* ignorieren */ }
+    wakeLockRef = null;
+}
+function toggleFullscreen() {
+    const el = document.documentElement;
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+        try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) { /* ignorieren */ }
+        return;
+    }
+    const req = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (!req) return;
+    Promise.resolve(req.call(el)).then(() => {
+        // Nach dem Vollbild darf (auf Android/Tablet) auch die Ausrichtung gesperrt werden
+        try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (e) { /* ignorieren */ }
+    }).catch(() => {});
+}
+
+// ---------- Verbindungs-Overlay + Haptik ----------
+function showNetOverlay(on, attempt) {
+    const el = document.getElementById('net-overlay');
+    if (!el) return;
+    el.style.display = on ? 'flex' : 'none';
+    const span = el.querySelector('span');
+    if (span) span.textContent = on ? (attempt ? `Versuch ${attempt} …` : 'Verbindung wird wiederhergestellt …') : '';
+}
+function buzz(pattern) {
+    try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) { /* ignorieren */ }
+}
+
+// ---------- Pause-Menü: Desktop (ESC) und Touch (Knopf oben rechts) ----------
+function wirePauseMenu() {
+    const pauseMenu = document.getElementById('pause-menu');
+    const settingsPanel = document.getElementById('settings-panel');
+    document.getElementById('pause-resume').addEventListener('click', () => {
+        if (isTouchDevice) { pauseMenu.style.display = 'none'; resetTouchInput(); requestWakeLock(); }
+        else controls.lock();
+    });
+    document.getElementById('pause-loadout').addEventListener('click', () => openInventory());
+    // Zurück zum Hauptmenü: Spielstand sichern, Verbindung trennen (andere Spieler sehen dich verschwinden) und Seite neu laden -> Hauptmenü
+    document.getElementById('pause-menu-btn').addEventListener('click', () => {
+        flushProgress();
+        const btn = document.getElementById('pause-menu-btn');
+        btn.disabled = true; btn.textContent = 'LÄDT …';
+        setTimeout(() => { try { socket.disconnect(); } catch (e) { /* ignorieren */ } location.reload(); }, 250);
+    });
+    document.getElementById('pause-reset').addEventListener('click', () => {
+        socket.emit('requestReset');
+        pauseMenu.style.display = 'none';
+        // Kein Lock: der Server antwortet mit playerKilled -> Respawn-Panel (hier kann man die Waffen neu wählen).
+        // Bei Reset-Cooldown zeigt 'resetDenied' das Menü wieder.
+    });
+    document.getElementById('pause-settings').addEventListener('click', () => {
+        settingsPanel.style.display = (settingsPanel.style.display === 'block') ? 'none' : 'block';
+    });
+}
+
+// ---------- Adaptive Grafik (nur Touch): FPS beobachten, Auflösung/Bloom nachregeln ----------
+const TOUCH_PR_STEPS = [1, 0.85, 0.72];
+let touchQualityStep = 0, aqFrames = 0, aqLast = 0, aqGoodSamples = 0;
+function applyRenderResolution(pr) {
+    if (!renderer) return;
+    renderer.setPixelRatio(pr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    const w = Math.max(2, Math.floor(window.innerWidth * pr));
+    const h = Math.max(2, Math.floor(window.innerHeight * pr));
+    if (composer && composer.setSize) composer.setSize(w, h);
+    if (gradePass && gradePass.uniforms && gradePass.uniforms.resolution) gradePass.uniforms.resolution.value.set(w, h);
+}
+function updateAdaptiveQuality(time) {
+    if (!renderer || document.hidden) return;
+    aqFrames++;
+    if (!aqLast) { aqLast = time; return; }
+    const span = time - aqLast;
+    if (span < 2000) return;
+    const fps = aqFrames * 1000 / span;
+    aqFrames = 0; aqLast = time;
+    if (fps < 42 && touchQualityStep < TOUCH_PR_STEPS.length - 1) {
+        touchQualityStep++;
+        applyRenderResolution(TOUCH_PR_STEPS[touchQualityStep]);
+        if (touchQualityStep >= 1 && bloomPassRef) bloomPassRef.enabled = false; // erst Auflösung, dann Bloom kosten
+        aqGoodSamples = 0;
+    } else if (fps > 57) {
+        aqGoodSamples++;
+        if (aqGoodSamples >= 3 && touchQualityStep > 0) {
+            aqGoodSamples = 0;
+            touchQualityStep--;
+            applyRenderResolution(TOUCH_PR_STEPS[touchQualityStep]);
+            if (touchQualityStep === 0 && bloomPassRef && bloomEnabled) bloomPassRef.enabled = true;
+        }
+    } else aqGoodSamples = 0;
+}
+
+// ---------- Gamepad / Bluetooth-Controller ----------
+const PAD_DIR = { f: false, b: false, l: false, r: false };
+let padPrev = [], padFire = false, padJump = false, padAim = false, padScore = false;
+function padPressed(gp, i) { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); }
+function padEdge(gp, i) { const now = padPressed(gp, i); const was = !!padPrev[i]; padPrev[i] = now; return now && !was; }
+function setPadDir(k, on) {
+    if (on === PAD_DIR[k]) return;
+    PAD_DIR[k] = on;
+    if (k === 'f') moveForward = on; else if (k === 'b') moveBackward = on;
+    else if (k === 'l') moveLeft = on; else moveRight = on;
+}
+function pollGamepad(delta) {
+    if (!navigator.getGamepads) return;
+    let gp = null;
+    const pads = navigator.getGamepads();
+    for (const p of pads) { if (p && p.connected) { gp = p; break; } }
+    if (!gp) {
+        ['f', 'b', 'l', 'r'].forEach(k => setPadDir(k, false));
+        if (padFire) fireHeld = false;
+        if (padAim && weapon) weapon.setAiming(false);
+        padFire = padAim = false;
+        return;
+    }
+    const pauseOpen = renderBlocked;
+    const playing = hasEntered && !isDead && !pauseOpen && !buyOpen && (touchActive || controls.isLocked);
+    if (!playing) {
+        ['f', 'b', 'l', 'r'].forEach(k => setPadDir(k, false));
+        if (padFire) fireHeld = false;
+        if (padAim && weapon) weapon.setAiming(false);
+        padFire = padAim = false;
+        padPrev = [];
+        return;
+    }
+
+    const dz = 0.24;
+    const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
+    setPadDir('f', ay < -dz); setPadDir('b', ay > dz);
+    setPadDir('l', ax < -dz); setPadDir('r', ax > dz);
+    const mag = Math.hypot(ax, ay);
+    if (mag > dz) touchMoveScale = Math.min(1, mag);
+    touchSprint = padPressed(gp, 10) || (ay < -0.92 && Math.abs(ax) < 0.4); // L3 oder Stick ganz vorne
+    touchCrouch = padPressed(gp, 1) || padPressed(gp, 11);                // B / R3
+
+    // Umsehen mit dem rechten Stick
+    const rx = gp.axes[2] || 0, ry = gp.axes[3] || 0;
+    if (Math.abs(rx) > 0.18 || Math.abs(ry) > 0.18) {
+        const sp = 2.6 * Math.min(delta, 0.05) * userControls.sens * (userControls.touchSens || 1) * (1 + (userControls.adsSens - 1) * aimBlend);
+        lookEuler.setFromQuaternion(camera.quaternion);
+        lookEuler.y -= rx * sp;
+        lookEuler.x -= ry * sp * (userControls.invertY ? -1 : 1);
+        lookEuler.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, lookEuler.x));
+        camera.quaternion.setFromEuler(lookEuler);
+    }
+
+    // Sprung (gehalten = Bunny-Hop wie die Leertaste)
+    const jump = padPressed(gp, 0);
+    if (jump || padJump) { spaceHeld = jump; padJump = jump; }
+
+    // Feuern / Zielen
+    const fireNow = padPressed(gp, 7);
+    if (fireNow) { fireHeld = true; handleShooting(); }
+    else if (padFire) fireHeld = false;
+    padFire = fireNow;
+    const aimNow = padPressed(gp, 6);
+    if (aimNow !== padAim) { padAim = aimNow; if (weapon) weapon.setAiming(aimNow); }
+
+    if (weapon) {
+        if (padEdge(gp, 2)) weapon.reload();          // X
+        if (padEdge(gp, 3)) weapon.inspect();         // Y
+        if (padEdge(gp, 5)) weapon.switchNext();      // RB
+        if (padEdge(gp, 4)) weapon.switchToSlot(2);   // LB = Messer
+        if (padEdge(gp, 12)) weapon.switchToSlot(0);  // D-Pad oben
+        if (padEdge(gp, 13)) weapon.switchToSlot(1);  // D-Pad unten
+    }
+
+    // Start = Pause-Menü, Back = Scoreboard
+    if (padEdge(gp, 9)) {
+        resetTouchInput(); closeBuyMenu();
+        const pm = document.getElementById('pause-menu');
+        if (pm) pm.style.display = pm.style.display === 'flex' ? 'none' : 'flex';
+    }
+    const scoreNow = padPressed(gp, 8);
+    if (scoreNow !== padScore) {
+        padScore = scoreNow;
+        const lb = document.getElementById('leaderboard');
+        if (lb) lb.style.display = scoreNow ? 'block' : 'none';
+    }
+}
+
 // Start: steht ganz am Dateiende (init() nutzt Konstanten, die weiter unten im Modul deklariert werden).
 
 function init() {
@@ -299,6 +510,8 @@ function init() {
         if (isTouchDevice) {
             touchActive = true;
             instructions.style.display = 'none';
+            document.body.classList.add('playing');
+            requestWakeLock(); // Handy-Bildschirm bleibt während der Runde an
         } else {
             controls.lock(); // Overlay verschwindet erst im 'lock'-Event (siehe unten), sonst hängt man bei abgelehntem Lock fest
             // Sicherheitsnetz: kommt nach 1.2 s keine Maussperre an (Browser lehnt still ab / meldet nichts),
@@ -318,6 +531,7 @@ function init() {
         if (hint) hint.innerText = 'Linker Stick = Bewegen | Rechte Bildschirmhälfte ziehen = Umsehen | 🔫 Feuern | ⇄ Waffe | ◎ Zielen | 🔍 Waffe ansehen | Tippen zum Starten';
         document.getElementById('touch-controls').style.display = 'block';
         setupTouchControls();
+        wirePauseMenu(); // Touch hat keine ESC-Taste -> Pause/Inventar über den Knopf oben rechts
     } else {
         const pauseMenu = document.getElementById('pause-menu');
         const settingsPanel = document.getElementById('settings-panel');
@@ -367,24 +581,7 @@ function init() {
         document.addEventListener('webkitpointerlockerror', onLockError);
         controls.addEventListener('lock', () => { if (lockError) lockError.style.display = 'none'; });
 
-        document.getElementById('pause-resume').addEventListener('click', () => controls.lock());
-        document.getElementById('pause-loadout').addEventListener('click', () => openInventory());
-        // Zurück zum Hauptmenü: Spielstand sichern, Verbindung trennen (andere Spieler sehen dich verschwinden) und Seite neu laden -> Hauptmenü
-        document.getElementById('pause-menu-btn').addEventListener('click', () => {
-            flushProgress();
-            const btn = document.getElementById('pause-menu-btn');
-            btn.disabled = true; btn.textContent = 'LÄDT …';
-            setTimeout(() => { try { socket.disconnect(); } catch (e) { /* ignorieren */ } location.reload(); }, 250);
-        });
-        document.getElementById('pause-reset').addEventListener('click', () => {
-            socket.emit('requestReset');
-            pauseMenu.style.display = 'none';
-            // Kein Lock: der Server antwortet mit playerKilled -> Respawn-Panel (hier kann man die Waffen neu wählen).
-            // Bei Reset-Cooldown zeigt 'resetDenied' das Menü wieder.
-        });
-        document.getElementById('pause-settings').addEventListener('click', () => {
-            settingsPanel.style.display = (settingsPanel.style.display === 'block') ? 'none' : 'block';
-        });
+        wirePauseMenu();
     }
 
     // Die Karte wird nach dem Start asynchron aus dem Ordner maps/ geladen (siehe initMaps() unten).
@@ -424,7 +621,12 @@ function init() {
     document.addEventListener('contextmenu', (e) => e.preventDefault()); // kein Browser-Menü bei Rechtsklick
     window.addEventListener('blur', () => { fireHeld = false; if (weapon) weapon.setAiming(false); });
     // Tab verlassen / Seite schließen: Spielstand noch schnell an den Server schicken
-    document.addEventListener('visibilitychange', () => { if (document.hidden) flushProgress(); });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) { flushProgress(); releaseWakeLock(); }
+        else if (isTouchDevice) requestWakeLock();
+        // Handy-Spieler wechseln ständig die App: der Server soll das wissen (kein Kill für ein stehendes Ziel)
+        if (hasEntered) socket.emit('setAway', document.hidden);
+    });
     window.addEventListener('pagehide', flushProgress);
 
     // Socket Events
@@ -562,7 +764,7 @@ function init() {
     socket.on('playerHealthUpdate', (data) => {
         if (botHost && isBotId(data.id)) botHost.onHealth(data.id, data.health);
         if (data.id === socket.id) {
-            if (data.health < health) sfx.playHurt(); // Schaden bekommen
+            if (data.health < health) { sfx.playHurt(); buzz(25); } // Schaden bekommen
             health = data.health;
             updateHealthUI();
         }
@@ -572,8 +774,8 @@ function init() {
         // Kill-Feed anzeigen (für alle)
         addKillFeedEntry(data.killerName, data.victimName, data.killerId === socket.id, data.victimId === socket.id);
         if (botHost && isBotId(data.victimId)) botHost.onKilled(data.victimId, data.respawnPos);
-        if (data.killerId === socket.id && data.victimId !== socket.id) { sfx.playKill(); awardXp(isBotId(data.victimId) ? Math.round(prog.XP_PER_KILL * 0.3) : prog.XP_PER_KILL, true); }
-        if (data.victimId === socket.id) sfx.playDeath();
+        if (data.killerId === socket.id && data.victimId !== socket.id) { sfx.playKill(); buzz([12, 40, 18]); awardXp(isBotId(data.victimId) ? Math.round(prog.XP_PER_KILL * 0.3) : prog.XP_PER_KILL, true); }
+        if (data.victimId === socket.id) { sfx.playDeath(); buzz(45); }
 
         if (data.victimId === socket.id) {
             // Ich wurde getötet
@@ -600,6 +802,7 @@ function init() {
     // Treffer-Bestätigung (nur für den Schützen: rotes Fadenkreuz-Flash)
     socket.on('hitConfirm', (d) => {
         flashCrosshair();
+        buzz(12); // kurzes haptisches Treffer-Feedback (Android)
         if (userControls.hitSound) sfx.playHitMarker();
         awardXp(Math.floor((d?.damage || 0) * prog.XP_PER_DAMAGE)); // kleine XP pro Schaden
     });
@@ -607,7 +810,7 @@ function init() {
     socket.on('syringeUpdate', (d) => {
         syringes = d.count || 0;
         updateSyringeUI();
-        if (d.awarded) showNotice('💉 Heilspritze erhalten! (H drücken)');
+        if (d.awarded) showNotice(isTouchDevice ? '💉 Heilspritze erhalten! (Knopf 💉)' : '💉 Heilspritze erhalten! (H drücken)');
         else if (d.used) { showNotice('💉 Voll geheilt!'); sfx.playHeal(); }
         else if (d.denied === 'full') showNotice('Leben ist bereits voll');
         else if (d.denied === 'none') showNotice(`Keine Heilspritze – alle ${SYRINGE_KILL_INTERVAL} Kills gibt es eine`);
@@ -620,7 +823,9 @@ function init() {
         setMenuStatus('ok', '● ONLINE · ' + board.length + ' SPIELER');
     });
     socket.on('connect_error', () => setMenuStatus('bad', '✖ SERVER NICHT ERREICHBAR – NEUER VERSUCH …'));
-    socket.on('disconnect', () => setMenuStatus('bad', '✖ VERBINDUNG VERLOREN'));
+    socket.on('disconnect', () => { setMenuStatus('bad', '✖ VERBINDUNG VERLOREN'); showNetOverlay(true); });
+    socket.on('connect', () => { showNetOverlay(false); });
+    socket.io.on('reconnect_attempt', (n) => showNetOverlay(true, n));
 
     socket.on('resetDenied', (data) => {
         showNotice(`Reset in ${Math.ceil(data.remainingMs / 1000)}s wieder möglich`);
@@ -846,6 +1051,9 @@ function updateAmmoUI(ammoInMag, reserveAmmo, isReloading, weaponName, magSize) 
     const weaponNameEl = document.getElementById('weapon-name');
     if (weaponNameEl && weaponName) weaponNameEl.innerText = weaponName.toUpperCase();
     if (!ammoVal) return;
+
+    const fireBtn = document.getElementById('btn-fire');
+    if (fireBtn) fireBtn.classList.toggle('mag-empty', !isReloading && !(weapon && weapon.infiniteAmmo) && Number(ammoInMag) === 0);
 
     ammoVal.classList.toggle('reloading', !!isReloading);
     if (isReloading) {
@@ -1109,6 +1317,13 @@ function setupTouchControls() {
             moveBackward = ny > 0.3;
             moveLeft = nx < -0.3;
             moveRight = nx > 0.3;
+
+            // Gesten statt Extra-Knöpfe: ganz nach vorne = Sprint, ganz nach hinten = Ducken/Sliden.
+            // Die Auslenkung steuert zusätzlich das Tempo (halb = leise gehen), nicht nur an/aus.
+            const mag = Math.min(1, Math.hypot(nx, ny));
+            touchMoveScale = 0.45 + 0.55 * mag;
+            touchSprint = ny <= -0.82 && Math.abs(nx) <= 0.6;
+            touchCrouch = ny >= 0.88 && Math.abs(nx) <= 0.45;
         }
         e.preventDefault();
     }, { passive: false });
@@ -1117,6 +1332,8 @@ function setupTouchControls() {
         joystickTouchId = null;
         joystickKnob.style.transform = 'translate(-50%, -50%)';
         moveForward = moveBackward = moveLeft = moveRight = false;
+        touchSprint = touchCrouch = false;
+        touchMoveScale = 1;
     }
 
     joystickZone.addEventListener('touchend', (e) => {
@@ -1146,8 +1363,8 @@ function setupTouchControls() {
             lookLastY = t.clientY;
 
             lookEuler.setFromQuaternion(camera.quaternion);
-            lookEuler.y -= dx * TOUCH_LOOK_SENSITIVITY * lookScale * userControls.sens * (1 + (userControls.adsSens - 1) * aimBlend);
-            lookEuler.x -= dy * TOUCH_LOOK_SENSITIVITY * lookScale * userControls.sens * (1 + (userControls.adsSens - 1) * aimBlend) * (userControls.invertY ? -1 : 1);
+            lookEuler.y -= dx * TOUCH_LOOK_SENSITIVITY * lookScale * userControls.sens * (userControls.touchSens || 1) * (1 + (userControls.adsSens - 1) * aimBlend);
+            lookEuler.x -= dy * TOUCH_LOOK_SENSITIVITY * lookScale * userControls.sens * (userControls.touchSens || 1) * (1 + (userControls.adsSens - 1) * aimBlend) * (userControls.invertY ? -1 : 1);
             lookEuler.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, lookEuler.x));
             camera.quaternion.setFromEuler(lookEuler);
         }
@@ -1223,6 +1440,37 @@ function setupTouchControls() {
         }, { passive: false });
     }
 
+    // --- Menü, Scoreboard, Vollbild (oben rechts) ---
+    const btnPause = document.getElementById('btn-pause');
+    if (btnPause) {
+        btnPause.addEventListener('touchstart', (e) => {
+            resetTouchInput();
+            closeBuyMenu();
+            const pm = document.getElementById('pause-menu');
+            if (pm) pm.style.display = 'flex';
+            e.preventDefault();
+        }, { passive: false });
+    }
+
+    const btnScore = document.getElementById('btn-score');
+    if (btnScore) {
+        const lb = document.getElementById('leaderboard');
+        const show = (e) => { if (lb) lb.style.display = 'block'; btnScore.classList.add('held'); if (e) e.preventDefault(); };
+        const hide = () => { if (lb) lb.style.display = 'none'; btnScore.classList.remove('held'); };
+        btnScore.addEventListener('touchstart', show, { passive: false });
+        btnScore.addEventListener('touchend', hide);
+        btnScore.addEventListener('touchcancel', hide);
+        const hint = document.getElementById('lb-hint');
+        if (hint) hint.textContent = 'KNOPF OBEN RECHTS HALTEN';
+    }
+
+    const btnFull = document.getElementById('btn-full');
+    if (btnFull) {
+        const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+        if (!canFullscreen) btnFull.style.display = 'none';
+        else btnFull.addEventListener('touchstart', (e) => { toggleFullscreen(); e.preventDefault(); }, { passive: false });
+    }
+
     // --- Druck-Rueckmeldung: jeder Knopf senkt sich beim Antippen sichtbar ab ---
     touchLayer.addEventListener('touchstart', (e) => {
         const btn = e.target.closest ? e.target.closest('.touch-btn') : null;
@@ -1266,7 +1514,11 @@ function addKillFeedEntry(killer, victim, iMadeKill, iDied) {
 function handleWeaponEvent(type, idx) {
     switch (type) {
         case 'shoot': sfx.playShot(idx); break;
-        case 'dry': sfx.playDry(); break;
+        case 'dry':
+            sfx.playDry();
+            // Am Handy schaut man aufs Ziel, nicht auf den Munitionszähler: leeres Magazin lädt selbst nach
+            if (isTouchDevice && weapon) weapon.reload();
+            break;
         case 'reloadStart': sfx.playReload('out', idx); socket.emit('reloadStarted', { w: idx }); break; // Server führt das Magazin mit
         case 'reloadMid': sfx.playReload('in', idx); break;
         case 'reloadEnd': sfx.playReload('bolt', idx); break;
@@ -2152,6 +2404,7 @@ function setupRenderGate() {
     const shown = (id) => { const e = document.getElementById(id); return !!e && getComputedStyle(e).display !== 'none'; };
     const recompute = () => {
         renderBlocked = els.some(e => getComputedStyle(e).display !== 'none');
+        document.body.classList.toggle('ui-open', renderBlocked); // CSS: Overlays (z.B. Querformat-Hinweis) weichen
         const ins = shown('instructions'), inv = shown('loadout-panel'), set = shown('settings-panel');
         if (menuPreview) { if (ins && !inv && !set) menuPreview.start(); else menuPreview.stop(); }
         if (invPreview) { if (inv && !set) invPreview.start(); else invPreview.stop(); }
@@ -2374,6 +2627,19 @@ function setupControlSettings() {
         const el = $(id);
         if (el) el.addEventListener('change', () => { userControls[key] = el.checked; applyExtras(); saveSettings(); });
     });
+
+    // --- Touch-Tab: Empfindlichkeit, Knopfgröße/-deckkraft, Linkshänder-Layout ---
+    const touchLeft = $('touch-lefty');
+    if (touchLeft) {
+        touchLeft.checked = !!userControls.leftyControls;
+        touchLeft.addEventListener('change', () => { userControls.leftyControls = touchLeft.checked; applyTouchSettings(); saveSettings(); });
+    }
+    refreshers.push(
+        bind('touch-sens', 'touch-sens-val', () => userControls.touchSens, v => { userControls.touchSens = v; }, v => v.toFixed(2) + 'x'),
+        bind('touch-scale', 'touch-scale-val', () => userControls.touchBtnScale, v => { userControls.touchBtnScale = v; applyTouchSettings(); }, v => Math.round(v * 100) + '%'),
+        bind('touch-opacity', 'touch-opacity-val', () => userControls.touchBtnOpacity * 100, v => { userControls.touchBtnOpacity = v / 100; applyTouchSettings(); }, v => Math.round(v) + '%')
+    );
+    applyTouchSettings();
     refreshers.push(
         bind('wx-slider', 'wx-val', () => userControls.weaponX, v => { userControls.weaponX = v; applyExtras(); }, v => v.toFixed(2)),
         bind('wy-slider', 'wy-val', () => userControls.weaponY, v => { userControls.weaponY = v; applyExtras(); }, v => v.toFixed(2)),
@@ -2518,7 +2784,12 @@ function onWindowResize() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    if (composer) composer.setSize(window.innerWidth, window.innerHeight);
+    // Composer rechnet in echten Pixeln (renderer.getPixelRatio), nicht in CSS-Pixeln
+    const pr = renderer.getPixelRatio();
+    const w = Math.max(2, Math.floor(window.innerWidth * pr));
+    const h = Math.max(2, Math.floor(window.innerHeight * pr));
+    if (composer && composer.setSize) composer.setSize(w, h);
+    if (gradePass && gradePass.uniforms && gradePass.uniforms.resolution) gradePass.uniforms.resolution.value.set(w, h);
 }
 
 // Mausempfindlichkeit + Y-Invertierung. PointerLockControls dreht die Kamera mit fester Empfindlichkeit; wir vergleichen pro Frame
@@ -2552,6 +2823,8 @@ function animate() {
     const delta = (time - prevTime) / 1000;
 
     applyMouseSensitivity(); // vor der Bewegung, damit die Laufrichtung zur korrigierten Blickrichtung passt
+    if (isTouchDevice) updateAdaptiveQuality(time); // Handy: Auflösung/Bloom an die echten FPS anpassen
+    pollGamepad(delta);                              // Bluetooth-Controller (Handy) bzw. USB-Pad (PC)
     smoothBots(delta);
     if (modes) { try { modes.update(delta); } catch (e) { if (!window.__modeErr) { window.__modeErr = 1; console.error('Modus-Fehler', e); } } }
     if (botHost) { try { botHost.update(delta); } catch (e) { console.error('Bot-Fehler', e); } }
@@ -2586,7 +2859,7 @@ function animate() {
         // Bodenerkennung weiter unten) -> zuverlässiger "isGrounded"-Wert für die Physik.
         const isGrounded = canJump;
 
-        const crouchInput = crouchKeyC || crouchKeyCtrl;
+        const crouchInput = crouchKeyC || crouchKeyCtrl || touchCrouch;
         const speedBeforeJump = Math.hypot(velocity.x, velocity.z);
 
         // Leertaste gehalten -> automatisch springen, sobald man den Boden berührt (Bunny-Hop).
@@ -2648,14 +2921,16 @@ function animate() {
             speedMultiplier = CROUCH_SPEED_MULTIPLIER;
             friction = GROUND_FRICTION;
         } else {
-            speedMultiplier = sprintHeld ? SPRINT_MULTIPLIER : 1.0;
+            speedMultiplier = (sprintHeld || touchSprint) ? SPRINT_MULTIPLIER : 1.0;
             friction = isGrounded ? GROUND_FRICTION : AIR_FRICTION;
         }
         if (weapon && !sliding) {
             // Beim Zielen langsamer laufen (Sniper am stärksten)
             speedMultiplier *= 1 - (1 - weapon.aimMoveFactor) * weapon.aimAmount;
         }
-        const accel = (isGrounded ? GROUND_ACCEL : AIR_ACCEL) * speedMultiplier;
+        // Analoger Stick/Gamepad: halb ausgelenkt = leise gehen statt Vollgas
+        const analog = touchMoveScale < 1 ? touchMoveScale : 1;
+        const accel = (isGrounded ? GROUND_ACCEL : AIR_ACCEL) * speedMultiplier * analog;
 
         velocity.x -= velocity.x * friction * delta;
         velocity.z -= velocity.z * friction * delta;
@@ -2686,7 +2961,8 @@ function animate() {
 
         // Geschwindigkeit deckeln (beim Sliden am höchsten erlaubt, sonst in der Luft etwas höher
         // als am Boden -> Air-Strafing/Bunny-Hopping lohnt sich, klassisches Krunker-Feeling)
-        const maxSpeed = sliding ? SLIDE_MAX_SPEED : (isGrounded ? MAX_GROUND_SPEED : MAX_AIR_SPEED) * speedMultiplier;
+        let maxSpeed = sliding ? SLIDE_MAX_SPEED : (isGrounded ? MAX_GROUND_SPEED : MAX_AIR_SPEED) * speedMultiplier;
+        if (!sliding) maxSpeed *= analog; // nur beim Laufen/Rennen, nicht beim Sliden
         const horizSpeed = Math.hypot(velocity.x, velocity.z);
         if (horizSpeed > maxSpeed) {
             const scale = maxSpeed / horizSpeed;
@@ -2735,10 +3011,10 @@ function animate() {
         const hSpeed = Math.hypot(velocity.x, velocity.z);
         if (canJump && !sliding && hSpeed > 1.5) {
             stepTimer += delta;
-            const interval = sprintHeld ? 0.30 : (crouchInput ? 0.52 : 0.38);
+            const interval = (sprintHeld || touchSprint) ? 0.30 : (crouchInput ? 0.52 : 0.38);
             if (stepTimer >= interval) {
                 stepTimer = 0;
-                if (userControls.footsteps) sfx.playFootstep(crouchInput ? 0.35 : (sprintHeld ? 1 : 0.7));
+                if (userControls.footsteps) sfx.playFootstep(crouchInput ? 0.35 : ((sprintHeld || touchSprint) ? 1 : 0.7));
             }
         } else if (!canJump) {
             stepTimer = 0.2; // nach der Landung bald ein Schritt
@@ -2764,6 +3040,7 @@ function animate() {
 }
 
 // ---- Start (muss NACH allen top-level let/const des Moduls stehen, sonst "can't access lexical declaration ... before initialization") ----
+applyTouchSettings();
 init();
 initMaps();
 requestAnimationFrame(animate);

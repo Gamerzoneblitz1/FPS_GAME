@@ -481,15 +481,16 @@ body>div:has(.b1) .b2{font-family:var(--cs-font)!important;font-size:10px!import
 body.touch #weapon-slots{display:none!important}
 body.touch #weapon-name{position:fixed;left:var(--tb-hud-x);right:auto;top:70px;bottom:auto;
   font-size:10px;letter-spacing:.14em}
+/* Ueber der Werkzeugleiste (die beginnt bei safe + fire + reload + gap), nicht darin */
 body.touch #hud-bl .hud-row:nth-child(4){
-  position:fixed;left:var(--tb-hud-x);right:auto;
-  bottom:calc(var(--tb-safe-b) + var(--tb-joy) + 18px);align-items:flex-start}
+  position:fixed;left:var(--tb-hud-x);right:auto;align-items:flex-start;
+  bottom:calc(var(--tb-safe-b) + var(--tb-fire) + var(--tb-reload) + var(--tb-gap) + var(--tb-u) + 28px)}
 body.touch #hud-bl .hud-row:nth-child(3){
   position:fixed;left:var(--tb-hud-x);
-  bottom:calc(var(--tb-safe-b) + var(--tb-joy) + 60px)}
+  bottom:calc(var(--tb-safe-b) + var(--tb-fire) + var(--tb-reload) + var(--tb-gap) + var(--tb-u) + 62px)}
 body.touch #hud-bl .hud-row:nth-child(2){
-  position:fixed;left:var(--tb-hud-x);right:auto;
-  bottom:calc(var(--tb-safe-b) + var(--tb-joy) + 98px);align-items:flex-start}
+  position:fixed;left:var(--tb-hud-x);right:auto;align-items:flex-start;
+  bottom:calc(var(--tb-safe-b) + var(--tb-fire) + var(--tb-reload) + var(--tb-gap) + var(--tb-u) + 94px)}
 body.touch #hud-br{left:var(--tb-hud-x);right:auto;top:52px;bottom:auto;text-align:left}
 body.touch #hud-br #distance-val{font-size:12px}
 
@@ -500,4 +501,17 @@ body.touch #hud-br #distance-val{font-size:12px}
     bottom:var(--tb-safe-b);left:calc(var(--tb-hud-x) + var(--tb-joy) + 16px)}
   body.touch #hud-bl .hud-row:nth-child(2){
     bottom:var(--tb-safe-b);left:calc(var(--tb-hud-x) + var(--tb-joy) + 150px)}
+}
+
+/* ---- Linkshänder-Layout (Stick rechts): HUD-Spalte auf die andere Seite ---- */
+body.touch.lefty #hud-bl .hud-row:nth-child(4),
+body.touch.lefty #hud-bl .hud-row:nth-child(3),
+body.touch.lefty #hud-bl .hud-row:nth-child(2){left:auto!important;right:var(--tb-hud-x)!important}
+body.touch.lefty #hud-br{left:auto!important;right:var(--tb-hud-x)!important;text-align:right!important}
+body.touch.lefty #weapon-name{left:auto!important;right:var(--tb-hud-x)!important}
+
+/* Querformat: freie Mitte statt Rand (links liegen jetzt die Knöpfe) */
+@media (max-height:520px){
+  body.touch.lefty #hud-bl .hud-row:nth-child(4){right:auto!important;left:calc(50% - 150px)!important}
+  body.touch.lefty #hud-bl .hud-row:nth-child(2){right:auto!important;left:calc(50% - 10px)!important}
 }

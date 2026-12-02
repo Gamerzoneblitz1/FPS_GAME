@@ -268,9 +268,11 @@ function findNearestOtherPlayer(id) {
 function killPlayer(victimId, killerId, reason = 'hit') {
     const victim = players[victimId];
     if (!victim) return;
+    // Handy im Hintergrund (AFK): ein stehendes Ziel zählt nicht als Kill und nicht als Tod
+    const victimAway = !!victim.away;
     const killer = (killerId && killerId !== victimId) ? players[killerId] : null;
 
-    if (killer) {
+    if (killer && !victimAway) {
         killer.kills = (killer.kills || 0) + 1;
         // Heilspritze als Belohnung: alle SYRINGE_KILL_INTERVAL Kills (5, 10, 15, ...)
         if (killer.kills % SYRINGE_KILL_INTERVAL === 0) {
@@ -278,7 +280,7 @@ function killPlayer(victimId, killerId, reason = 'hit') {
             io.to(killerId).emit('syringeUpdate', { count: killer.syringes, awarded: true });
         }
     }
-    if (killer || reason !== 'reset') victim.deaths = (victim.deaths || 0) + 1;
+    if (!victimAway && (killer || reason !== 'reset')) victim.deaths = (victim.deaths || 0) + 1;
 
     victim.health = 100;
     victim.lastAttacker = null;
@@ -1038,6 +1040,12 @@ io.on('connection', (socket) => {
     });
 
     // Client hat die Waffen gewählt und respawnt jetzt
+    // App im Hintergrund / Bildschirm gesperrt: als AFK melden (Handy-Spieler wechseln ständig die App)
+    socket.on('setAway', (away) => {
+        const me = players[socket.id];
+        if (me) me.away = !!away;
+    });
+
     socket.on('respawnReady', () => endDeadState(socket.id));
 
     // Reset-Button: Spieler "stirbt" freiwillig. Kill geht an den letzten Schadensverursacher

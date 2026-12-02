@@ -9,6 +9,7 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="CS2">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <link rel="icon" type="image/png" href="/icons/icon-192.png">
     <link rel="apple-touch-icon" href="/icons/icon-192.png">
     <style>
@@ -303,24 +304,78 @@
         #reset-hold-bar { height: 6px; margin-top: 4px; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,51,85,0.6); border-radius: 3px; overflow: hidden; }
         #reset-hold-fill { height: 100%; width: 0; background: #ff3355; box-shadow: 0 0 8px #ff3355; }
 
+
+        /* --- Touch: Kopfzeile (Pause, Score, Vollbild) --- */
+        #touch-top { position: absolute; right: var(--tb-safe-r); top: calc(var(--tb-safe-t) + 54px);
+            display: flex; gap: var(--tb-gap); pointer-events: none; }
+        #touch-top .touch-btn { position: relative; width: var(--tb-u); height: var(--tb-u); font-size: 18px; }
+        #touch-top .tb-lbl { font-size: 7px; letter-spacing: 0.04em; }
+        #btn-score.held { border-color: rgba(255,255,255,0.55);
+            background: linear-gradient(180deg, rgba(74,84,96,0.92), rgba(34,40,48,0.92)); }
+
+        /* Magazin leer: Feuern-Knopf pulsiert rot */
+        #btn-fire.mag-empty { animation: tb-empty 0.9s ease-in-out infinite; }
+        @keyframes tb-empty {
+            50% { border-color: rgba(255,90,70,0.95); box-shadow: 0 0 0 8px rgba(224,80,58,0.16), 0 8px 24px rgba(0,0,0,0.45); }
+        }
+
+        /* --- Linkshänder-Layout: Stick rechts, Knöpfe links --- */
+        body.lefty #joystick-zone { left: auto; right: var(--tb-safe-r); }
+        body.lefty #btn-fire { right: auto; left: calc(var(--tb-safe-l) + 2px); }
+        body.lefty #btn-jump { right: auto; left: calc(var(--tb-safe-l) + var(--tb-fire) + var(--tb-gap) + 2px); }
+        body.lefty #btn-reload { right: auto; left: calc(var(--tb-safe-l) + 10px); }
+        body.lefty #touch-util { right: auto; left: var(--tb-safe-l); }
+        body.lefty #look-zone { right: auto; left: 0; }
+
+        /* --- Querformat-Hinweis (nur im Spiel, wegklickbar) --- */
+        #rotate-hint { position: absolute; inset: 0; z-index: 60; display: none; flex-direction: column;
+            align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 24px;
+            background: rgba(6,8,11,0.94); color: #e8edf2; font-family: var(--cs-font, monospace); }
+        #rotate-hint .rh-ico { font-size: 46px; animation: rh-tilt 2.4s ease-in-out infinite; }
+        @keyframes rh-tilt { 50% { transform: rotate(90deg); } }
+        #rotate-hint h3 { font-size: 15px; font-weight: 600; letter-spacing: 0.22em; }
+        #rotate-hint p { font-size: 12px; line-height: 1.5; max-width: 320px; color: rgba(232,237,242,0.6); }
+        #rotate-hint button { padding: 10px 20px; font-size: 12px; letter-spacing: 0.16em; color: #e8edf2;
+            background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.2); border-radius: 3px; }
+        @media (orientation: portrait) {
+            body.touch.playing:not(.rotate-ok):not(.ui-open) #rotate-hint { display: flex; }
+        }
+
+        /* --- Verbindung verloren --- */
+        #net-overlay { position: absolute; left: 50%; bottom: 13%; transform: translateX(-50%); z-index: 62;
+            display: none; flex-direction: column; align-items: center; gap: 4px; padding: 10px 18px; text-align: center;
+            background: rgba(10,12,14,0.92); border: 1px solid rgba(224,80,74,0.6); border-radius: 3px;
+            color: #e8edf2; font-family: var(--cs-font, monospace); pointer-events: none; }
+        #net-overlay b { font-size: 12px; letter-spacing: 0.18em; color: #ff8a80; }
+        #net-overlay span { font-size: 10px; letter-spacing: 0.1em; color: rgba(232,237,242,0.65); }
+
+        /* Kill-Feed nach unten, damit die Knopf-Kopfzeile frei bleibt */
+        body.touch #kill-feed { top: 118px; right: 10px; }
+
+        /* Touch-Tab nur auf Touch-Geräten zeigen */
+        body:not(.touch) .st-tab-touch { display: none; }
+
         /* --- Touch Controls (Handy/Tablet) --- */
         :root{
             /* Groessen skalieren mit Breite UND Hoehe, damit im Querformat nichts zulaeuft */
+            --tb-scale:1;              /* Knopfgröße (Einstellungen > Touch) */
+            --tb-op:1;                 /* Deckkraft der Knöpfe */
+            --tb-safe-t:max(env(safe-area-inset-top),10px);
             --tb-safe-b:max(env(safe-area-inset-bottom),10px);
             --tb-safe-r:max(env(safe-area-inset-right),10px);
             --tb-safe-l:max(env(safe-area-inset-left),10px);
             --tb-hud-x:max(env(safe-area-inset-left),18px);
-            --tb-joy:clamp(108px,min(30vw,26vh),140px);
-            --tb-u:clamp(42px,min(12vw,9.5vh),56px);
-            --tb-fire:clamp(68px,min(23vw,20vh),98px);
-            --tb-jump:clamp(50px,min(16.5vw,15vh),70px);
-            --tb-reload:clamp(46px,min(15vw,13.5vh),62px);
+            --tb-joy:calc(clamp(108px,min(30vw,26vh),140px) * var(--tb-scale));
+            --tb-u:calc(clamp(42px,min(12vw,9.5vh),56px) * var(--tb-scale));
+            --tb-fire:calc(clamp(68px,min(23vw,20vh),98px) * var(--tb-scale));
+            --tb-jump:calc(clamp(50px,min(16.5vw,15vh),70px) * var(--tb-scale));
+            --tb-reload:calc(clamp(46px,min(15vw,13.5vh),62px) * var(--tb-scale));
             --tb-gap:clamp(6px,1.8vw,10px);
         }
         #touch-controls { position: absolute; inset: 0; z-index: 5; pointer-events: none; display: none; }
 
         /* Linker Daumen: Stick, sitzt in der Ecke ueber der Geraete-Safe-Area */
-        #joystick-zone { position: absolute; left: var(--tb-safe-l); bottom: var(--tb-safe-b);
+        #joystick-zone { position: absolute; z-index: 2; left: var(--tb-safe-l); bottom: var(--tb-safe-b);
             width: var(--tb-joy); height: var(--tb-joy); pointer-events: auto; touch-action: none; }
         #joystick-base { position: absolute; inset: 0; border-radius: 50%;
             background: radial-gradient(circle at 50% 45%, rgba(18,22,27,0.30), rgba(8,10,13,0.52));
@@ -333,7 +388,7 @@
             box-shadow: 0 2px 10px rgba(0,0,0,0.45), inset 0 1px 0 rgba(255,255,255,0.6); }
 
         /* Rechte Haelfte: Umsehen (Knoepfe liegen darueber) */
-        #look-zone { position: absolute; right: 0; top: 0; width: 62%; height: 100%; pointer-events: auto; touch-action: none; }
+        #look-zone { position: absolute; z-index: 1; right: 0; top: 0; width: 62%; height: 100%; pointer-events: auto; touch-action: none; }
 
         .touch-btn { position: absolute; pointer-events: auto; touch-action: none;
             -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
@@ -342,7 +397,8 @@
             background: linear-gradient(180deg, rgba(30,36,43,0.80), rgba(10,12,14,0.72));
             border: 1px solid rgba(255,255,255,0.24);
             box-shadow: 0 6px 16px rgba(0,0,0,0.38), inset 0 1px 0 rgba(255,255,255,0.14);
-            transition: transform 0.07s ease-out, background 0.07s ease-out, border-color 0.07s ease-out; }
+            opacity: var(--tb-op, 1);
+            transition: transform 0.07s ease-out, background 0.07s ease-out, border-color 0.07s ease-out, opacity 0.1s; }
         .touch-btn .tb-ico { font-size: 1.45em; line-height: 1; }
         .touch-btn .tb-lbl { font-size: 8px; line-height: 1; letter-spacing: 0.12em; text-transform: uppercase; opacity: 0.62; }
         .touch-btn.pressed { transform: scale(0.93); border-color: rgba(255,255,255,0.55);
@@ -806,6 +862,7 @@
                 <button class="st-tab" data-pane="weapon">WAFFE &amp; KAMERA</button>
                 <button class="st-tab" data-pane="graphics">GRAFIK</button>
                 <button class="st-tab" data-pane="sound">SOUND</button>
+                <button class="st-tab st-tab-touch" data-pane="touch">TOUCH</button>
             </nav>
             <div class="st-body">
                 <section class="st-pane active" data-pane="mouse">
@@ -856,6 +913,17 @@
                     <label class="st-row st-check"><span class="st-name">Schrittgeräusche</span><input type="checkbox" class="st-switch" id="steps-toggle"></label>
                     <label class="st-row st-check"><span class="st-name">Stumm</span><input type="checkbox" class="st-switch" id="mute-toggle"></label>
                 </section>
+                <section class="st-pane" data-pane="touch">
+                    <h4>TOUCH</h4>
+                    <label class="st-row"><span class="st-name">Empfindlichkeit beim Umsehen</span><input type="range" id="touch-sens" min="0.4" max="2.5" step="0.05" value="1"><span class="val" id="touch-sens-val">1.00x</span></label>
+                    <label class="st-row"><span class="st-name">Knopfgröße</span><input type="range" id="touch-scale" min="0.8" max="1.3" step="0.05" value="1"><span class="val" id="touch-scale-val">100%</span></label>
+                    <label class="st-row"><span class="st-name">Knopf-Deckkraft</span><input type="range" id="touch-opacity" min="35" max="100" step="5" value="100"><span class="val" id="touch-opacity-val">100%</span></label>
+                    <label class="st-row st-check"><span class="st-name">Linkshänder-Layout (Stick rechts)</span><input type="checkbox" class="st-switch" id="touch-lefty"></label>
+                    <p style="margin-top:14px;font-size:12px;line-height:1.6;color:rgba(232,237,242,0.55)">
+                        Sprint: Stick ganz nach vorne schieben. Ducken/Sliden: Stick ganz nach hinten ziehen.<br>
+                        Menü, Scoreboard und Vollbild sitzen oben rechts.
+                    </p>
+                </section>
             </div>
             <div class="st-foot"><button id="settings-reset">STEUERUNG, WAFFE &amp; FADENKREUZ ZURÜCKSETZEN</button></div>
         </div>
@@ -868,6 +936,11 @@
         <div id="btn-reload" class="touch-btn"><span class="tb-ico">↻</span><span class="tb-lbl">Nach</span></div>
         <div id="btn-jump" class="touch-btn"><span class="tb-ico">⤒</span><span class="tb-lbl">Sprung</span></div>
         <div id="btn-fire" class="touch-btn"><span class="tb-ico">🔫</span><span class="tb-lbl">Feuer</span></div>
+        <div id="touch-top">
+            <div id="btn-pause" class="touch-btn"><span class="tb-ico">≡</span><span class="tb-lbl">Menü</span></div>
+            <div id="btn-score" class="touch-btn"><span class="tb-ico">≣</span><span class="tb-lbl">Score</span></div>
+            <div id="btn-full" class="touch-btn"><span class="tb-ico">⛶</span><span class="tb-lbl">Voll</span></div>
+        </div>
         <div id="touch-util">
             <div id="btn-reset" class="touch-btn"><span class="tb-ico">↺</span><span class="tb-lbl">Reset</span></div>
             <div id="btn-buy" class="touch-btn"><span class="tb-ico">🛒</span><span class="tb-lbl">Kauf</span></div>
@@ -877,6 +950,17 @@
             <div id="btn-inspect" class="touch-btn"><span class="tb-ico">🔍</span><span class="tb-lbl">Ansehen</span></div>
         </div>
     </div>
+
+    <!-- Querformat-Hinweis (nur Touch, im Spiel) -->
+    <div id="rotate-hint">
+        <div class="rh-ico">📱</div>
+        <h3>QUERFORMAT</h3>
+        <p>Dreh das Handy quer – dann siehst du mehr vom Spielfeld und die Knöpfe liegen besser am Daumen.</p>
+        <button id="rotate-ok">TROTZDEM SPIELEN</button>
+    </div>
+
+    <!-- Verbindung verloren -->
+    <div id="net-overlay"><b>VERBINDUNG VERLOREN</b><span>Verbindung wird wiederhergestellt …</span></div>
 
     <!-- Pause-Menü (erscheint bei ESC im Spiel) -->
     <div id="pause-menu">
@@ -1074,6 +1158,14 @@
         });
     </script>
 <script>
+    // Querformat-Hinweis einmal wegtippen (gilt für diese Sitzung)
+    document.addEventListener('click', (e) => {
+        if (e.target && e.target.id === 'rotate-ok') document.body.classList.add('rotate-ok');
+    });
+    document.addEventListener('touchstart', (e) => {
+        if (e.target && e.target.id === 'rotate-ok') { document.body.classList.add('rotate-ok'); e.preventDefault(); }
+    }, { passive: false });
+
     if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
     // Installieren-Knopf: erscheint nur, wenn der Browser die Installation anbietet
     let _installEv = null;
