@@ -515,6 +515,14 @@ body.touch #xp-bar{height:3px}
 /* Das Fenster wird per Inline-Style auf top:90px gesetzt, deshalb !important. */
 body.touch .cs-vote-panel{top:132px !important}
 
+/* ---- ... und im Querformat schmal an den linken Rand, damit die Werkzeugleiste tippbar bleibt ---- */
+@media (orientation: landscape){
+  body.touch .cs-vote-panel{top:128px !important;left:12px !important;right:auto !important;transform:none !important;
+    min-width:0 !important;width:min(300px,42vw) !important;padding:6px 10px !important;font-size:12px !important}
+  body.touch .cs-vote-panel .vh{margin-bottom:4px !important;font-size:12px !important}
+  body.touch .cs-vote-panel [data-id]{padding:3px 6px !important;margin:2px 0 !important;font-size:12px !important}
+}
+
 /* ---- Linkshänder-Layout (Stick rechts): HUD-Spalte auf die andere Seite ---- */
 body.touch.lefty #hud-bl .hud-row:nth-child(4),
 body.touch.lefty #hud-bl .hud-row:nth-child(3),
