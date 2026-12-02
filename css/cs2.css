@@ -503,6 +503,14 @@ body.touch #hud-br #distance-val{font-size:12px}
     bottom:var(--tb-safe-b);left:calc(var(--tb-hud-x) + var(--tb-joy) + 150px)}
 }
 
+/* ---- XP-Leiste am Handy: aus dem Daumenbereich (unten Mitte) nach oben links ---- */
+/* Unten lag sie genau hinter Stick und Feuern-Knopf - jetzt unter Karte/Waffe, wo sie immer frei ist. */
+body.touch #xp-wrap{position:fixed;left:var(--tb-hud-x);top:98px;bottom:auto;transform:none;
+  width:min(190px,44vw);opacity:.95;padding:3px 7px;border-radius:2px;background:rgba(8,10,12,.42);
+  text-shadow:var(--cs-shadow)}
+body.touch #xp-top{font-size:10px;letter-spacing:.12em;gap:8px;color:rgba(232,237,242,.82)}
+body.touch #xp-bar{height:3px}
+
 /* ---- Linkshänder-Layout (Stick rechts): HUD-Spalte auf die andere Seite ---- */
 body.touch.lefty #hud-bl .hud-row:nth-child(4),
 body.touch.lefty #hud-bl .hud-row:nth-child(3),
