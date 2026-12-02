@@ -50,4 +50,4 @@ Fällst du aus der Karte, wirst du zurückgesetzt.
 - Sehr große Karten (> ~1 Mio. Dreiecke) laden langsam; vorher in Blender dezimieren oder Draco-komprimieren.
 - Der Bloom-Effekt kann helle Tageslicht-Karten überstrahlen.
 - Die alte `js/map.js` kann gelöscht werden (liegt jetzt als `maps/neon-vault.js`).
-- Lokal testen: In `js/main.js` steht oben die feste Socket-URL (Render). Für lokale Tests auf `io()` ändern.
+- Lokal testen: `npm start` und `http://localhost:3000` öffnen. Die Seite verbindet sich automatisch mit ihrem eigenen Origin; die feste Render-URL wird nur beim Öffnen als `file://` benutzt.

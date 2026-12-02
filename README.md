@@ -1,0 +1,167 @@
+# Counter-Strike 2 · Browser
+
+Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** für die 3D-Welt, **Socket.IO** für Multiplayer und **Node.js/Express** als Server. Kein Launcher, kein Account und kein Build-Schritt – Namen eingeben, „SPIELEN“ drücken.
+
+> **Fan-Projekt:** Dieses Projekt ist nicht mit Valve, Counter-Strike oder Steam verbunden. „Counter-Strike“ und „CS2“ sind Marken von Valve. Hier handelt es sich um ein unabhängiges Hobby-Spiel, nicht um ein offizielles CS2.
+
+![Kaufmenü im CS2-Stil mit Waffen-Skins und StatTrak](docs/kaufmenu.png)
+
+## Was drin ist
+
+- **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades; die Granaten sind derzeit Platzhalter), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
+- **Sechs Schusswaffen + Messer** mit prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
+- **Skins, Kisten und Inventar**: Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden.
+- **StatTrak** als kosmetischer Zähler pro Schusswaffe und Spielername (Messer ausgenommen; lokal im Browser, nicht server-synchronisiert).
+- **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
+- **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl.
+- **Server-autoritative Kampf- und Wirtschaftslogik**: Der Server berechnet Schaden, Feuerrate, Magazine, Geld und Weste selbst; der Client meldet nur Absichten.
+- **Multiplayer** über Socket.IO, inklusive Reconnect-Schutz für Geld, Weste und Loadout.
+- **Mobil spielbar**: Touch-Steuerung, adaptive Grafikqualität und installierbare PWA.
+
+## Schnellstart
+
+Voraussetzungen:
+
+- **Node.js ≥ 18**
+- **Aktueller Browser mit WebGL** (Chrome, Edge, Firefox oder Safari)
+- **Maus + Tastatur** am Desktop; auf Touch-Geräten erscheint die Touch-Steuerung
+- Internetzugang beim ersten Laden (Three.js und der Socket.IO-Client kommen per CDN)
+
+```bash
+npm install
+npm start
+```
+
+Danach **http://localhost:3000** öffnen, einen Spielernamen eintragen, Modus und Karte wählen und auf **SPIELEN** klicken.
+
+- Ein zweiter Browser-Tab ist ein zweiter Spieler.
+- Bots werden automatisch gestartet; der erste menschliche Spieler hostet ihre KI.
+- Anderer Port: `PORT=4000 npm start`.
+
+## Steuerung
+
+| Taste | Aktion |
+|---|---|
+| `W A S D` | Bewegen |
+| `Shift` | Sprinten |
+| `C` / `Strg` | Sliden |
+| `Leertaste` | Springen |
+| Maus | Umsehen / Schießen |
+| Rechtsklick | Zielen |
+| `R` | Nachladen |
+| `1` / `2` / `3` | Waffe 1 / Waffe 2 / Messer |
+| `B` | Kaufmenü |
+| `G` | Waffe oder Bombe ablegen |
+| `F` | Waffe ansehen |
+| `H` | Heilspritze benutzen |
+| `Tab` | Leaderboard |
+| `Esc` | Pause, Reset und Optionen |
+
+Im Kaufmenü kaufen die Tasten **1–6** die jeweilige Waffe und **7** die Weste; die Zahl im Eck jeder Karte ist die zugehörige Taste. Zielaktionen wie Bombe legen/entschärfen oder Geiseln tragen werden im HUD eingeblendet.
+
+## Modi und Karten
+
+| Modus | Karte | Ziel |
+|---|---|---|
+| Deathmatch | Italy | Jeder gegen jeden; Käufe sind gratis, schnelle Respawns |
+| Bombplant | Mirage | Terroristen legen die Bombe, Anti-Terror entschärft sie |
+| Rettungsmission | Mirage | Anti-Terror bringt die Geiseln zur Rettungszone |
+
+Standardmäßig wechselt der Modus alle **5 Minuten**; vorher stimmen die Spieler 15 Sekunden lang über die nächste Karte ab. Karten können nur Modi spielen, die in `maps/index.json` eingetragen sind. Mit `ROUND_MINUTES=0` wird die Rotation abgeschaltet. Wie du eigene Karten hinzufügst, steht in [`maps/README.md`](maps/README.md).
+
+## Wirtschaft und Fortschritt
+
+Im Team-Modus (Bombplant/Rettungsmission):
+
+- Startgeld: **800 $**, Maximum: **16.000 $**
+- Kill an einem Menschen: **300 $** (Bots geben kein Kopfgeld)
+- Rundenausgang: **3.250 $** Sieg / **1.400 $** Niederlage
+- Bombe legen oder entschärfen: je **300 $**
+- Kevlar + Helm: **1.000 $**
+- Kaufzeit: **25 Sekunden** am eigenen Spawn; wer tot ist, kauft für die nächste Runde
+- Tod entfernt Weste, Helm und Loadout; Waffen bleiben am Boden liegen
+
+Deathmatch bleibt gratis, damit niemand ohne Waffe festsitzt. Der Server prüft Waffe, Munition, Nachladen, Feuerrate und Treffer selbst.
+
+Fortschritt:
+
+- **150 XP** pro Kill, **0,25 XP** pro Schadenspunkt
+- Pro Level-Aufstieg gibt es eine Kiste; Kisten enthalten Skins für Waffen oder den Charakter
+- Spielstand wird pro Name lokal **und** auf dem Server gespeichert; Gäste ohne Namen speichern nicht
+- Der Standard-Testaccount **`tester`** startet mit **Level 100 und 99 Kisten**. Für einen öffentlichen Server mit `TEST_ACCOUNTS=` abschalten.
+
+## Konfiguration
+
+Der Server liest folgende Umgebungsvariablen:
+
+| Variable | Standard | Bedeutung |
+|---|---|---|
+| `PORT` | `3000` | HTTP- und Socket.IO-Port |
+| `MAP` | `italy` | Startkarte (`italy` oder `mirage-cs2`) |
+| `MODE` | `dm` | Startmodus (`dm`, `bomb`, `rescue`); muss zur Karte passen |
+| `ROUND_MINUTES` | `5` | Minuten pro Rotation; `0` schaltet die Rotation ab |
+| `BOT_COUNT` | `10` | Anzahl Bots (0–20) |
+| `RECONNECT_GRACE_SEC` | `90` | Wie lange Geld/Loadout nach einem Disconnect erhalten bleiben; `0` = aus |
+| `TEST_ACCOUNTS` | `tester` | Kommagetrennte Namen mit Test-Level 100; leer = keine Testaccounts |
+| `DATA_DIR` | `./data` | Ordner für `progress.json` (optional auf eine Persistent Disk legen) |
+| `UPSTASH_REDIS_REST_URL` | – | Upstash-REST-URL für dauerhafte Spielstände |
+| `UPSTASH_REDIS_REST_TOKEN` | – | Zugehöriger Upstash-Token |
+
+`UPSTASH_REDIS_REST_URL` und `UPSTASH_REDIS_REST_TOKEN` müssen **beide** gesetzt sein, damit Upstash benutzt wird. Ohne Upstash landen die Spielstände in `data/progress.json`; dieser Ordner ist per `.gitignore` ausgeschlossen.
+
+## Deployment
+
+Das Spiel ist ein einzelner Node-Dienst: Express liefert die statischen Dateien aus, Socket.IO läuft auf demselben Port. Für **Render** reicht ein Web Service mit:
+
+- **Build Command:** `npm install`
+- **Start Command:** `npm start`
+- **Node-Version:** 18 oder neuer
+
+Auf Render Free ist das Dateisystem **nicht dauerhaft**: Ohne Upstash oder eine eingebundene Persistent Disk (mit `DATA_DIR` auf den Mount-Pfad) gehen Server-Spielstände bei Neustart oder Deploy verloren. Die lokale Kopie im Browser bleibt bestehen und wird beim nächsten Login wieder mit dem Server abgeglichen.
+
+## Projektstruktur
+
+```text
+server.js            Express + Socket.IO, Wirtschaft, Runden, Bots, Spielstände
+index.html           UI, HUD und Hauptmenü; lädt Three.js/Socket.IO per CDN
+css/cs2.css          Kaufmenü- und Interface-Styles
+js/main.js           Spielstart, Render-Loop, Kaufmenü, StatTrak, Eingaben
+js/weapon.js         Waffenwerte und Waffenmodelle
+js/skins.js          Skin-Katalog, Seltenheiten und Kisten
+js/skintex.js        Prozedurale Skin-Texturen
+js/progression.js    XP, Level, Inventar und Loadout (lokal + Server-Sync)
+js/player.js         Spielerfigur, Animationen und Charakter-Skins
+js/bots.js           Bot-KI (läuft im Browser des Bot-Hosts)
+js/modes.js          HUD und 3D-Objekte für Bombplant/Rettungsmission
+js/maps.js           Kartenliste und Laden der GLB-/Grid-Karten
+js/glbmap.js         GLB-Karte, Kollisionen und Spawnpunkte
+js/preview.js        Skin- und Waffenvorschau
+js/effects.js        Tracer, Einschläge und Effekte
+js/audio.js          Soundeffekte
+js/settings.js       Steuerung, Crosshair und Einstellungen
+maps/                index.json, Kartenmodelle, Karten-Doku und Lizenzhinweise
+models/              Platzhalter für externe Modelle
+sw.js                Service Worker für die installierbare PWA
+manifest.json        PWA-Manifest
+```
+
+`node_modules/` und `data/` sind nicht Teil des Repositories.
+
+## Entwicklung
+
+- Es gibt **keinen Bundler und keinen Build-Schritt**. Der Client besteht aus nativen ES-Modulen; Änderungen an `js/` oder `css/` sind nach einem Reload aktiv.
+- Three.js (r128) und der Socket.IO-Client werden im Browser über CDN geladen. Für einen komplett offlinefähigen Build müssten diese Abhängigkeiten lokal ausgeliefert werden.
+- Es gibt derzeit **keinen automatisierten Testbefehl** im Repository.
+- Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
+
+## Credits und Lizenzen
+
+- **Mirage-Karte:** “Mirage CS2 FPS” von [frostychaos144](https://sketchfab.com/frostychaos144), lizenziert unter [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/). Der vollständige Hinweis liegt in [`maps/mirage_cs2_LICENSE.txt`](maps/mirage_cs2_LICENSE.txt).
+- **Three.js** (MIT), **Socket.IO** (MIT) und **Express** (MIT) sind die zentralen Bibliotheken.
+- Waffenmodelle und Skins werden im Code erzeugt; es werden keine Valve-Skin-Assets verwendet.
+- Für die Italy-Karte liegt im Repository keine eigene Lizenzdatei. Vor einer Weiterverbreitung die Quelle und Rechte prüfen.
+- Das Projekt selbst hat derzeit keine eigene `LICENSE`-Datei. Wenn du es veröffentlichst oder weiterverbreitest, solltest du eine passende Lizenz festlegen.
+
+## Mitmachen
+
+Issues und Pull Requests sind willkommen. Bitte den bestehenden Stil beibehalten, keine großen Binärdateien ohne Grund hinzufügen und Änderungen an Serverlogik und Kaufmenü kurz beschreiben.
