@@ -16,6 +16,40 @@ import { DEFAULTS as CONTROL_DEFAULTS, sanitizeControls, renderCrosshairSVG, wra
 const SOCKET_URL = /^https?:$/.test(location.protocol) ? location.origin : 'https://fps-game-e18y.onrender.com';
 const socket = io(SOCKET_URL);
 let playerName = ''; // wird beim ersten Spielstart abgefragt
+// Stabiler Client-Token für den Reconnect: der Server ordnet Geld/Loadout diesem Token zu, nicht nur
+// dem (öffentlichen) Namen. localStorage überlebt den Reload; ohne Storage gibt es keinen Restore.
+const CLIENT_TOKEN = (() => {
+    try {
+        let t = localStorage.getItem('nv_client_id');
+        if (!t) {
+            t = (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'c' + Math.random().toString(36).slice(2) + Date.now().toString(36);
+            localStorage.setItem('nv_client_id', t);
+        }
+        return t;
+    } catch (e) { return ''; }
+})();
+// StatTrak: Kills pro Waffe, lokal pro Spielername (kosmetisch, kein Serverzustand)
+const STATTRAK_KEY = 'nv_stattrak_v1';
+const STATTRAK_MAX = 999999;
+let statTrakDb = Object.create(null);
+try {
+    const raw = JSON.parse(localStorage.getItem(STATTRAK_KEY));
+    if (raw && typeof raw === 'object' && !Array.isArray(raw)) statTrakDb = Object.assign(Object.create(null), raw);
+} catch (e) { statTrakDb = Object.create(null); }
+const statTrakKey = () => (playerName || '').trim().toLowerCase().slice(0, 20) || 'guest';
+function statTrakGet(w) {
+    const row = statTrakDb[statTrakKey()];
+    if (!row || typeof row !== 'object') return 0;
+    return Math.max(0, Math.min(STATTRAK_MAX, Math.floor(Number(row[w]) || 0)));
+}
+function statTrakAdd(w) {
+    if (!Number.isInteger(w) || w < 0 || w >= KNIFE_INDEX) return;
+    const k = statTrakKey();
+    let row = statTrakDb[k];
+    if (!row || typeof row !== 'object') row = statTrakDb[k] = Object.create(null);
+    row[w] = Math.min(STATTRAK_MAX, statTrakGet(w) + 1);
+    try { localStorage.setItem(STATTRAK_KEY, JSON.stringify(statTrakDb)); } catch (e) { /* ignorieren */ }
+}
 const playerNames = {}; // id -> name, für Nametags + Kill-Feed
 
 let camera, scene, renderer, controls;
@@ -529,7 +563,7 @@ function init() {
         const input = document.getElementById('name-input');
         const name = input ? input.value.trim().slice(0, 20) : '';
         playerName = name || 'Player' + Math.floor(Math.random() * 1000);
-        socket.emit('setName', playerName);
+        socket.emit('setName', playerName, CLIENT_TOKEN);
         // Mit eigenem Namen wird der Fortschritt gespeichert (lokal + Server); ohne Namen (Gast) nicht
         prog.setActiveName(name);
         refreshProgressUI();
@@ -671,11 +705,11 @@ function init() {
     // Nach Verbindungsabbruch/Server-Neustart: Name, Spielstand und Profil erneut anmelden
     socket.on('connect', () => {
         if (!hasEntered) return;
-        socket.emit('setName', playerName);
+        socket.emit('setName', playerName, CLIENT_TOKEN);
         progressSynced = false;
         if (prog.isPersistent()) socket.emit('syncProgress', prog.getState());
         sendProfile();
-        if (weapon) syncLoadout(); // neuer Server-Spieler kennt die Ausrüstung noch nicht
+        // Loadout ist server-autoritativ: der Server stellt Geld und Slots beim Reconnect selbst wieder her.
     });
 
     // Karte: der Server bestimmt die aktive Karte (alle Spieler spielen dieselbe)
@@ -817,6 +851,7 @@ function init() {
         addKillFeedEntry(data.killerName, data.victimName, data.killerId === socket.id, data.victimId === socket.id);
         if (botHost && isBotId(data.victimId)) botHost.onKilled(data.victimId, data.respawnPos);
         if (data.killerId === socket.id && data.victimId !== socket.id) { sfx.playKill(); buzz([12, 40, 18]); awardXp(isBotId(data.victimId) ? Math.round(prog.XP_PER_KILL * 0.3) : prog.XP_PER_KILL, true); }
+        if (data.killerId === socket.id && data.victimId !== socket.id && Number.isInteger(data.weapon) && data.weapon >= 0 && data.weapon < KNIFE_INDEX) { statTrakAdd(data.weapon); if (buyOpen) renderBuyMenu(); }
         if (data.victimId === socket.id) { sfx.playDeath(); buzz(45); }
 
         if (data.victimId === socket.id) {
@@ -1759,14 +1794,9 @@ let buyCursor = false;     // Kaufmenü hat die Maus freigegeben (Pointer Lock),
 function applyLoadout() {
     lastSlotKey = '';
     renderWeaponSlots();
-    syncLoadout();
+    // Slots setzt der Server (Kauf, Ablegen, Aufheben, Reconnect) – kein Client-Grant.
 }
-// Aktuelle Slots an den Server melden (er entscheidet, womit geschossen werden darf)
-function syncLoadout() {
-    if (!weapon) return;
-    socket.emit('setLoadout', [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null]);
-}
-// Slots vom Server übernehmen (nach Kauf, Aufheben, Ablegen oder Tod)
+// Slots vom Server übernehmen (nach Kauf, Aufheben, Ablegen, Tod oder Reconnect)
 function applyServerLoadout(slots) {
     if (!weapon || !Array.isArray(slots)) return;
     const cur = [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null];
@@ -1881,84 +1911,188 @@ function updateBuyHud() {
     const a = document.getElementById('armor-val');
     if (a) a.textContent = '🛡 ' + (buyState.armor || 0) + (buyState.helmet ? '+H' : '');
 }
+// ---- Kaufmenü: 5 Kategorien (Equipment / Pistols / Mid-Tier / Rifles / Grenades) ----
+const BUY_CATS = [
+    { name: 'EQUIPMENT', items: ['armor', 'knife'] },
+    { name: 'PISTOLS', items: [1, 5] },
+    { name: 'MID-TIER', items: [3, 4] },
+    { name: 'RIFLES', items: [0, 2] },
+    { name: 'GRENADES', items: ['flash', 'smoke', 'he'] }
+];
+const BUY_NADES = {
+    flash: { name: 'Flashbang', icon: '⚡' },
+    smoke: { name: 'Smoke Grenade', icon: '💨' },
+    he: { name: 'HE Grenade', icon: '💥' }
+};
+let buyDeadline = 0, buyClock = 0, buyExpired = false;
+
+function fmtBuyClock(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+}
+function syncBuyClock() {
+    const el = document.getElementById('buy-time');
+    if (!el) return;
+    const st = buyState;
+    if (st && st.free) { el.textContent = '∞'; el.classList.remove('over'); return; }
+    const left = buyDeadline ? Math.max(0, buyDeadline - performance.now()) : 0;
+    if (st && st.dead && left <= 0) { el.textContent = 'NÄCHSTE RUNDE'; el.classList.remove('over'); return; }
+    // Nach Ablauf einmal den Server fragen: er setzt canBuy/reason neu (Karten aus, Status "Kaufzeit vorbei").
+    if (left <= 0 && !buyExpired && st && !st.free && !st.dead) { buyExpired = true; socket.emit('requestBuyState'); }
+    else if (left > 0) buyExpired = false;
+    el.textContent = fmtBuyClock(left);
+    el.classList.toggle('over', left <= 0);
+}
+function startBuyClock(st) {
+    if (st && Number.isFinite(st.buyLeftMs)) {
+        buyDeadline = st.buyLeftMs > 0 ? performance.now() + st.buyLeftMs : 0;
+        if (st.buyLeftMs > 0) buyExpired = false;
+    }
+    if (!buyClock) {
+        syncBuyClock();
+        buyClock = setInterval(syncBuyClock, 250);
+    } else {
+        syncBuyClock();
+    }
+}
+function stopBuyClock() { if (buyClock) { clearInterval(buyClock); buyClock = 0; } }
+
+function buyPriceOf(st, i) {
+    const c = WEAPON_CONFIGS[i];
+    return st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
+}
+
+function buyCardHTML(it, st, slots) {
+    if (it === 'armor') {
+        const full = (st.armor || 0) >= 100 && st.helmet;
+        const off = !st.canBuy || full || (st.money || 0) < (st.armorPrice || 0);
+        return `<div class="buy-card${off ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
+            <span class="buy-key">7</span><div class="buy-img buy-emoji">🛡</div>
+            <div class="buy-name">Kevlar + Helm</div><small>Equipment</small>
+            <div class="buy-stat">Schaden halbiert<br>Helm: Kopfschutz</div>
+            <div class="buy-price${full ? ' owned' : ''}">${full ? 'GEKAUFT' : (st.armorPrice ? '$' + st.armorPrice : 'GRATIS')}</div></div>`;
+    }
+    if (it === 'knife') {
+        return `<div class="buy-card buy-off" data-knife="1" style="--rc:#9aa4ae">
+            <span class="buy-key">—</span><div class="buy-img buy-emoji">🔪</div>
+            <div class="buy-name">Messer</div><small>immer dabei</small>
+            <div class="buy-stat">Nahkampf<br>unbegrenzt</div>
+            <div class="buy-price owned">BESITZ</div></div>`;
+    }
+    if (typeof it === 'string') {
+        const n = BUY_NADES[it];
+        return `<div class="buy-card buy-off buy-nade" data-nade="${it}" style="--rc:#5b626b">
+            <span class="buy-key">—</span><div class="buy-img buy-emoji">${n.icon}</div>
+            <div class="buy-name">${n.name}</div><small>Bald verfügbar</small>
+            <div class="buy-price">—</div></div>`;
+    }
+    const i = it, c = WEAPON_CONFIGS[i], sk = SKINS[prog.getWeaponSkin(i)], r = rarityOf(sk);
+    const price = buyPriceOf(st, i);
+    const owned = slots.includes(i);
+    const off = !st.canBuy || owned || (st.money || 0) < price;
+    const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
+    const stc = statTrakGet(i);
+    return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
+        <span class="buy-key">${i + 1}</span>
+        <span class="buy-st${stc ? '' : ' zero'}" data-st="${i}">ST™ ${stc}</span>
+        <div class="buy-img" data-t="${i}:${sk.id}"></div>
+        <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
+        <div class="buy-stat">${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} DMG · ${rpm}/min · ${c.magSize}</div>
+        <div class="buy-price${owned ? ' owned' : ''}">${owned ? 'GEKAUFT' : (price ? '$' + price : 'GRATIS')}</div></div>`;
+}
+
+function renderBuySide(st, slots) {
+    const side = document.getElementById('buy-side');
+    if (!side) return;
+    const skinId = prog.getSkinId();
+    const sk = SKINS[skinId];
+    const key = JSON.stringify([st.armor || 0, !!st.helmet, slots, skinId, slots.map(w => w === null || w === undefined ? null : prog.getWeaponSkin(w))]);
+    if (side.dataset.key === key) return;
+    side.dataset.key = key;
+    const slotHTML = slots.map((w, i) => {
+        if (w === null || w === undefined) return `<div class="buy-slot empty"><span>SLOT ${i + 1}</span><b>LEER</b></div>`;
+        const c = WEAPON_CONFIGS[w], ws = SKINS[prog.getWeaponSkin(w)];
+        return `<div class="buy-slot"><span>SLOT ${i + 1}</span><div class="buy-slot-img" data-t="${w}:${ws.id}"></div><div><b>${esc(c.name)}</b><small style="color:${rarityOf(ws).color}">${esc(ws.name)}</small></div></div>`;
+    }).join('');
+    side.innerHTML = `<div class="buy-side-title">DEIN LOADOUT</div>
+        <div class="buy-char" data-t="char:${skinId}"></div>
+        <div class="buy-char-name">${esc(sk ? sk.name : 'Standard')}</div>
+        ${slotHTML}
+        <div class="buy-slot armor"><span>WESTE</span><b>🛡 ${st.armor || 0}${st.helmet ? ' + HELM' : ''}</b></div>`;
+    queueThumbs(side);
+}
+
 function renderBuyMenu() {
     const el = document.getElementById('buy-menu');
     if (!el || !weapon) return;
-    const st = buyState || { money: 0, armor: 0, helmet: false, canBuy: true, reason: '', free: true, prices: [], armorPrice: 0 };
+    const st = buyState || { money: 0, armor: 0, helmet: false, canBuy: true, reason: '', free: true, prices: [], armorPrice: 0, slots: [null, null] };
     const slots = [weapon.loadout[0] ?? null, weapon.loadout[1] ?? null];
     el.querySelector('.buy-title').textContent = 'WAFFEN KAUFEN';
-    const status = st.canBuy ? (st.free ? 'DEATHMATCH · GRATIS' : 'KAUFZONE · KAUFEN ERLAUBT') : buyReasonText(st.reason);
+    const status = st.canBuy
+        ? (st.free ? 'DEATHMATCH · GRATIS' : (st.dead ? 'KAUF FÜR NÄCHSTE RUNDE' : 'KAUFZONE · KAUFEN ERLAUBT'))
+        : buyReasonText(st.reason);
     el.querySelector('.buy-sub').innerHTML =
         '💵 <b style="color:#8ec63f">$' + (st.money || 0) + '</b> · 🛡 <b style="color:#7fb2ff">' + (st.armor || 0) + (st.helmet ? ' + HELM' : '') +
         '</b> · <span style="color:' + (st.canBuy ? '#8ec63f' : '#e05555') + '">' + status + '</span>';
-    // Kartenliste nur EINMAL bauen. Ein BuyState-Update (Geld, Schaden, Rundenende) darf die Karten
-    // nicht ersetzen: sonst geht ein Klick, der genau in diesem Moment landet, verloren.
-    const list = el.querySelector('.buy-list');
-    if (list.dataset.built !== 'v1') {
-        list.dataset.built = 'v1';
-        const cards = BUY_WEAPONS.map(i => {
-            const c = WEAPON_CONFIGS[i], sk = SKINS[prog.getWeaponSkin(i)], r = rarityOf(sk);
-            const price = st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
-            const owned = slots.includes(i);
-            const off = !st.canBuy || owned || (st.money || 0) < price;
-            const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
-            return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
-                <span class="buy-key">${i + 1}</span><div class="buy-img" data-t="${i}:${sk.id}"></div>
-                <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
-                <div class="buy-stat">${price ? '$' + price + ' · ' : 'GRATIS · '}${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} Schaden · ${rpm}/min · ${c.magSize} Schuss</div>
-                ${owned ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
-        }).join('');
-        const armorFull = (st.armor || 0) >= 100 && st.helmet;
-        const armorOff = !st.canBuy || armorFull || (st.money || 0) < (st.armorPrice || 0);
-        const armorCard = `<div class="buy-card${armorOff ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
-            <span class="buy-key">7</span><div class="buy-img" style="display:flex;align-items:center;justify-content:center;font-size:34px;">🛡</div>
-            <div class="buy-name">Kevlar + Helm</div><small>Westenschutz</small>
-            <div class="buy-stat">${st.armorPrice ? '$' + st.armorPrice : 'GRATIS'} · halber Schaden, Kopfschuss gedämpft</div>
-            ${armorFull ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
-        list.innerHTML = cards + armorCard;
-        list.querySelectorAll('.buy-card').forEach(card => card.addEventListener('click', () => {
-            if (card.dataset.armor) buyArmor(); else buyPick(parseInt(card.dataset.w, 10));
-        }));
-        queueThumbs(list);
-    } else {
-        // Nur Zustand aktualisieren: ausgegraut? GEKAUFT-Tag? (Listener bleiben bestehen)
+    // Kartenliste nur EINMAL bauen: ein BuyState-Update darf einen Klick nicht verschlucken.
+    const cols = document.getElementById('buy-cols');
+    if (cols && cols.dataset.built !== 'v2') {
+        cols.dataset.built = 'v2';
+        cols.innerHTML = BUY_CATS.map((cat, ci) =>
+            `<div class="buy-col"><div class="buy-col-head"><b>${['I', 'II', 'III', 'IV', 'V'][ci] || ci + 1}</b>${cat.name}</div>` +
+            cat.items.map(it => buyCardHTML(it, st, slots)).join('') + '</div>').join('');
+        cols.querySelectorAll('.buy-card').forEach(card => {
+            card.addEventListener('click', () => {
+                if (card.dataset.armor) buyArmor();
+                else if (card.dataset.w) buyPick(parseInt(card.dataset.w, 10));
+                else if (card.dataset.knife) showNotice('Messer ist immer dabei');
+                else if (card.dataset.nade) showNotice('Grenaten sind noch nicht im Spiel');
+            });
+        });
+        queueThumbs(cols);
+    } else if (cols) {
+        // Nur Zustand aktualisieren: ausgegraut? Preis/GEKAUFT? StatTrak? (Listener bleiben bestehen)
         for (const i of BUY_WEAPONS) {
-            const card = list.querySelector(`.buy-card[data-w="${i}"]`);
+            const card = cols.querySelector(`.buy-card[data-w="${i}"]`);
             if (!card) continue;
-            const c = WEAPON_CONFIGS[i];
-            const price = st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
+            const price = buyPriceOf(st, i);
             const owned = slots.includes(i);
             card.classList.toggle('buy-off', !st.canBuy || owned || (st.money || 0) < price);
-            setBuyTag(card, owned);
+            setBuyPrice(card, owned, price ? '$' + price : 'GRATIS');
+            const sb = card.querySelector('.buy-st');
+            if (sb) { const n = statTrakGet(i); sb.textContent = 'ST™ ' + n; sb.classList.toggle('zero', !n); }
         }
-        const armorCard = list.querySelector('.buy-card[data-armor="1"]');
-        const armorFull = (st.armor || 0) >= 100 && st.helmet;
+        const armorCard = cols.querySelector('.buy-card[data-armor="1"]');
+        const full = (st.armor || 0) >= 100 && st.helmet;
         if (armorCard) {
-            armorCard.classList.toggle('buy-off', !st.canBuy || armorFull || (st.money || 0) < (st.armorPrice || 0));
-            setBuyTag(armorCard, armorFull);
+            armorCard.classList.toggle('buy-off', !st.canBuy || full || (st.money || 0) < (st.armorPrice || 0));
+            setBuyPrice(armorCard, full, st.armorPrice ? '$' + st.armorPrice : 'GRATIS');
         }
     }
-    const foot = el.querySelector('.buy-foot');
-    if (foot) foot.textContent = 'Taste 1–6 = Waffe · 7 = Weste · G = Waffe ablegen · B schließt';
+    const moneyEl = document.getElementById('buy-money');
+    if (moneyEl) moneyEl.textContent = st.money || 0;
+    renderBuySide(st, slots);
+    startBuyClock(st);
 }
-function setBuyTag(card, on) {
-    const tag = card.querySelector('.buy-tag');
-    if (on && !tag) {
-        const d = document.createElement('div');
-        d.className = 'buy-tag'; d.textContent = 'GEKAUFT';
-        card.appendChild(d);
-    } else if (!on && tag) tag.remove();
+
+function setBuyPrice(card, on, priceText) {
+    const pe = card.querySelector('.buy-price');
+    if (pe) { pe.textContent = on ? 'GEKAUFT' : priceText; pe.classList.toggle('owned', on); }
 }
+
 function openBuyMenu() {
     if (buyOpen || !hasEntered || !weapon) return;
     buyOpen = true;
     // Maus freigeben: sonst hängt der Zeiger im Pointer Lock und die Karten sind nicht klickbar
     if (controls && controls.isLocked) { buyCursor = true; controls.unlock(); }
     document.getElementById('buy-menu').style.display = 'flex';
+    const colsEl = document.getElementById('buy-cols');
+    if (colsEl) colsEl.scrollTop = 0;
     renderBuyMenu();
     socket.emit('requestBuyState');   // Kaufzone/Kaufzeit können sich seit dem letzten Stand geändert haben
 }
 function closeBuyMenu() {
+    stopBuyClock();
     const hadCursor = buyCursor;
     buyCursor = false;
     buyOpen = false;

@@ -738,32 +738,7 @@
         .skin-card .sc-name { font-size: 12px; font-weight: 600; line-height: 1.25; min-height: 30px; display: flex; align-items: center; justify-content: center; }
         .skin-empty { grid-column: 1 / -1; padding: 40px 10px; text-align: center; color: var(--cs-dim); font-size: 14px; }
         .inv-row.drop-bad, .inv-stage.drop-bad { outline: 2px dashed #e05555; outline-offset: -4px; }
-        /* z-index ueber dem Respawn-Panel (36): im Tod kauft man fuer die naechste Runde */
-        #buy-menu { display: none; position: absolute; inset: 0; z-index: 38; align-items: center; justify-content: center; background: rgba(6,8,11,0.55); font-family: var(--cs-font); color: #fff; }
-        .buy-box { width: min(980px, 96vw); background: rgba(14,16,20,0.96); border: 1px solid var(--cs-line); padding: 14px 18px 12px; }
-        .buy-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
-        .buy-title { font-size: 20px; font-weight: 800; letter-spacing: 4px; }
-        .buy-sub { font-size: 12px; color: var(--cs-dim); margin-top: 3px; }
-        #buy-close { background: transparent; border: 1px solid var(--cs-line); color: var(--cs-dim); padding: 6px 10px; cursor: pointer; border-radius: 2px; }
-        .buy-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-        .buy-card { position: relative; padding: 10px 12px 10px; cursor: pointer; background: var(--cs-panel); border: 1px solid var(--cs-line); border-bottom: 4px solid var(--rc, #555); }
-        .buy-card:hover { background: var(--cs-panel2); border-color: #5a6270; border-bottom-color: var(--rc, #555); }
-        .buy-card.picked { outline: 2px solid #6cc644; background: rgba(92,179,56,0.14); }
-        .buy-card.buy-off { opacity: .45; cursor: not-allowed; }
-        .buy-card.buy-off:hover { background: var(--cs-panel); border-color: var(--cs-line); border-bottom-color: var(--rc, #555); }
-        #hitmarker { position: absolute; left: 50%; top: calc(50% + 30px); transform: translateX(-50%); z-index: 3; pointer-events: none; font-family: var(--cs-font); text-align: center; opacity: 0; transition: opacity .12s; text-shadow: 0 0 6px #000; }
-        #hitmarker.show { opacity: 1; }
-        #hitmarker b { font-size: 20px; color: #fff; letter-spacing: 1px; }
-        #hitmarker span { display: block; font-size: 10px; letter-spacing: 2px; color: #ffd34a; font-weight: 800; }
-        #hitmarker.head b { color: #ffd34a; }
-        .buy-key { position: absolute; left: 8px; top: 6px; font-weight: 800; font-size: 16px; color: #fff; opacity: .8; }
-        .buy-img { height: 76px; background: center / contain no-repeat; margin: 2px 0 6px; }
-        .buy-name { font-weight: 700; font-size: 15px; letter-spacing: 1px; }
-        .buy-card small { display: block; color: var(--rc, #aaa); font-size: 11px; }
-        .buy-stat { margin-top: 4px; font-size: 11px; color: var(--cs-dim); }
-        .buy-tag { position: absolute; right: 8px; top: 8px; font-size: 10px; letter-spacing: 2px; font-weight: 800; color: #6cc644; }
-        .buy-foot { margin-top: 10px; font-size: 11px; color: var(--cs-dim); text-align: center; }
-        @media (max-width: 700px) { .buy-list { grid-template-columns: repeat(2, 1fr); } }
+        /* Kaufmenü-Optik: css/cs2.css */
         #crate-overlay { display: none; position: absolute; inset: 0; z-index: 70; align-items: center; justify-content: center; background: rgba(4,5,8,0.88); font-family: var(--cs-font); color: #fff; }
         .cr-box { width: min(1000px, 96vw); background: var(--cs-panel); border: 1px solid var(--cs-line); padding: 16px 18px; }
         .cr-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 12px; }
@@ -1028,12 +1003,25 @@
         </div>
     </div>
 
-    <!-- Kaufmenü (Taste B): Primär- und Sekundärwaffe wählen, ohne Geld -->
+    <!-- Kaufmenü (Taste B): 5 Kategorien, Kauf läuft über den Server -->
     <div id="buy-menu">
         <div class="buy-box">
-            <div class="buy-head"><div><div class="buy-title">PRIMÄRWAFFE WÄHLEN</div><div class="buy-sub"></div></div><button id="buy-close">✕ B</button></div>
-            <div class="buy-list"></div>
-            <div class="buy-foot">Taste 1–6 oder Klick · erst Primär-, dann Sekundärwaffe · B schließt</div>
+            <div class="buy-head">
+                <div>
+                    <div class="buy-title">WAFFEN KAUFEN</div>
+                    <div class="buy-sub"></div>
+                </div>
+                <div class="buy-time-wrap"><span class="buy-time-label">BUY TIME REMAINING</span><b id="buy-time" class="buy-time">00:25</b></div>
+                <button id="buy-close">✕ B</button>
+            </div>
+            <div class="buy-body">
+                <div class="buy-cols" id="buy-cols"></div>
+                <aside class="buy-side" id="buy-side"></aside>
+            </div>
+            <div class="buy-foot">
+                <div class="buy-money">$<b id="buy-money">800</b></div>
+                <div class="buy-hints">Klick = kaufen · Zahl im Eck = Taste (Waffe 1–6, Weste 7) · G = ablegen · B/ESC = schließen</div>
+            </div>
         </div>
     </div>
 

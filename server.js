@@ -243,6 +243,14 @@ const MONEY_START = 800, MONEY_MAX = 16000, MONEY_KILL = 300, MONEY_WIN = 3250, 
 const MONEY_PLANT = 300, MONEY_DEFUSE = 300;
 const ARMOR_PRICE = 1000, ARMOR_MAX = 100;
 const BUY_TIME_SEC = 25, BUY_ZONE_R = 12;
+// Reconnect: so lange hält der Server Geld, Weste und Loadout eines getrennten Spielers (pro Name + Client-Token).
+// Danach startet er wie ein neuer Spieler mit MONEY_START. Ein Matchwechsel verwirft den Puffer; nur ein
+// kurzer Leerlauf (letzter Spieler weg) behält ihn für den Reconnect.
+const RECONNECT_GRACE_SEC = Number(process.env.RECONNECT_GRACE_SEC);
+const RECONNECT_GRACE_MS = Math.max(0, Number.isFinite(RECONNECT_GRACE_SEC) ? RECONNECT_GRACE_SEC : 90) * 1000;
+const reconnectCache = new Map();          // nameKey|token -> { money, armor, helmet, loadout, at }
+const RECONNECT_CACHE_MAX = 256;            // harte Obergrenze gegen Namens-/Token-Spam
+let freshMatchSocket = null;               // Auto-Start nach leerem Server: nur dieser Socket darf noch als Reconnect gelten
 const clampMoney = (v) => Math.max(0, Math.min(MONEY_MAX, Math.round(Number(v) || 0)));
 const buyPrice = (w) => (isTeamMode() ? (WEAPONS[w] ? WEAPONS[w].price : 0) : 0);
 
@@ -264,9 +272,11 @@ function buyWindow(p) {
 
 function buyStatePayload(p) {
     const win = buyWindow(p);
+    const buyLeftMs = isTeamMode() && obj.phase === 'live' && obj.liveStart ? Math.max(0, BUY_TIME_SEC * 1000 - (Date.now() - obj.liveStart)) : 0;
     return {
         money: clampMoney(p.money), armor: Math.max(0, Math.round(p.armor || 0)), helmet: !!p.helmet,
         canBuy: win.ok, reason: win.reason || '', free: !isTeamMode(),
+        buyLeftMs, dead: !!p.dead,
         prices: WEAPONS.map((w, i) => buyPrice(i)), armorPrice: isTeamMode() ? ARMOR_PRICE : 0,
         slots: loadoutSlots(p)
     };
@@ -361,11 +371,12 @@ function killPlayer(victimId, killerId, reason = 'hit') {
             killer.syringes = (killer.syringes || 0) + 1;
             io.to(killerId).emit('syringeUpdate', { count: killer.syringes, awarded: true });
         }
-        addMoney(killerId, MONEY_KILL);   // Kopfgeld (nur im Bomben-/Rettungsmodus)
+        if (!killer.isBot && !victim.isBot) addMoney(killerId, MONEY_KILL);   // Kopfgeld nur für Spielerkills – Bots sind keine Geldquelle
     }
     if (!victimAway && (killer || reason !== 'reset')) victim.deaths = (victim.deaths || 0) + 1;
 
     victim.health = 100;
+    victim.armor = 0; victim.helmet = false;              // Weste/Helm gehen mit dem Leben verloren (CS-like)
     victim.lastAttacker = null;
     victim.lastDamageTime = 0;
     victim.dead = true;                                   // wartet auf Waffenwahl/Respawn-Bestätigung des Clients
@@ -378,18 +389,21 @@ function killPlayer(victimId, killerId, reason = 'hit') {
         setLoadoutSlots(victim, [null, null]);
         emitBuyState(victimId);          // Client leert seine Slots (die Waffen liegen jetzt am Boden)
     }
+    if (victimAway) emitBuyState(victimId);   // Weste/Helm sind mit dem Tod weg (HUD + Kaufmenü aktualisieren)
     victim.hold = false;
     const tsp = isTeamMode() && curLayout() ? teamSpawnPos(victim) : null;
     const respawnPos = tsp ? { x: tsp.x, y: tsp.y + 2, z: tsp.z } : getRandomSpawnPoint(victimId);
     if (respawnPos) Object.assign(victim, respawnPos);
     objectiveOnKill(victim);
 
+    const killWeapon = killer && killer.shot && Number.isInteger(killer.shot.w) ? killer.shot.w : null;
     io.emit('playerKilled', {
         killerId: killer ? killerId : null,
         killerName: killer ? (killer.name || killerId.slice(0, 6)) : 'Reset',
         victimId,
         victimName: victim.name || victimId.slice(0, 6),
         respawnPos,
+        weapon: killWeapon,
         reason
     });
     broadcastLeaderboard();
@@ -730,12 +744,14 @@ function endRound(winner, reason) {
     broadcastMode();
     for (const id of humanIds()) emitBuyState(id);   // offenes Menü: Runde vorbei = KAUFPAUSE/neues Geld
 }
-function startMode(mode) {
+function startMode(mode, keepReconnect = false) {
+    if (!keepReconnect) { reconnectCache.clear(); freshMatchSocket = null; }   // neues Match: alte Reconnect-Stände verfallen
     currentMode = mode;
     clearDrops();                       // Positionen der alten Karte sind hier wertlos
     obj.phase = mode === 'dm' ? 'idle' : 'nolayout'; obj.roundNo = 0; obj.scoreT = 0; obj.scoreCT = 0; obj.winner = null; obj.noRespawn = false; obj.bomb = null; obj.hostages = []; obj.prog = null;
     obj.waitSince = Date.now();
-    for (const p of Object.values(players)) { p.hold = false; p.noRespawn = false; }
+    for (const p of Object.values(players)) { p.hold = false; p.noRespawn = false; p.money = MONEY_START; p.armor = 0; p.helmet = false; setLoadoutSlots(p, [null, null]); }
+    for (const id of humanIds()) emitBuyState(id);   // neues Match: frisches Geld, keine Weste, kein Loadout
     assignTeams(true);
     console.log('Modus:', mode, '| Karte:', currentMapId);
     io.emit('layout', layoutPayload());
@@ -837,7 +853,7 @@ io.on('connection', (socket) => {
     let lastResetTime = 0;
 
     // Spieler registrieren (Name kommt kurz danach via 'setName')
-    if (!humanIds().length) { spawnBots(); startMode(currentMode); }   // erster Spieler: Bots starten (stehen dann schon in 'currentPlayers'), Modus frisch beginnen
+    if (!humanIds().length) { spawnBots(); startMode(currentMode, true); freshMatchSocket = socket.id; }   // erster Spieler: Bots starten, nur dieser Socket darf noch als Reconnect gelten
     const spawn = getRandomSpawnPoint(socket.id);
     players[socket.id] = { ...(spawn || { x: 0, y: 2, z: 0 }), health: 100, armor: 0, helmet: false, money: MONEY_START, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [null, null] };   // Start nur mit Messer, Waffen per Kaufmenü (B)
     resetCombatState(players[socket.id]);
@@ -900,10 +916,35 @@ io.on('connection', (socket) => {
     });
 
     // Name setzen (Client schickt direkt nach Connect)
-    socket.on('setName', (rawName) => {
+    socket.on('setName', (rawName, clientId) => {
         const name = String(rawName).trim().slice(0, 20) || 'Player';
+        const token = String(clientId || '').slice(0, 64);
         if (players[socket.id]) {
-            players[socket.id].name = name;
+            const me = players[socket.id];
+            me.name = name;
+            me.nameSet = true;
+            me.clientToken = token;
+            // Server-autoritativ: Ein Reconnect bekommt den zuletzt vom Server gehaltenen Zustand,
+            // nicht das, was der Client behauptet. Nur innerhalb der Gnadenfrist.
+            const rkey = token ? nameKey(name) + '|' + token : '';
+            const saved = rkey ? reconnectCache.get(rkey) : null;
+            const pendingStart = freshMatchSocket;
+            const pendingOwner = pendingStart === socket.id;
+            let restored = false;
+            if (saved && Date.now() - saved.at <= RECONNECT_GRACE_MS && (!pendingStart || pendingOwner)) {
+                me.money = clampMoney(saved.money);
+                me.armor = Math.max(0, Math.min(ARMOR_MAX, Math.round(saved.armor || 0)));
+                me.helmet = !!saved.helmet;
+                setLoadoutSlots(me, saved.loadout || [null, null]);
+                resetCombatState(me);
+                reconnectCache.delete(rkey);
+                restored = true;
+                console.log('Reconnect übernommen:', name, '| Geld', me.money, '| Slots', JSON.stringify(loadoutSlots(me)));
+                socket.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld und Loadout übernommen' });
+                emitBuyState(socket.id);
+            }
+            if (pendingStart && !restored) reconnectCache.clear();   // neues Match: andere/alte Stände verfallen
+            if (pendingStart) freshMatchSocket = null;
             io.emit('playerNameUpdate', { id: socket.id, name });
             broadcastLeaderboard();
         }
@@ -1070,20 +1111,8 @@ io.on('connection', (socket) => {
         const x = Number(v.x), y = Number(v.y), z = Number(v.z);
         return [x, y, z].every(Number.isFinite) ? { x, y, z } : null;
     };
-    // Ausrüstung (2 Waffen) melden: wird beim Spielstart und bei jedem Respawn gesendet
-    // Kaufmenü (Taste B): jederzeit möglich, solange man lebt. [] = nur Messer (Spawn ohne Kauf). Frisch gekaufte Waffen haben volle Magazine.
-    socket.on('setLoadout', (pair) => {
-        const me = players[socket.id];
-        if (!me || !Array.isArray(pair) || !rateOk(me, 'loadout', 4)) return;
-        if (pair.length === 0) { setLoadoutSlots(me, [null, null]); return; }
-        if (pair.length !== 2) return;
-        const [ra, rb] = pair;
-        const a = ra === undefined ? null : ra, b = rb === undefined ? null : rb;
-        const valid = (v) => v === null || (Number.isInteger(v) && v >= 0 && v < KNIFE); // strikt; das Messer ist keine Kaufwaffe
-        if (!valid(a) || !valid(b) || (a !== null && a === b)) return;
-        for (const w of [a, b]) if (w !== null) { me.mags[w] = { ammo: WEAPONS[w].magSize, reloadUntil: 0 }; me.tokens[w] = 2; me.tokenAt[w] = Date.now(); }
-        setLoadoutSlots(me, [a, b]);
-    });
+    // Loadout ist server-autoritativ: Käufe, Ablegen, Aufheben und Reconnect setzen die Slots.
+    // Ein Client-Sync (früher setLoadout) darf keine Waffen gewähren.
 
     // ---- Kaufen (Taste B) mit Geld, Kaufzone und Kaufzeit ----
     socket.on('requestBuyState', () => { if (players[socket.id]) emitBuyState(socket.id); });
@@ -1273,6 +1302,16 @@ io.on('connection', (socket) => {
     socket.on('disconnect', () => {
         console.log('Getrennt:', socket.id);
         sockets.delete(socket.id);
+        const gone = players[socket.id];
+        if (gone && !gone.isBot && gone.nameSet) {
+            const rkey = gone.clientToken ? nameKey(gone.name) + '|' + gone.clientToken : '';
+            if (rkey) {
+                reconnectCache.set(rkey, { money: gone.money, armor: gone.armor, helmet: gone.helmet, loadout: loadoutSlots(gone), at: Date.now() });
+                for (const [k, v] of reconnectCache) if (Date.now() - v.at > RECONNECT_GRACE_MS) reconnectCache.delete(k);
+                while (reconnectCache.size > RECONNECT_CACHE_MAX) reconnectCache.delete(reconnectCache.keys().next().value);
+                console.log('Reconnect-Puffer:', gone.name, '| Geld', gone.money);
+            }
+        }
         if (players[socket.id]) clearTimeout(players[socket.id].deadTimer);
         delete players[socket.id];
         if (!humanIds().length) removeBots(); else updateBotHost();
