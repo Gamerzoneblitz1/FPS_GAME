@@ -581,6 +581,7 @@ function init() {
         controls.addEventListener('unlock', () => {
             fireHeld = false;
             if (weapon) weapon.setAiming(false);
+            if (buyOpen) return;   // Kaufmenü hat die Maus absichtlich freigegeben: offen lassen
             closeBuyMenu();
             if (isDead) return; // beim Tod zeigt das Respawn-Panel die Waffenwahl
             if (hasEntered) pauseMenu.style.display = 'flex';
@@ -1351,7 +1352,10 @@ function onKeyChange(keyCode, isPressed) {
             if (isPressed && buyOpen) buyArmor();
             break;
         case 66: // B = Kaufmenü (Waffen kaufen, ablegen, Weste) - auch im Tod für die nächste Runde
-            if (isPressed && hasEntered && (isDead || controls.isLocked || touchActive)) { if (buyOpen) closeBuyMenu(); else openBuyMenu(); }
+            if (isPressed && hasEntered && (buyOpen || isDead || controls.isLocked || touchActive)) { if (buyOpen) closeBuyMenu(true); else openBuyMenu(); }
+            break;
+        case 27: // ESC schließt das Kaufmenü (die Maus ist dort schon frei)
+            if (isPressed && buyOpen) closeBuyMenu(true);
             break;
     }
 }
@@ -1748,6 +1752,7 @@ function renderWeaponSlots() {
 // im Deathmatch ist das Kaufen gratis, damit man dort ohne Geld spielen kann.
 const BUY_WEAPONS = [0, 1, 2, 3, 4, 5];
 let buyOpen = false, buyState = null;
+let buyCursor = false;     // Kaufmenü hat die Maus freigegeben (Pointer Lock), damit man Karten anklicken kann
 
 function applyLoadout() {
     lastSlotKey = '';
@@ -1914,13 +1919,22 @@ function renderBuyMenu() {
 function openBuyMenu() {
     if (buyOpen || !hasEntered || !weapon) return;
     buyOpen = true;
+    // Maus freigeben: sonst hängt der Zeiger im Pointer Lock und die Karten sind nicht klickbar
+    if (controls && controls.isLocked) { buyCursor = true; controls.unlock(); }
     document.getElementById('buy-menu').style.display = 'flex';
     renderBuyMenu();
+    socket.emit('requestBuyState');   // Kaufzone/Kaufzeit können sich seit dem letzten Stand geändert haben
 }
-function closeBuyMenu() {
+// relock = true nur bei bewusst geschlossenem Menü (Taste B, ✕); nach Tod/Kartenwechsel bleibt die Maus frei
+function closeBuyMenu(relock = false) {
+    const hadCursor = buyCursor;
+    buyCursor = false;
     buyOpen = false;
     const el = document.getElementById('buy-menu');
     if (el) el.style.display = 'none';
+    if (relock && hadCursor && hasEntered && !isDead && !isTouchDevice && controls && !controls.isLocked) {
+        try { controls.lock(); } catch (e) { /* Browser verweigert den Lock: dann bleibt die Maus eben frei */ }
+    }
 }
 // Kauf läuft über den Server: er prüft Geld, Kaufzone/Zeit und die Slots.
 function buyPick(i) {
@@ -2314,7 +2328,7 @@ function wireLoadoutUi() {
     document.getElementById('tu-close').addEventListener('click', closeTradeUp);
     document.getElementById('tu-clear').addEventListener('click', () => { tuPick = []; tuResult = null; renderTradeUp(); });
     document.getElementById('tu-go').addEventListener('click', runTradeUp);
-    document.getElementById('buy-close').addEventListener('click', closeBuyMenu);
+    document.getElementById('buy-close').addEventListener('click', () => closeBuyMenu(true));
 
     // Startbildschirm: Skins & Waffen schon vor dem Spielstart ansehen/wählen
     const nameField = document.getElementById('name-input');
@@ -2474,6 +2488,21 @@ function collidersNear(x, z) {
 }
 
 function teleportToRandomSpawn() {
+    // Teammodus: an der eigenen Basis starten, nicht an einem zufaelligen Karten-Spawn.
+    // Sonst liegt der Spawn hunderte Meter neben der Kaufzone und man kann zu Rundenbeginn nichts kaufen.
+    const tm = playerTeams && playerTeams[socket.id];
+    const lay = modes && modes.layout;
+    const modeId = modes && modes.state && modes.state.mode;
+    if (tm && lay && modeId && modeId !== 'dm') {
+        const b = tm === 'T' ? lay.t : lay.ct;
+        if (b) {
+            camera.position.set(b.x, b.y + currentEyeHeight, b.z);
+            feetY = b.y;
+            velocity.set(0, 0, 0);
+            canJump = true;
+            return true;
+        }
+    }
     const sp = colliders.spawnPoints;
     if (!sp || !sp.length) return false;
     const p = sp[Math.floor(Math.random() * sp.length)];

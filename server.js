@@ -598,7 +598,9 @@ const BOT_RESPAWN_MS = 3000;
 const BOT_CHAR_SKINS = [0, 57, 58, 59, 60, 61, 62, 63, 64];
 let botHostId = null;
 const isBotId = (id) => !!(players[id] && players[id].isBot);
-const humanIds = () => Object.keys(players).filter(id => !players[id].isBot);
+// Nur wirklich verbundene Menschen: eine haengende Alt-Verbindung darf weder den Bot-Host (Karten-Layout!)
+// noch den Rundenstart blockieren.
+const humanIds = () => Object.keys(players).filter(id => !players[id].isBot && sockets.has(id));
 function spawnBots() {
     if (!BOT_COUNT || Object.values(players).some(p => p.isBot)) return;
     for (let i = 0; i < BOT_COUNT; i++) {
@@ -843,6 +845,15 @@ io.on('connection', (socket) => {
     socket.emit('layout', layoutPayload());
     socket.emit('modeState', modeStatePayload());
     { const tm = {}; for (const [id, p] of Object.entries(players)) if (p.team) tm[id] = p.team; socket.emit('teams', tm); }
+    // Mitten in die laufende Runde eingestiegen: an die eigene Basis stellen. Sonst bleibt der Client an einem
+    // zufaelligen Karten-Spawn (oft ausserhalb der Kaufzone oder in einer Wand) und kann nichts kaufen.
+    if (isTeamMode() && obj.phase === 'live' && curLayout()) {
+        const sp = teamSpawnPos(players[socket.id]);
+        if (sp) {
+            Object.assign(players[socket.id], sp);
+            socket.emit('roundStart', { pos: { [socket.id]: sp }, state: modeStatePayload() });
+        }
+    }
     if (mapVote) socket.emit('mapVote', votePayload());
     socket.emit('currentPlayers', players);
     socket.emit('drops', weaponDrops);          // Waffen, die gerade am Boden liegen
@@ -1069,6 +1080,7 @@ io.on('connection', (socket) => {
     });
 
     // ---- Kaufen (Taste B) mit Geld, Kaufzone und Kaufzeit ----
+    socket.on('requestBuyState', () => { if (players[socket.id]) emitBuyState(socket.id); });
     socket.on('buyWeapon', (d) => {
         const me = players[socket.id];
         if (!me || !rateOk(me, 'buy', 8)) return;
