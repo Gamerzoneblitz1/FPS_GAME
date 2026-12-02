@@ -16,6 +16,7 @@ export function createPreview(canvas) {
     let charMesh = null;
     let current = null;               // { kind: 'weapon'|'char', obj }
     let yaw = Math.PI / 2, dragging = false, lastX = 0, lastT = 0, rafId = 0, hue = 0;
+    let autoRotate = true;            // Menü-Figuren stehen still, Waffen drehen sich wie bisher
 
     function init() {
         if (renderer || failed) return !failed;
@@ -114,7 +115,7 @@ export function createPreview(canvas) {
         const dt = Math.min(0.1, (now - lastT) / 1000 || 0.016);
         lastT = now;
         resize();
-        if (!dragging) yaw += dt * 0.45;
+        if (!dragging && autoRotate) yaw += dt * 0.45;
         pivot.rotation.set(current.kind === 'weapon' ? 0.12 : 0, yaw, 0);
         scrollSkinTextures(dt);                                   // bewegte Muster (Hyper, Plasma ...)
         if (current.kind === 'weapon' && current.w && current.w.rainbow) {
@@ -130,6 +131,7 @@ export function createPreview(canvas) {
         show,
         start() { if (!rafId) { lastT = performance.now(); rafId = requestAnimationFrame(tick); } },
         stop() { cancelAnimationFrame(rafId); rafId = 0; },
+        setAutoRotate(v) { autoRotate = !!v; },
         get failed() { return failed; }
     };
 }

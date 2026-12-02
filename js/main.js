@@ -595,6 +595,51 @@ function init() {
     const nameInput = document.getElementById('name-input');
     if (nameInput) nameInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') enterGame(); });
 
+    // ---- Brücke fürs neue CS2-Menü ----
+    // Kartenwahl und Start werden zusammengelegt: Wenn die gewünschte Karte noch nicht aktiv ist,
+    // wird sie zuerst beim Server angefragt und das Spiel startet, sobald die Karte geladen ist.
+    let pendingStartPlaylist = null;
+    function startPlaylist(mapId, mode) {
+        const sel = document.getElementById('map-select');
+        const ms = document.getElementById('mode-select');
+        let wantedMode = mode || (ms && ms.value) || 'dm';
+        if (mapManifest) {
+            fillModeSelect(mapId, wantedMode);
+            fillMapSelect(ms ? ms.value : wantedMode, mapId);
+            if (ms) wantedMode = ms.value;
+        }
+        if (sel) sel.value = mapId;
+        if (ms) ms.value = wantedMode;
+        if (currentMapId === mapId && curModeId === wantedMode && !mapLoading) {
+            pendingStartPlaylist = null;
+            enterGame();
+            return;
+        }
+        pendingStartPlaylist = { mapId, mode: wantedMode, at: performance.now() };
+        if (socket.connected) socket.emit('selectMap', { id: mapId, mode: wantedMode });
+        else switchMap(mapId);
+    }
+    setInterval(() => {
+        if (!pendingStartPlaylist) return;
+        if (hasEntered) { pendingStartPlaylist = null; return; }
+        const p = pendingStartPlaylist;
+        if (!mapLoading && currentMapId === p.mapId && curModeId === p.mode) {
+            pendingStartPlaylist = null;
+            enterGame();
+        } else if (performance.now() - p.at > 14000) {
+            // Kein Kartenwechsel möglich (z.B. Server voll): lieber auf der aktuellen Karte starten als hängen bleiben.
+            pendingStartPlaylist = null;
+            if (!mapLoading) enterGame();
+        }
+    }, 250);
+    const cs2Bridge = window.__cs2MenuBridge = window.__cs2MenuBridge || {};
+    cs2Bridge.startPlaylist = startPlaylist;
+    cs2Bridge.equipSkin = (target, id) => equipSkinTo(target, id, true);
+    cs2Bridge.openCrates = (key) => openCrateOfType(key);
+    cs2Bridge.openTradeUp = () => openTradeUp();
+    cs2Bridge.queueThumbs = (root) => queueThumbs(root);
+    if (typeof cs2Bridge.refresh !== 'function') cs2Bridge.refresh = () => {};
+
     if (isTouchDevice) {
         const hint = document.getElementById('controls-hint');
         if (hint) hint.innerText = 'Linker Stick = Bewegen | Rechte Bildschirmhälfte ziehen = Umsehen | 🔫 Feuern | ⇄ Waffe | ◎ Zielen | 🔍 Waffe ansehen | Tippen zum Starten';
@@ -780,6 +825,12 @@ function init() {
         showNotice(msg);
         if (!hasEntered) setMapStatus('⚠ ' + msg);                   // im Menü sichtbar, nicht nur im Kill-Feed
         syncMapSelect();
+        window.dispatchEvent(new CustomEvent('cs2-map-denied', { detail: { reason: d && d.reason, msg } }));
+        // Der Spieler hat auf GO gedrückt: auf der aktuellen Karte starten, statt das Menü hängen zu lassen.
+        if (pendingStartPlaylist) {
+            pendingStartPlaylist = null;
+            if (!mapLoading) enterGame();
+        }
     });
 
     // Server hat Spielstand abgeglichen (Maximum aus Server und lokalem Backup) -> übernehmen
@@ -1706,10 +1757,18 @@ function updateXpUI() {
     if (mlv) mlv.textContent = 'LV ' + p.level;
     if (mtx) mtx.textContent = p.max ? 'MAX' : `${p.xpInLevel} / ${p.need} XP`;
     if (mf) mf.style.width = (p.max ? 100 : (p.xpInLevel / p.need) * 100) + '%';
+    const b = window.__cs2MenuBridge;
+    if (b && typeof b.refresh === 'function') b.refresh();
 }
 
 // ---- Hauptmenü: 3D-Schaufenster (Soldat / Primär- / Sekundärwaffe mit dem gewählten Skin) ----
 function refreshMenu() {
+    // Neues CS2-Menü: eigene Vorschau und eigenes Profil; die alten mm-Views werden nicht mehr gebraucht.
+    if (document.getElementById('cs2-shell')) {
+        const b = window.__cs2MenuBridge;
+        if (b && typeof b.refresh === 'function') b.refresh();
+        return;
+    }
     setKnifeVariant(prog.getKnifeType());
     const wrap = document.getElementById('mm-views');
     if (!wrap || hasEntered) return;
@@ -2282,14 +2341,19 @@ function renderInvStage(p) {
     }));
 }
 
-function equipSkinTo(target, id) {
+function equipSkinTo(target, id, quiet = false) {
     if (!SKINS[id]) return;
     if (!prog.hasSkin(id)) { showNotice('Diesen Skin besitzt du nicht'); return; }
     if (id !== 0 && SKINS[id].target !== target) { showNotice(`Dieser Skin passt nicht auf: ${TARGET_DE(target)}`); return; }
     let ok;
     if (target === 'char') { ok = prog.setSkinId(id); if (ok) sendProfile(); }
     else { ok = prog.setWeaponSkin(target, id); if (ok) applyOwnSkin(); }
-    if (ok) { flushProgress(); skinTarget = target; invSkin = null; renderLoadout(); }
+    if (ok) {
+        flushProgress(); skinTarget = target; invSkin = null;
+        // Aus dem neuen Menü wird die alte Inventar-UI nicht mehr aufgebaut (spart eine versteckte Vorschau).
+        if (!quiet) renderLoadout();
+        window.dispatchEvent(new Event('cs2-profile-changed'));
+    }
 }
 
 function renderInvSkins(p) {
@@ -2411,6 +2475,7 @@ function renderTradeUp() {
         queueThumbs(out);
     } else out.innerHTML = `Ergebnis: 1 Skin <b style="color:${nr.color}">${nr.name}</b><br>aus der Sammlung eines der gewählten Skins`;
     ov.querySelector('#tu-go').disabled = tuPick.length !== prog.TRADE_COUNT;
+    window.dispatchEvent(new Event('cs2-inventory-changed'));
 }
 function runTradeUp() {
     if (tuPick.length !== prog.TRADE_COUNT) return;
@@ -2420,10 +2485,15 @@ function runTradeUp() {
     flushProgress(); applyOwnSkin();
     if (['c', 'v', 'g'].includes(res.skin.rarity)) sfx.playLevelUp();
     renderTradeUp();
+    window.dispatchEvent(new Event('cs2-inventory-changed'));
 }
 
 let crateBusy = false;
 let selCrate = 'neon';   // gewählte Kistenart
+function openCrateOfType(key = 'neon') {
+    if (CRATES[key]) selCrate = key;
+    openCrateOverlay();
+}
 function openCrateOverlay() {
     const ov = document.getElementById('crate-overlay');
     if (!ov) return;
@@ -2491,6 +2561,7 @@ function runCrate() {
         if (['c', 'v', 'g'].includes(out.skin.rarity)) sfx.playLevelUp();
         renderCrateOverlay(out);
         if (document.getElementById('loadout-panel').style.display === 'block') { renderInvSide(); renderInvSkins(prog.getProgress()); renderInvStage(prog.getProgress()); document.getElementById('loadout-level').innerHTML = `Level ${prog.getProgress().level} — 🎁 ${prog.getCrates()} Kisten · ${prog.getOwned().length} Skins`; }
+        window.dispatchEvent(new Event('cs2-inventory-changed'));
     }, 6700);
 }
 

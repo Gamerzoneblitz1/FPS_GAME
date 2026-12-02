@@ -784,6 +784,7 @@
         .knife-types .kt-h { font-size: 10px; letter-spacing: 2px; font-weight: 700; color: var(--cs-dim); margin-right: 6px; }
     </style>
     <link rel="stylesheet" href="/css/cs2.css">
+    <link rel="stylesheet" href="/css/menu.css">
 </head>
 <body>
     <div id="crosshair"></div>
@@ -1062,51 +1063,292 @@
         <button id="respawn-btn">RESPAWN (<span id="respawn-count">12</span>)</button>
     </div>
 
-    <!-- Hauptmenü / Login -->
+    <!-- CS2-Menü-Shell: Startseite, Inventar, Loadout, Spielen, Store, News -->
     <div id="instructions">
-        <div class="mm-bg"><div class="mm-glow g1"></div><div class="mm-glow g2"></div><div class="mm-gridwrap"><div class="mm-grid"></div></div><div class="mm-scan"></div><div class="mm-vignette"></div></div>
-        <div id="cs-nav">
-            <div class="nav-logo">⌂ COUNTER-STRIKE 2</div>
-            <div class="nav-sp"></div>
-            <button id="nav-inv">Inventar</button>
-            <button id="nav-play" class="active">Spielen</button>
-            <button id="nav-set">Einstellungen</button>
-            <button id="install-app-btn" style="display:none">⬇ App installieren</button>
-            <div class="nav-sp"></div>
-            <div class="nav-user"><span id="nav-name">GAST</span><span class="nav-lv" id="nav-lv">LV 1</span></div>
+        <div id="cs2-shell" data-screen="home">
+            <div class="cs2-bg" aria-hidden="true"></div>
+            <div class="cs2-bg-shade" aria-hidden="true"></div>
+
+            <header id="cs2-nav">
+                <div class="cs2-nav-left">
+                    <button class="cs2-nav-icon" id="cs2-home-btn" title="Startseite" aria-label="Startseite">
+                        <svg viewBox="0 0 24 24"><path d="M3 10.6 12 3l9 7.6V21h-6v-6H9v6H3z"/></svg>
+                    </button>
+                    <button class="cs2-nav-icon" id="cs2-store-btn" title="Kisten &amp; Store" aria-label="Kisten und Store">
+                        <svg viewBox="0 0 24 24"><path d="M3 7h18v13H3zM3 7l3-3h12l3 3M8 7v13M16 7v13"/></svg>
+                    </button>
+                    <button class="cs2-nav-icon" id="cs2-settings-btn" title="Einstellungen" aria-label="Einstellungen">
+                        <span class="cs2-gear">⚙</span>
+                    </button>
+                    <button class="cs2-nav-icon" id="cs2-fullscreen-btn" title="Vollbild" aria-label="Vollbild">
+                        <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                    </button>
+                </div>
+                <nav class="cs2-tabs" aria-label="Hauptmenü">
+                    <button class="cs2-tab" data-screen="inventory">INVENTORY</button>
+                    <button class="cs2-tab" data-screen="loadout">LOADOUT</button>
+                    <button class="cs2-tab active" data-screen="play">PLAY</button>
+                    <button class="cs2-tab" data-screen="store">STORE</button>
+                    <button class="cs2-tab" data-screen="news">NEWS</button>
+                </nav>
+                <div class="cs2-nav-right"><span class="cs2-server" id="cs2-server-status">VERBINDEN …</span></div>
+            </header>
+
+            <div class="cs2-screens">
+                <!-- ================= STARTSEITE ================= -->
+                <section class="cs2-screen cs2-home active" data-screen="home">
+                    <div class="cs2-home-cards">
+                        <article class="cs2-card cs2-home-card-mission">
+                            <div class="cs2-card-kicker"><span>MISSION</span><span id="cs2-mission-season">SAISON 1</span></div>
+                            <div class="cs2-mission-top"><span id="cs2-home-mode">DEATHMATCH</span><span id="cs2-home-map">ITALY</span></div>
+                            <div class="cs2-big-stat"><span>LV</span><b id="cs2-home-level">1</b></div>
+                            <div class="cs2-mission-sub">DEIN FORTSCHRITT</div>
+                            <div class="cs2-xp-track"><i id="cs2-home-xpfill"></i></div>
+                            <div class="cs2-card-foot"><span id="cs2-home-xptext">0 / 200 XP</span><span class="cs2-blue">+150 XP / KILL</span></div>
+                        </article>
+
+                        <article class="cs2-card cs2-home-card-armory">
+                            <div class="cs2-card-kicker"><span>NEW ITEMS!</span><span id="cs2-crates-count">0 KISTEN</span></div>
+                            <div class="cs2-armory-thumbs" id="cs2-armory-thumbs"></div>
+                            <div class="cs2-armory-title">DIE KISTEN</div>
+                            <p class="cs2-armory-desc">Öffne Kisten für Skins, Messer und mehr.</p>
+                            <button class="cs2-btn green wide" data-go="inventory">ZUM INVENTAR</button>
+                        </article>
+
+                        <article class="cs2-card cs2-home-card-feature" data-go="inventory" role="button" tabindex="0">
+                            <div class="cs2-card-kicker"><span>NEU &amp; BELIEBT</span><span id="cs2-feature-rarity">MIL-SPEC</span></div>
+                            <div class="cs2-feature-art" id="cs2-feature-art"></div>
+                            <div class="cs2-feature-info"><b id="cs2-feature-name">Standard</b><span id="cs2-feature-target">RIFLE</span></div>
+                        </article>
+                    </div>
+
+                    <div class="cs2-home-model" id="cs2-home-model">
+                        <canvas id="cs2-home-canvas"></canvas>
+                    </div>
+                    <div class="cs2-home-nameplate">
+                        <div class="cs2-home-identity">
+                            <div class="cs2-level-badge" id="cs2-home-badge">1</div>
+                            <input id="name-input" maxlength="20" placeholder="DEIN NAME" autocomplete="off" spellcheck="false" aria-label="Spielername">
+                        </div>
+                        <div class="cs2-home-levelrow"><span id="mm-level">LV 1</span><div class="cs2-minibar"><i id="mm-xpfill"></i></div><span id="mm-xptext">0 / 200 XP</span></div>
+                        <p class="cs2-save-note">Level &amp; Skins werden unter deinem Namen gespeichert.</p>
+                    </div>
+                </section>
+
+                <!-- ================= INVENTAR ================= -->
+                <section class="cs2-screen cs2-inventory" data-screen="inventory">
+                    <div class="cs2-screen-head">
+                        <div><h2>INVENTORY</h2><p>Deine Skins und Kisten. Klicke einen Skin für Details und zum Ausrüsten.</p></div>
+                        <div class="cs2-count" id="cs2-inv-count">0 GEGENSTÄNDE</div>
+                    </div>
+                    <div class="cs2-inv-toolbar">
+                        <div class="cs2-chips" id="cs2-inv-filters">
+                            <button class="cs2-chip active" data-filter="all">EVERYTHING</button>
+                            <button class="cs2-chip" data-filter="weapons">WEAPONS</button>
+                            <button class="cs2-chip" data-filter="melee">MELEE</button>
+                            <button class="cs2-chip" data-filter="characters">CHARACTERS</button>
+                            <button class="cs2-chip" data-filter="crates">CONTAINERS</button>
+                            <button class="cs2-chip accent" id="cs2-inv-tradeup">TRADE UP</button>
+                        </div>
+                        <div class="cs2-tools">
+                            <label class="cs2-search"><span>⌕</span><input id="cs2-inv-search" placeholder="Skin suchen …" autocomplete="off" spellcheck="false" aria-label="Skins durchsuchen"></label>
+                            <select class="cs2-select" id="cs2-inv-sort" aria-label="Sortierung">
+                                <option value="recent">NEUESTE</option>
+                                <option value="quality">QUALITÄT</option>
+                                <option value="name">NAME</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="cs2-inv-scroll">
+                        <div class="cs2-inv-grid" id="cs2-inv-grid"></div>
+                        <div class="cs2-inv-empty" id="cs2-inv-empty"></div>
+                    </div>
+                </section>
+
+                <!-- ================= LOADOUT ================= -->
+                <section class="cs2-screen cs2-loadout" data-screen="loadout">
+                    <div class="cs2-screen-head compact">
+                        <div><h2>LOADOUT</h2><p>Ein Loadout für beide Teams. Wähle links das Team.</p></div>
+                        <div class="cs2-team-switch" id="cs2-team-switch">
+                            <button data-team="ct" class="active">EQUIP CT</button>
+                            <button data-team="t">EQUIP T</button>
+                        </div>
+                    </div>
+                    <div class="cs2-lo-layout" id="cs2-lo-layout" data-team="ct">
+                        <aside class="cs2-lo-side ct">
+                            <div class="cs2-lo-watermark">CT</div>
+                            <canvas id="cs2-lo-canvas-ct"></canvas>
+                            <div class="cs2-lo-rail">
+                                <button data-scope="char" title="Soldat" aria-label="Soldat anzeigen">C</button>
+                                <button data-scope="1" title="Pistolen" aria-label="Pistolen anzeigen">P</button>
+                                <button data-scope="0" title="Gewehre" aria-label="Gewehre anzeigen">R</button>
+                                <button data-scope="6" title="Messer" aria-label="Messer anzeigen">K</button>
+                            </div>
+                            <div class="cs2-lo-charinfo"><span>CT</span><b>SOLDAT</b><small id="cs2-lo-name-ct">Standard</small></div>
+                        </aside>
+                        <div class="cs2-lo-center">
+                            <div class="cs2-lo-cats" id="cs2-lo-categories"></div>
+                            <div class="cs2-lo-tip">Klicke eine Waffe, um ihre Skins unten zu sehen. Klick auf einen Skin rüstet ihn aus.</div>
+                            <div class="cs2-lo-presets" id="cs2-lo-presets"></div>
+                        </div>
+                        <aside class="cs2-lo-side t">
+                            <div class="cs2-lo-watermark">T</div>
+                            <canvas id="cs2-lo-canvas-t"></canvas>
+                            <div class="cs2-lo-rail">
+                                <button data-scope="char" title="Soldat" aria-label="Soldat anzeigen">C</button>
+                                <button data-scope="1" title="Pistolen" aria-label="Pistolen anzeigen">P</button>
+                                <button data-scope="0" title="Gewehre" aria-label="Gewehre anzeigen">R</button>
+                                <button data-scope="6" title="Messer" aria-label="Messer anzeigen">K</button>
+                            </div>
+                            <div class="cs2-lo-charinfo"><span>T</span><b>SOLDAT</b><small id="cs2-lo-name-t">Standard</small></div>
+                        </aside>
+                    </div>
+                    <div class="cs2-lo-bottom">
+                        <div class="cs2-lo-bottom-head">
+                            <button id="cs2-lo-all" class="cs2-allbtn active">ALL ITEMS</button>
+                            <span id="cs2-lo-scope">ALLE ITEMS</span>
+                            <select class="cs2-select" id="cs2-lo-sort" aria-label="Sortierung">
+                                <option value="quality">QUALITY</option>
+                                <option value="recent">NEUESTE</option>
+                                <option value="name">NAME</option>
+                            </select>
+                        </div>
+                        <div class="cs2-lo-grid" id="cs2-lo-grid"></div>
+                    </div>
+                </section>
+
+                <!-- ================= SPIELEN ================= -->
+                <section class="cs2-screen cs2-play" data-screen="play">
+                    <div class="cs2-play-top">
+                        <div class="cs2-play-subnav">
+                            <span class="active">MATCHMAKING</span>
+                            <span class="cs2-ready-pill" id="cs2-play-ready">BEREIT</span>
+                        </div>
+                        <div class="cs2-play-modes" id="cs2-play-modes">
+                            <button data-filter="all" class="active">ALLE</button>
+                            <button data-filter="dm">DEATHMATCH</button>
+                            <button data-filter="bomb">BOMBPLANT</button>
+                            <button data-filter="rescue">RETTUNG</button>
+                        </div>
+                    </div>
+                    <div class="cs2-play-layout">
+                        <aside class="cs2-play-side">
+                            <div class="cs2-readyline"><span class="dot"></span><b>READY</b><span id="cs2-play-status">BEREIT</span></div>
+                            <div class="cs2-side-block"><h3>SPIELMODUS</h3><div id="cs2-play-side-modes"></div></div>
+                            <div class="cs2-side-block"><h3>KARTENAUSWAHL</h3><div id="cs2-play-side-maps"></div></div>
+                            <button id="cs2-clear-all" class="cs2-clear">CLEAR ALL</button>
+                            <p class="cs2-note">Kartenwechsel ist nur möglich, wenn du allein auf dem Server bist. Dein Fortschritt bleibt erhalten. GO startet mit deiner Auswahl.</p>
+                        </aside>
+                        <div class="cs2-play-cards" id="cs2-play-cards"></div>
+                    </div>
+                    <button id="cs2-go" class="cs2-go">GO<small id="cs2-go-sub">ITALY · DEATHMATCH</small></button>
+                </section>
+
+                <!-- ================= STORE ================= -->
+                <section class="cs2-screen cs2-store" data-screen="store">
+                    <div class="cs2-screen-head">
+                        <div><h2>STORE</h2><p>Kisten bekommst du gratis pro Level-Aufstieg. Keine Käufe, keine Abos.</p></div>
+                        <div class="cs2-count" id="cs2-store-count">0 KISTEN</div>
+                    </div>
+                    <div class="cs2-store-hero">
+                        <div>
+                            <h3>DEINE BELOHNUNGEN</h3>
+                            <p>Jeder Level-Aufstieg bringt eine Kiste. Öffne sie im Inventar oder direkt hier – die Skins bleiben in deiner Sammlung.</p>
+                        </div>
+                        <div class="cs2-store-stat"><b id="cs2-store-hero-count">0</b><span>KISTEN BEREIT</span></div>
+                    </div>
+                    <div class="cs2-store-grid" id="cs2-store-grid"></div>
+                    <p class="cs2-store-note">Alle Container teilen einen gemeinsamen Kisten-Vorrat – jede Öffnung verbraucht eine Kiste, egal welchen Typ du wählst. Kisten und Skins sind rein kosmetisch, dein Loadout bleibt für beide Teams gleich.</p>
+                </section>
+
+                <!-- ================= NEWS ================= -->
+                <section class="cs2-screen cs2-news" data-screen="news">
+                    <div class="cs2-screen-head">
+                        <div><h2>NEWS</h2><p>Was sich zuletzt geändert hat – direkt aus dem Projekt.</p></div>
+                    </div>
+                    <div class="cs2-news-grid">
+                        <article class="cs2-news-card">
+                            <div class="cs2-news-art">B</div>
+                            <div class="cs2-news-body">
+                                <div class="cs2-news-kicker">UPDATE</div>
+                                <h3>Kaufmenü</h3>
+                                <p>Fünf Kategorien, Kaufzone und Kaufzeit. Mit <b>B</b> öffnest du es im Spiel, <b>G</b> legt die Waffe ab.</p>
+                                <a href="https://github.com/Gamerzoneblitz1/FPS_GAME" target="_blank" rel="noopener">MEHR LESEN →</a>
+                            </div>
+                        </article>
+                        <article class="cs2-news-card">
+                            <div class="cs2-news-art">ST</div>
+                            <div class="cs2-news-body">
+                                <div class="cs2-news-kicker">FEATURE</div>
+                                <h3>StatTrak</h3>
+                                <p>Jede Waffe zählt deine Kills. Der Zähler bleibt lokal unter deinem Spielernamen gespeichert.</p>
+                                <a href="https://github.com/Gamerzoneblitz1/FPS_GAME" target="_blank" rel="noopener">MEHR LESEN →</a>
+                            </div>
+                        </article>
+                        <article class="cs2-news-card">
+                            <div class="cs2-news-art">✦</div>
+                            <div class="cs2-news-body">
+                                <div class="cs2-news-kicker">SAMMLUNG</div>
+                                <h3>Skins &amp; Kisten</h3>
+                                <p>Kisten pro Level, Trade-up-Verträge und Skins für jede Waffe. Alles kosmetisch, nichts beeinflusst das Gameplay.</p>
+                                <a href="https://github.com/Gamerzoneblitz1/FPS_GAME" target="_blank" rel="noopener">MEHR LESEN →</a>
+                            </div>
+                        </article>
+                        <article class="cs2-news-card">
+                            <div class="cs2-news-art">2</div>
+                            <div class="cs2-news-body">
+                                <div class="cs2-news-kicker">KARTEN</div>
+                                <h3>Italy &amp; Mirage</h3>
+                                <p>Deathmatch auf Italy, Bombplant und Rettung auf Mirage. Die Kartenauswahl ist im Spielen-Tab.</p>
+                                <a href="https://github.com/Gamerzoneblitz1/FPS_GAME" target="_blank" rel="noopener">MEHR LESEN →</a>
+                            </div>
+                        </article>
+                    </div>
+                </section>
+            </div>
+
+            <button id="cs2-help-btn" class="cs2-help-btn" title="Steuerung" aria-label="Steuerung">?</button>
+            <div id="cs2-help" class="cs2-help">
+                <h3>STEUERUNG</h3>
+                <dl>
+                    <dt>W A S D</dt><dd>Bewegen</dd>
+                    <dt>SHIFT</dt><dd>Sprinten</dd>
+                    <dt>C / STRG</dt><dd>Ducken / Sliden</dd>
+                    <dt>SPACE</dt><dd>Springen</dd>
+                    <dt>B</dt><dd>Waffen kaufen</dd>
+                    <dt>G</dt><dd>Waffe / Bombe ablegen</dd>
+                    <dt>1 / 2 / 3</dt><dd>Waffe / Messer</dd>
+                    <dt>RECHTSKLICK</dt><dd>Zielen</dd>
+                    <dt>R / F / H</dt><dd>Nachladen / Ansehen / Heilen</dd>
+                    <dt>TAB / ESC</dt><dd>Leaderboard / Pause</dd>
+                </dl>
+                <button id="cs2-help-close">SCHLIESSEN</button>
+            </div>
+
+            <div class="cs2-modal" id="cs2-item-modal" role="dialog" aria-modal="true" aria-labelledby="cs2-modal-name">
+                <div class="cs2-modal-box">
+                    <button class="cs2-modal-close" id="cs2-modal-close" title="Schließen" aria-label="Schließen">✕</button>
+                    <div class="cs2-modal-art"><div class="cs2-modal-thumb" id="cs2-modal-thumb"></div></div>
+                    <div class="cs2-modal-info">
+                        <span class="cs2-modal-kicker" id="cs2-modal-kicker">INVENTORY</span>
+                        <h3 id="cs2-modal-name">Skin</h3>
+                        <div class="cs2-modal-rarity" id="cs2-modal-rarity">MIL-SPEC</div>
+                        <div class="cs2-modal-meta" id="cs2-modal-meta"></div>
+                        <button id="cs2-modal-equip" class="cs2-btn primary">AUSRÜSTEN</button>
+                        <p>Der Skin wird sofort im Loadout und im Spiel getragen.</p>
+                    </div>
+                </div>
+            </div>
         </div>
-        <div class="mm-wrap">
-            <section class="mm-left">
-                <div>
-                    <div class="mm-logo"><span class="t">COUNTER</span><span class="b">STRIKE 2</span></div>
-                    <div class="mm-tag">CASUAL · DEATHMATCH · BROWSER</div>
-                </div>
-                <div id="mm-status">VERBINDE MIT SERVER …</div>
-                <div class="mm-card">
-                    <label class="mm-label" for="name-input">SPIELERNAME</label>
-                    <input id="name-input" type="text" maxlength="20" placeholder="Dein Name..." autocomplete="off" spellcheck="false">
-                    <div class="mm-lv"><span id="mm-level">LV 1</span><div class="mm-xpbar"><div id="mm-xpfill"></div></div><span id="mm-xptext">0 / 200 XP</span></div>
-                    <label class="mm-label" for="mode-select">SPIELMODUS</label>
-                    <select id="mode-select" class="mm-mapsel" style="margin-bottom:8px"></select>
-                    <label class="mm-label" for="map-select">KARTE</label>
-                    <select id="map-select" class="mm-mapsel"></select>
-                    <div id="mm-map-status"></div>
-                    <div class="mm-hint">Du startest mit dem <b>Messer</b>. Mit <kbd>B</kbd> kaufst du deine Waffen (Bombe/Rettung: für Geld, am Spawn), mit <kbd>G</kbd> legst du sie wieder ab – aufgehobene Waffen findest du am Boden.</div>
-                </div>
-                <button id="enter-btn">▶ SPIELEN</button>
-                <button id="login-loadout-btn">INVENTAR · SKINS &amp; KISTEN</button>
-                <p class="mm-save">Level, XP und Skins werden unter deinem Namen gespeichert. Ohne Namen spielst du als Gast.</p>
-            </section>
-            <section class="mm-right">
-                <div class="mm-stage">
-                    <canvas id="mm-canvas"></canvas>
-                    <div id="mm-stage-info"></div>
-                    <div class="mm-views" id="mm-views"></div>
-                </div>
-                <div class="mm-keys"><div class="kc"><kbd>W A S D</kbd><span>Bewegen</span></div><div class="kc"><kbd>SHIFT</kbd><span>Sprinten</span></div><div class="kc"><kbd>C / STRG</kbd><span>Sliden</span></div><div class="kc"><kbd>SPACE</kbd><span>Springen</span></div><div class="kc"><kbd>B</kbd><span>Waffen kaufen</span></div><div class="kc"><kbd>G</kbd><span>Waffe / Bombe ablegen</span></div><div class="kc"><kbd>1 / 2 / 3</kbd><span>Waffe / Messer</span></div><div class="kc"><kbd>RECHTSKLICK</kbd><span>Zielen</span></div><div class="kc"><kbd>R</kbd><span>Nachladen</span></div><div class="kc"><kbd>F</kbd><span>Waffe ansehen</span></div><div class="kc"><kbd>H</kbd><span>Heilspritze</span></div><div class="kc"><kbd>TAB</kbd><span>Leaderboard</span></div><div class="kc"><kbd>ESC</kbd><span>Pause · Reset · Optionen</span></div></div>
-            </section>
+
+        <!-- Alte Menü-Knöpfe bleiben für die Spiellogik im DOM, sind aber unsichtbar. -->
+        <div id="cs2-legacy">
+            <button id="enter-btn">▶ SPIELEN</button>
+            <button id="login-loadout-btn">INVENTAR · SKINS &amp; KISTEN</button>
+            <button id="install-app-btn">⬇ App installieren</button>
         </div>
-        <p id="controls-hint">Waffenwahl nur vor dem Start und nach dem Tod möglich.</p>
+        <div id="mm-status" style="display:none"></div>
+        <div id="mm-map-status" style="display:none"></div>
     </div>
 
     <div id="error-box"></div>
@@ -1147,32 +1389,8 @@
     <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/DRACOLoader.js" data-optional></script>
 
     <script type="module" src="js/main.js"></script>
+    <script type="module" src="js/menu.js"></script>
 
-    <script>
-        // Hauptmenü-Navigationsleiste (CS2-Stil): Knöpfe lösen die vorhandenen Menü-Knöpfe aus
-        (function () {
-            const $ = (id) => document.getElementById(id);
-            const click = (id) => { const e = $(id); if (e) e.click(); };
-            $('nav-inv').addEventListener('click', () => click('login-loadout-btn'));
-            $('nav-set').addEventListener('click', () => click('settings-btn'));
-            $('nav-play').addEventListener('click', () => { const n = $('name-input'); if (n) n.focus(); });
-            const sync = () => {
-                const n = $('name-input'), l = $('mm-level');
-                $('nav-name').textContent = (n && n.value.trim()) ? n.value.trim().toUpperCase() : 'GAST';
-                if (l) $('nav-lv').textContent = l.textContent;
-            };
-            const n = $('name-input'); if (n) n.addEventListener('input', sync);
-            const l = $('mm-level'); if (l) new MutationObserver(sync).observe(l, { childList: true, characterData: true, subtree: true });
-            setInterval(sync, 1500); sync();
-        })();
-        // Tab-Taste für Leaderboard
-        document.addEventListener('keydown', e => {
-            if (e.code === 'Tab') { e.preventDefault(); document.getElementById('leaderboard').style.display = 'block'; }
-        });
-        document.addEventListener('keyup', e => {
-            if (e.code === 'Tab') document.getElementById('leaderboard').style.display = 'none';
-        });
-    </script>
 <script>
     // Querformat-Hinweis einmal wegtippen (gilt für diese Sitzung)
     document.addEventListener('click', (e) => {
