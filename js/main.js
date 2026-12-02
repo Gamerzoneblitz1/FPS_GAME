@@ -1891,32 +1891,63 @@ function renderBuyMenu() {
     el.querySelector('.buy-sub').innerHTML =
         '💵 <b style="color:#8ec63f">$' + (st.money || 0) + '</b> · 🛡 <b style="color:#7fb2ff">' + (st.armor || 0) + (st.helmet ? ' + HELM' : '') +
         '</b> · <span style="color:' + (st.canBuy ? '#8ec63f' : '#e05555') + '">' + status + '</span>';
-    const cards = BUY_WEAPONS.map(i => {
-        const c = WEAPON_CONFIGS[i], sk = SKINS[prog.getWeaponSkin(i)], r = rarityOf(sk);
-        const price = st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
-        const owned = slots.includes(i);
-        const off = !st.canBuy || owned || (st.money || 0) < price;
-        const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
-        return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
-            <span class="buy-key">${i + 1}</span><div class="buy-img" data-t="${i}:${sk.id}"></div>
-            <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
-            <div class="buy-stat">${price ? '$' + price + ' · ' : 'GRATIS · '}${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} Schaden · ${rpm}/min · ${c.magSize} Schuss</div>
-            ${owned ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
-    }).join('');
-    const armorFull = (st.armor || 0) >= 100 && st.helmet;
-    const armorOff = !st.canBuy || armorFull || (st.money || 0) < (st.armorPrice || 0);
-    const armorCard = `<div class="buy-card${armorOff ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
-        <span class="buy-key">7</span><div class="buy-img" style="display:flex;align-items:center;justify-content:center;font-size:34px;">🛡</div>
-        <div class="buy-name">Kevlar + Helm</div><small>Westenschutz</small>
-        <div class="buy-stat">${st.armorPrice ? '$' + st.armorPrice : 'GRATIS'} · halber Schaden, Kopfschuss gedämpft</div>
-        ${armorFull ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
-    el.querySelector('.buy-list').innerHTML = cards + armorCard;
-    el.querySelectorAll('.buy-card').forEach(card => card.addEventListener('click', () => {
-        if (card.dataset.armor) buyArmor(); else buyPick(parseInt(card.dataset.w, 10));
-    }));
+    // Kartenliste nur EINMAL bauen. Ein BuyState-Update (Geld, Schaden, Rundenende) darf die Karten
+    // nicht ersetzen: sonst geht ein Klick, der genau in diesem Moment landet, verloren.
+    const list = el.querySelector('.buy-list');
+    if (list.dataset.built !== 'v1') {
+        list.dataset.built = 'v1';
+        const cards = BUY_WEAPONS.map(i => {
+            const c = WEAPON_CONFIGS[i], sk = SKINS[prog.getWeaponSkin(i)], r = rarityOf(sk);
+            const price = st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
+            const owned = slots.includes(i);
+            const off = !st.canBuy || owned || (st.money || 0) < price;
+            const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
+            return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
+                <span class="buy-key">${i + 1}</span><div class="buy-img" data-t="${i}:${sk.id}"></div>
+                <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
+                <div class="buy-stat">${price ? '$' + price + ' · ' : 'GRATIS · '}${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} Schaden · ${rpm}/min · ${c.magSize} Schuss</div>
+                ${owned ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
+        }).join('');
+        const armorFull = (st.armor || 0) >= 100 && st.helmet;
+        const armorOff = !st.canBuy || armorFull || (st.money || 0) < (st.armorPrice || 0);
+        const armorCard = `<div class="buy-card${armorOff ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
+            <span class="buy-key">7</span><div class="buy-img" style="display:flex;align-items:center;justify-content:center;font-size:34px;">🛡</div>
+            <div class="buy-name">Kevlar + Helm</div><small>Westenschutz</small>
+            <div class="buy-stat">${st.armorPrice ? '$' + st.armorPrice : 'GRATIS'} · halber Schaden, Kopfschuss gedämpft</div>
+            ${armorFull ? '<div class="buy-tag">GEKAUFT</div>' : ''}</div>`;
+        list.innerHTML = cards + armorCard;
+        list.querySelectorAll('.buy-card').forEach(card => card.addEventListener('click', () => {
+            if (card.dataset.armor) buyArmor(); else buyPick(parseInt(card.dataset.w, 10));
+        }));
+        queueThumbs(list);
+    } else {
+        // Nur Zustand aktualisieren: ausgegraut? GEKAUFT-Tag? (Listener bleiben bestehen)
+        for (const i of BUY_WEAPONS) {
+            const card = list.querySelector(`.buy-card[data-w="${i}"]`);
+            if (!card) continue;
+            const c = WEAPON_CONFIGS[i];
+            const price = st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
+            const owned = slots.includes(i);
+            card.classList.toggle('buy-off', !st.canBuy || owned || (st.money || 0) < price);
+            setBuyTag(card, owned);
+        }
+        const armorCard = list.querySelector('.buy-card[data-armor="1"]');
+        const armorFull = (st.armor || 0) >= 100 && st.helmet;
+        if (armorCard) {
+            armorCard.classList.toggle('buy-off', !st.canBuy || armorFull || (st.money || 0) < (st.armorPrice || 0));
+            setBuyTag(armorCard, armorFull);
+        }
+    }
     const foot = el.querySelector('.buy-foot');
     if (foot) foot.textContent = 'Taste 1–6 = Waffe · 7 = Weste · G = Waffe ablegen · B schließt';
-    queueThumbs(el);
+}
+function setBuyTag(card, on) {
+    const tag = card.querySelector('.buy-tag');
+    if (on && !tag) {
+        const d = document.createElement('div');
+        d.className = 'buy-tag'; d.textContent = 'GEKAUFT';
+        card.appendChild(d);
+    } else if (!on && tag) tag.remove();
 }
 function openBuyMenu() {
     if (buyOpen || !hasEntered || !weapon) return;
