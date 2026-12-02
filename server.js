@@ -250,7 +250,8 @@ const RECONNECT_GRACE_SEC = Number(process.env.RECONNECT_GRACE_SEC);
 const RECONNECT_GRACE_MS = Math.max(0, Number.isFinite(RECONNECT_GRACE_SEC) ? RECONNECT_GRACE_SEC : 90) * 1000;
 const reconnectCache = new Map();          // nameKey|token -> { money, armor, helmet, loadout, at }
 const RECONNECT_CACHE_MAX = 256;            // harte Obergrenze gegen Namens-/Token-Spam
-let freshMatchSocket = null;               // Auto-Start nach leerem Server: nur dieser Socket darf noch als Reconnect gelten
+let freshMatchSocket = null;               // Auto-Start nach leerem Server: dieser Socket entscheidet, ob das Match weiterläuft
+const pendingRestores = new Map();          // socketId -> { rkey, saved }: wartet auf die Entscheidung des ersten Sockets
 const clampMoney = (v) => Math.max(0, Math.min(MONEY_MAX, Math.round(Number(v) || 0)));
 const buyPrice = (w) => (isTeamMode() ? (WEAPONS[w] ? WEAPONS[w].price : 0) : 0);
 
@@ -284,6 +285,31 @@ function buyStatePayload(p) {
 function emitBuyState(id) {
     const p = players[id], s = sockets.get(id);
     if (p && s) s.emit('buyState', buyStatePayload(p));
+}
+
+// Reconnect-Stand auf einen Spieler anwenden (Geld, Weste, Helm, Loadout).
+function applyReconnect(me, saved, socketId) {
+    me.money = clampMoney(saved.money);
+    me.armor = Math.max(0, Math.min(ARMOR_MAX, Math.round(saved.armor || 0)));
+    me.helmet = !!saved.helmet;
+    setLoadoutSlots(me, saved.loadout || [null, null]);
+    resetCombatState(me);
+    console.log('Reconnect übernommen:', me.name || socketId, '| Geld', me.money, '| Slots', JSON.stringify(loadoutSlots(me)));
+    const s = sockets.get(socketId);
+    if (s) s.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld und Loadout übernommen' });
+    emitBuyState(socketId);
+}
+
+// Wartende Reconnects anwenden, nachdem der erste Socket entschieden hat, dass das Match weiterläuft.
+function applyPendingReconnects() {
+    for (const [sid, entry] of pendingRestores) {
+        const p = players[sid];
+        if (!p || !p.nameSet || !sockets.has(sid)) continue;
+        if (!reconnectCache.has(entry.rkey) || Date.now() - entry.saved.at > RECONNECT_GRACE_MS) continue;
+        applyReconnect(p, entry.saved, sid);
+        reconnectCache.delete(entry.rkey);
+    }
+    pendingRestores.clear();
 }
 function addMoney(id, amount) {
     const p = players[id];
@@ -745,7 +771,7 @@ function endRound(winner, reason) {
     for (const id of humanIds()) emitBuyState(id);   // offenes Menü: Runde vorbei = KAUFPAUSE/neues Geld
 }
 function startMode(mode, keepReconnect = false) {
-    if (!keepReconnect) { reconnectCache.clear(); freshMatchSocket = null; }   // neues Match: alte Reconnect-Stände verfallen
+    if (!keepReconnect) { reconnectCache.clear(); freshMatchSocket = null; pendingRestores.clear(); }   // neues Match: alte Reconnect-Stände verfallen
     currentMode = mode;
     clearDrops();                       // Positionen der alten Karte sind hier wertlos
     obj.phase = mode === 'dm' ? 'idle' : 'nolayout'; obj.roundNo = 0; obj.scoreT = 0; obj.scoreCT = 0; obj.winner = null; obj.noRespawn = false; obj.bomb = null; obj.hostages = []; obj.prog = null;
@@ -924,6 +950,7 @@ io.on('connection', (socket) => {
             me.name = name;
             me.nameSet = true;
             me.clientToken = token;
+            pendingRestores.delete(socket.id);
             // Server-autoritativ: Ein Reconnect bekommt den zuletzt vom Server gehaltenen Zustand,
             // nicht das, was der Client behauptet. Nur innerhalb der Gnadenfrist.
             const rkey = token ? nameKey(name) + '|' + token : '';
@@ -931,26 +958,26 @@ io.on('connection', (socket) => {
             const pendingStart = freshMatchSocket;
             const pendingOwner = pendingStart === socket.id;
             let restored = false;
-            // Jeder gültige Name+Token darf innerhalb der Gnadenfrist zurückkehren – auch wenn ein
-            // Mitspieler sich vorher benannt hat. Der erste erfolgreiche Restore beendet die
-            // "erster Socket entscheidet"-Phase, damit weitere Reconnects ebenfalls zählen.
             if (saved && Date.now() - saved.at <= RECONNECT_GRACE_MS) {
-                me.money = clampMoney(saved.money);
-                me.armor = Math.max(0, Math.min(ARMOR_MAX, Math.round(saved.armor || 0)));
-                me.helmet = !!saved.helmet;
-                setLoadoutSlots(me, saved.loadout || [null, null]);
-                resetCombatState(me);
-                reconnectCache.delete(rkey);
-                restored = true;
-                if (pendingStart) freshMatchSocket = null;
-                console.log('Reconnect übernommen:', name, '| Geld', me.money, '| Slots', JSON.stringify(loadoutSlots(me)));
-                socket.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld und Loadout übernommen' });
-                emitBuyState(socket.id);
+                if (pendingStart && !pendingOwner) {
+                    // Der erste Socket nach einem leeren Server hat noch nicht entschieden. Nicht
+                    // sofort in ein mögliches neues Match hineinrestaurieren, sondern warten.
+                    pendingRestores.set(socket.id, { rkey, saved });
+                } else {
+                    applyReconnect(me, saved, socket.id);
+                    reconnectCache.delete(rkey);
+                    restored = true;
+                    if (pendingStart) {
+                        freshMatchSocket = null;   // Match läuft weiter: wartende Mitspieler auch übernehmen
+                        applyPendingReconnects();
+                    }
+                }
             }
             // Nur der erste Socket nach einem leeren Server darf alte Stände verwerfen, wenn er
             // selbst nichts wiederherstellen konnte (echtes neues Match).
             if (pendingStart && pendingOwner && !restored) {
                 reconnectCache.clear();
+                pendingRestores.clear();
                 freshMatchSocket = null;
             }
             io.emit('playerNameUpdate', { id: socket.id, name });
@@ -1310,8 +1337,6 @@ io.on('connection', (socket) => {
     socket.on('disconnect', () => {
         console.log('Getrennt:', socket.id);
         sockets.delete(socket.id);
-        // Der erste Socket nach leerem Server ist weg, ohne sich benannt zu haben: Andere dürfen wieder.
-        if (freshMatchSocket === socket.id) freshMatchSocket = null;
         const gone = players[socket.id];
         if (gone && !gone.isBot && gone.nameSet) {
             const rkey = gone.clientToken ? nameKey(gone.name) + '|' + gone.clientToken : '';
@@ -1324,6 +1349,12 @@ io.on('connection', (socket) => {
         }
         if (players[socket.id]) clearTimeout(players[socket.id].deadTimer);
         delete players[socket.id];
+        pendingRestores.delete(socket.id);
+        // Der erste Socket nach leerem Server ist weg, ohne entschieden zu haben: Wartende dürfen übernehmen.
+        if (freshMatchSocket === socket.id) {
+            freshMatchSocket = null;
+            applyPendingReconnects();
+        }
         if (!humanIds().length) removeBots(); else updateBotHost();
         if (mapVote) { delete mapVote.votes[socket.id]; io.emit('mapVoteUpdate', votePayload()); }
         io.emit('playerDisconnected', socket.id);
