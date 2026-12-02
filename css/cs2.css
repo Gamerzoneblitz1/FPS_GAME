@@ -511,6 +511,10 @@ body.touch #xp-wrap{position:fixed;left:var(--tb-hud-x);top:98px;bottom:auto;tra
 body.touch #xp-top{font-size:10px;letter-spacing:.12em;gap:8px;color:rgba(232,237,242,.82)}
 body.touch #xp-bar{height:3px}
 
+/* ---- Karten-Abstimmung am Handy: unter die XP-Leiste, damit beides lesbar bleibt ---- */
+/* Das Fenster wird per Inline-Style auf top:90px gesetzt, deshalb !important. */
+body.touch .cs-vote-panel{top:132px !important}
+
 /* ---- Linkshänder-Layout (Stick rechts): HUD-Spalte auf die andere Seite ---- */
 body.touch.lefty #hud-bl .hud-row:nth-child(4),
 body.touch.lefty #hud-bl .hud-row:nth-child(3),
