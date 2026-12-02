@@ -514,14 +514,39 @@ body.touch #xp-bar{height:3px}
 /* ---- Karten-Abstimmung am Handy: unter die XP-Leiste, damit beides lesbar bleibt ---- */
 /* Das Fenster wird per Inline-Style auf top:90px gesetzt, deshalb !important. */
 body.touch .cs-vote-panel{top:132px !important}
+/* Hochformat: Höhe deckeln, damit die HUD-Werte unten (Munition/Spritze/Leben) frei bleiben. */
+@media (orientation: portrait){
+  body.touch .cs-vote-panel{max-height:calc(100vh - 460px);overflow-y:auto;-webkit-overflow-scrolling:touch}
+}
+/* Kleine Hochformat-Screens (z. B. 360x640): kompakter, damit lange Kartenlisten ohne Scrollen passen. */
+@media (orientation: portrait) and (max-height: 700px){
+  body.touch .cs-vote-panel{padding:6px 10px !important;font-size:12px !important}
+  body.touch .cs-vote-panel .vh{font-size:12px !important;margin-bottom:4px !important}
+  body.touch .cs-vote-panel [data-id]{padding:3px 6px !important;margin:2px 0 !important;font-size:12px !important}
+}
+/* Solange abgestimmt wird, weichen Kill-Feed und Stick-Chip dem Fenster. */
+body.touch.vote-open #kill-feed,body.touch.vote-open #move-state{opacity:0;pointer-events:none}
 
 /* ---- ... und im Querformat schmal an den linken Rand, damit die Werkzeugleiste tippbar bleibt ---- */
 @media (orientation: landscape){
   body.touch .cs-vote-panel{top:128px !important;left:12px !important;right:auto !important;transform:none !important;
-    min-width:0 !important;width:min(300px,42vw) !important;padding:6px 10px !important;font-size:12px !important}
-  body.touch .cs-vote-panel .vh{margin-bottom:4px !important;font-size:12px !important}
-  body.touch .cs-vote-panel [data-id]{padding:3px 6px !important;margin:2px 0 !important;font-size:12px !important}
+    min-width:0 !important;width:min(300px,46vw) !important;padding:6px 10px !important;font-size:12px !important;
+    column-count:2;column-gap:8px}
+  body.touch .cs-vote-panel .vh{margin-bottom:4px !important;font-size:12px !important;column-span:all}
+  body.touch .cs-vote-panel [data-id]{padding:3px 6px !important;margin:0 0 2px !important;font-size:12px !important;
+    break-inside:avoid}
 }
+/* Sehr flaches Querformat (z. B. 568x320): drei Spalten, damit das Fenster über dem Stick bleibt. */
+@media (orientation: landscape) and (max-height: 340px){
+  body.touch .cs-vote-panel{column-count:2;font-size:10px !important;padding:4px 6px !important;width:min(240px,46vw) !important;line-height:1.25}
+  body.touch .cs-vote-panel .vh{font-size:9.5px !important;margin-bottom:1px !important;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.touch .cs-vote-panel [data-id]{font-size:10px !important;padding:1px 4px !important;margin:0 0 1px !important;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  body.touch .cs-vote-panel [data-id] span{display:none}
+}
+
+/* ---- Kill-Feed am Handy: links unter die XP-Leiste, weg von Werkzeugleiste und Nachladen ---- */
+body.touch #kill-feed{top:128px;left:10px;right:auto;align-items:flex-start}
 
 /* ---- Linkshänder-Layout (Stick rechts): HUD-Spalte auf die andere Seite ---- */
 body.touch.lefty #hud-bl .hud-row:nth-child(4),

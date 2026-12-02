@@ -2270,13 +2270,14 @@ function showVote(v) {
     const keep = voteState && voteState.myVote;
     voteState = { endAt: performance.now() + (v.leftMs || 0), options: v.options, myVote: keep, modeName: v.nextModeName || '' };
     u.v.style.display = 'block';
+    document.body.classList.add('vote-open');
     u.v.innerHTML = '<div class="vh" style="color:#0ff;margin-bottom:8px;font-weight:bold"></div>' + v.options.map((o, i) =>
         '<div data-id="' + esc(o.id) + '" style="padding:6px 8px;margin:4px 0;border-radius:6px;cursor:pointer;background:' + (voteState.myVote === o.id ? 'rgba(0,255,153,.25)' : 'rgba(255,255,255,.07)') + '">' +
         '[' + (7 + i) + '] ' + esc(o.name) + ' <span style="float:right;color:#7fe">' + ((v.counts && v.counts[o.id]) || 0) + '</span></div>').join('');
     u.v.querySelectorAll('[data-id]').forEach(el => el.addEventListener('click', () => castVote(el.dataset.id)));
     updateRoundUi();
 }
-function hideVote() { voteState = null; if (roundUi) roundUi.v.style.display = 'none'; }
+function hideVote() { voteState = null; document.body.classList.remove('vote-open'); if (roundUi) roundUi.v.style.display = 'none'; }
 function castVote(id) {
     if (!voteState || !voteState.options.some(o => o.id === id)) return;
     voteState.myVote = id;
