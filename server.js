@@ -844,7 +844,7 @@ io.on('connection', (socket) => {
     if (isTeamMode()) {
         assignTeams();
         const sp = teamSpawnPos(players[socket.id]);
-        if (sp) Object.assign(players[socket.id], sp);
+        if (sp) Object.assign(players[socket.id], { x: sp.x, y: sp.y + 2, z: sp.z });   // +2 = Kamerahöhe beim Beitritt
     }
 
     socket.emit('mapInfo', mapInfoPayload());

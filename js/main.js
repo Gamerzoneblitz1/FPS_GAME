@@ -52,7 +52,7 @@ let botHost = null, botBoundsTop = 100, botBoundsH = 200;
 const _botN = new THREE.Vector3();
 const isBotId = (id) => typeof id === 'string' && id.startsWith('bot_');
 // ---- Spielmodi (Deathmatch / Bombe / Rettung), Zustand kommt vom Server, Anzeige in modes.js ----
-let modes = null, modeLayoutSent = false, respawnBlocked = false, curModeId = 'dm';
+let modes = null, respawnBlocked = false, curModeId = 'dm';
 const playerTeams = {};
 function ensureModes() {
     if (modes) return modes;
@@ -695,7 +695,7 @@ function init() {
         serverMapId = d.id;
         curModeId = d.mode || 'dm';
         ensureModes().setLayout(null);
-        modeLayoutSent = false; respawnBlocked = false;
+        respawnBlocked = false;
         if (d.modeName) showNotice('Modus: ' + d.modeName);
         if (botHost) botHost.resetAll();
         switchMap(d.id);
@@ -925,6 +925,7 @@ const _pRight = new THREE.Vector3();
 const _pUp = new THREE.Vector3();
 function handleShooting() {
     if (isDead) return;
+    if (buyOpen) return;                       // auch Gamepad/Touch-Feuerbutton schiesst im Kaufmenü nicht
     if (!controls.isLocked && !touchActive) return;
 
     const fired = weapon.shoot();
