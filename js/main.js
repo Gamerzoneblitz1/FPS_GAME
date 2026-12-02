@@ -246,6 +246,21 @@ const lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 // Touch: aus Stick-Gesten abgeleitet (Sprint = ganz nach vorne, Ducken = ganz nach hinten)
 let touchSprint = false, touchCrouch = false, touchMoveScale = 1;
 
+// Kurze HUD-Einblendung "Sprint" / "Ducken", sobald eine Geste das auslöst
+let moveStateShown = '';
+function syncMoveStateUi() {
+    const el = document.getElementById('move-state');
+    if (!el) return;
+    const kind = touchCrouch ? 'crouch' : (touchSprint ? 'sprint' : '');
+    if (kind === moveStateShown) return;
+    moveStateShown = kind;
+    el.classList.toggle('crouch', kind === 'crouch');
+    el.classList.toggle('sprint', kind === 'sprint');
+    el.classList.toggle('show', !!kind);
+    if (kind === 'crouch') el.textContent = 'Ducken';
+    else if (kind === 'sprint') el.textContent = 'Sprint';
+}
+
 // Touch-Einstellungen sofort auf die Oberfläche anwenden (Knopfgröße/-deckkraft, Linkshänder)
 function applyTouchSettings() {
     const root = document.documentElement;
@@ -262,6 +277,7 @@ function resetTouchInput() {
     touchMoveScale = 1;
     joystickTouchId = null;
     lookTouchId = null;
+    syncMoveStateUi();
     const knob = document.getElementById('joystick-knob');
     if (knob) knob.style.transform = 'translate(-50%, -50%)';
 }
@@ -367,7 +383,28 @@ function updateAdaptiveQuality(time) {
 
 // ---------- Gamepad / Bluetooth-Controller ----------
 const PAD_DIR = { f: false, b: false, l: false, r: false };
-let padPrev = [], padFire = false, padJump = false, padAim = false, padScore = false;
+let padPrev = [], padFire = false, padJump = false, padAim = false, padScore = false, padWasActive = false;
+
+// Controller weg (oder Menü offen): ALLE vom Pad gesetzten Zustænde lösen, sonst bleiben
+// Sprint, Ducken, Lauftempo, Sprung und Scoreboard hängen.
+function releasePadInput() {
+    ['f', 'b', 'l', 'r'].forEach(k => setPadDir(k, false));
+    if (padFire) fireHeld = false;
+    if (padAim && weapon) weapon.setAiming(false);
+    if (padJump) spaceHeld = false;
+    padFire = padJump = padAim = false;
+    padPrev = [];
+    padWasActive = false;
+    touchSprint = false;
+    touchCrouch = false;
+    touchMoveScale = 1;
+    if (padScore) {
+        padScore = false;
+        const lb = document.getElementById('leaderboard');
+        if (lb) lb.style.display = 'none';
+    }
+    syncMoveStateUi();
+}
 function padPressed(gp, i) { const b = gp.buttons[i]; return !!b && (b.pressed || b.value > 0.5); }
 function padEdge(gp, i) { const now = padPressed(gp, i); const was = !!padPrev[i]; padPrev[i] = now; return now && !was; }
 function setPadDir(k, on) {
@@ -381,32 +418,30 @@ function pollGamepad(delta) {
     let gp = null;
     const pads = navigator.getGamepads();
     for (const p of pads) { if (p && p.connected) { gp = p; break; } }
-    if (!gp) {
-        ['f', 'b', 'l', 'r'].forEach(k => setPadDir(k, false));
-        if (padFire) fireHeld = false;
-        if (padAim && weapon) weapon.setAiming(false);
-        padFire = padAim = false;
-        return;
-    }
+    if (!gp) { releasePadInput(); return; }
     const pauseOpen = renderBlocked;
     const playing = hasEntered && !isDead && !pauseOpen && !buyOpen && (touchActive || controls.isLocked);
-    if (!playing) {
-        ['f', 'b', 'l', 'r'].forEach(k => setPadDir(k, false));
-        if (padFire) fireHeld = false;
-        if (padAim && weapon) weapon.setAiming(false);
-        padFire = padAim = false;
-        padPrev = [];
-        return;
-    }
+    if (!playing) { releasePadInput(); return; }
 
     const dz = 0.24;
     const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0;
     setPadDir('f', ay < -dz); setPadDir('b', ay > dz);
     setPadDir('l', ax < -dz); setPadDir('r', ax > dz);
-    const mag = Math.hypot(ax, ay);
-    if (mag > dz) touchMoveScale = Math.min(1, mag);
-    touchSprint = padPressed(gp, 10) || (ay < -0.92 && Math.abs(ax) < 0.4); // L3 oder Stick ganz vorne
-    touchCrouch = padPressed(gp, 1) || padPressed(gp, 11);                // B / R3
+    // Nur eingreifen, solange der Controller wirklich benutzt wird - ein bloß verbundenes,
+    // unbenutztes Pad würde sonst jede Frame die Stick-Gesten am Touchscreen überschreiben.
+    const padActive = Math.hypot(ax, ay) > dz || Math.abs(gp.axes[2] || 0) > 0.2 || Math.abs(gp.axes[3] || 0) > 0.2 ||
+        gp.buttons.some(b => b && (b.pressed || b.value > 0.2));
+    if (padActive) {
+        const mag = Math.hypot(ax, ay);
+        if (mag > dz) touchMoveScale = Math.min(1, mag);
+        touchSprint = padPressed(gp, 10) || (ay < -0.92 && Math.abs(ax) < 0.4); // L3 oder Stick ganz vorne
+        touchCrouch = padPressed(gp, 1) || padPressed(gp, 11) || (ay > 0.92 && Math.abs(ax) < 0.4); // B / R3 / Stick ganz hinten
+    } else if (padWasActive) {
+        // Controller wieder losgelassen: Geste beenden, aber den Touchscreen in Ruhe lassen
+        touchSprint = false; touchCrouch = false; touchMoveScale = 1;
+    }
+    padWasActive = padActive;
+    syncMoveStateUi();
 
     // Umsehen mit dem rechten Stick
     const rx = gp.axes[2] || 0, ry = gp.axes[3] || 0;
@@ -1324,6 +1359,7 @@ function setupTouchControls() {
             touchMoveScale = 0.45 + 0.55 * mag;
             touchSprint = ny <= -0.82 && Math.abs(nx) <= 0.6;
             touchCrouch = ny >= 0.88 && Math.abs(nx) <= 0.45;
+            syncMoveStateUi();
         }
         e.preventDefault();
     }, { passive: false });
@@ -1334,6 +1370,7 @@ function setupTouchControls() {
         moveForward = moveBackward = moveLeft = moveRight = false;
         touchSprint = touchCrouch = false;
         touchMoveScale = 1;
+        syncMoveStateUi();
     }
 
     joystickZone.addEventListener('touchend', (e) => {

@@ -355,6 +355,17 @@
         /* Touch-Tab nur auf Touch-Geräten zeigen */
         body:not(.touch) .st-tab-touch { display: none; }
 
+        /* --- Kurze Anzeige, wenn der Stick Sprint oder Ducken auslöst --- */
+        #move-state { position: fixed; left: 50%; top: calc(50% + 46px); transform: translate(-50%, 6px);
+            z-index: 6; padding: 4px 12px; border-radius: 2px; opacity: 0; pointer-events: none;
+            background: rgba(8,10,12,0.74); border: 1px solid rgba(255,255,255,0.16);
+            font-family: var(--cs-font, monospace); font-size: 11px; font-weight: 600; letter-spacing: 0.24em;
+            color: #dff3ff; text-transform: uppercase; white-space: nowrap;
+            transition: opacity 0.12s ease-out, transform 0.12s ease-out; }
+        #move-state.show { opacity: 0.94; transform: translate(-50%, 0); }
+        #move-state.sprint { border-color: rgba(140,198,63,0.55); color: #dcf0c2; }
+        #move-state.crouch { border-color: rgba(124,192,232,0.55); color: #c3e2f6; }
+
         /* --- Touch Controls (Handy/Tablet) --- */
         :root{
             /* Groessen skalieren mit Breite UND Hoehe, damit im Querformat nichts zulaeuft */
@@ -801,6 +812,7 @@
     <div id="levelup-banner"><div class="lu-title">LEVEL UP!</div><div class="lu-level"></div><div class="lu-unlocks"></div></div>
     <div id="scope-overlay"><div class="scope-ring"></div><div class="scope-h"></div><div class="scope-v"></div><div class="scope-dot"></div></div>
     <div id="reset-hold">RESET<div id="reset-hold-bar"><div id="reset-hold-fill"></div></div></div>
+    <div id="move-state"></div>
     <div id="map-title">MIRAGE</div>
     <div id="own-name-display"></div>
 
