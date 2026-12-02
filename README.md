@@ -78,7 +78,7 @@ Im Team-Modus (Bombplant/Rettungsmission):
 - Rundenausgang: **3.250 $** Sieg / **1.400 $** Niederlage
 - Bombe legen oder entschärfen: je **300 $**
 - Kevlar + Helm: **1.000 $**
-- Kaufzeit: **25 Sekunden** am eigenen Spawn; wer tot ist, kauft für die nächste Runde
+- Kaufzeit: **25 Sekunden** ab Rundenstart, nur in der Kaufzone am eigenen Spawn; wer tot ist, kauft für die nächste Runde
 - Tod entfernt Weste, Helm und Loadout; Waffen bleiben am Boden liegen
 
 Deathmatch bleibt gratis, damit niemand ohne Waffe festsitzt. Der Server prüft Waffe, Munition, Nachladen, Feuerrate und Treffer selbst.

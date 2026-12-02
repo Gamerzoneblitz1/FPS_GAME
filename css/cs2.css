@@ -27,6 +27,15 @@ button,input,select,textarea,kbd{font-family:var(--cs-font)!important}
 #crosshair.hit .ch-stroke{stroke:#ff4d4d!important}
 #crosshair.hit .ch-fill{fill:#ff4d4d!important}
 
+/* ---------------- Trefferanzeige (Hitmarker) ---------------- */
+#hitmarker{position:absolute;left:50%;top:calc(50% + 30px);transform:translateX(-50%);z-index:3;
+  pointer-events:none;font-family:var(--cs-font);text-align:center;opacity:0;
+  transition:opacity .12s;text-shadow:0 0 6px #000}
+#hitmarker.show{opacity:1}
+#hitmarker b{font-size:20px;color:#fff;letter-spacing:1px}
+#hitmarker span{display:block;font-size:10px;letter-spacing:2px;color:#ffd34a;font-weight:800}
+#hitmarker.head b{color:#ffd34a}
+
 /* ---------------- HUD unten links: Leben ---------------- */
 #hud-bl{left:26px;bottom:20px;gap:0}
 #hud-bl .hud-icon{display:none}

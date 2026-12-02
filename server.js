@@ -943,8 +943,12 @@ io.on('connection', (socket) => {
                 socket.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld und Loadout übernommen' });
                 emitBuyState(socket.id);
             }
-            if (pendingStart && !restored) reconnectCache.clear();   // neues Match: andere/alte Stände verfallen
-            if (pendingStart) freshMatchSocket = null;
+            // Nur der erste Socket nach einem leeren Server entscheidet, ob das alte Match weiterläuft.
+            // Ein setName eines Mitspielers darf dessen Reconnect-Stand nicht vorher löschen.
+            if (pendingStart && pendingOwner) {
+                if (!restored) reconnectCache.clear();   // neues Match: andere/alte Stände verfallen
+                freshMatchSocket = null;
+            }
             io.emit('playerNameUpdate', { id: socket.id, name });
             broadcastLeaderboard();
         }

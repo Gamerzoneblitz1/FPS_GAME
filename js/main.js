@@ -2046,7 +2046,7 @@ function renderBuyMenu() {
                 if (card.dataset.armor) buyArmor();
                 else if (card.dataset.w) buyPick(parseInt(card.dataset.w, 10));
                 else if (card.dataset.knife) showNotice('Messer ist immer dabei');
-                else if (card.dataset.nade) showNotice('Grenaten sind noch nicht im Spiel');
+                else if (card.dataset.nade) showNotice('Granaten sind noch nicht im Spiel');
             });
         });
         queueThumbs(cols);
