@@ -315,7 +315,7 @@ function init() {
 
     if (isTouchDevice) {
         const hint = document.getElementById('controls-hint');
-        if (hint) hint.innerText = 'Linker Stick = Bewegen | Rechte Bildschirmhälfte ziehen = Umsehen | 🔫 Feuern | ⇄ Waffe | ◎ Zielen | Tippen zum Starten';
+        if (hint) hint.innerText = 'Linker Stick = Bewegen | Rechte Bildschirmhälfte ziehen = Umsehen | 🔫 Feuern | ⇄ Waffe | ◎ Zielen | 🔍 Waffe ansehen | Tippen zum Starten';
         document.getElementById('touch-controls').style.display = 'block';
         setupTouchControls();
     } else {
@@ -1210,6 +1210,15 @@ function setupTouchControls() {
     if (btnSwitch) {
         btnSwitch.addEventListener('touchstart', (e) => {
             weapon.switchNext(); // Touch hat keine Zahlentasten -> zyklisch durchwechseln
+            e.preventDefault();
+        }, { passive: false });
+    }
+
+    // Waffe ansehen: auf dem Handy gibt es keine F-Taste, darum ein eigener Knopf
+    const btnInspect = document.getElementById('btn-inspect');
+    if (btnInspect) {
+        btnInspect.addEventListener('touchstart', (e) => {
+            if (hasEntered && !isDead && !buyOpen) weapon.inspect();
             e.preventDefault();
         }, { passive: false });
     }
