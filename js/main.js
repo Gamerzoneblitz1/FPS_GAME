@@ -641,6 +641,7 @@ function init() {
     document.addEventListener('keydown', (e) => onKeyChange(e.keyCode, true));
     document.addEventListener('keyup', (e) => onKeyChange(e.keyCode, false));
     document.addEventListener('mousedown', (e) => {
+        if (buyOpen) return;                            // Klicks im Kaufmenü dürfen keinen Schuss auslösen (Touch!) 
         if (!controls.isLocked && !touchActive) return; // Klicks auf Menü-Buttons zählen nicht
         if (e.button === 0) {
             fireHeld = true;
@@ -1352,10 +1353,10 @@ function onKeyChange(keyCode, isPressed) {
             if (isPressed && buyOpen) buyArmor();
             break;
         case 66: // B = Kaufmenü (Waffen kaufen, ablegen, Weste) - auch im Tod für die nächste Runde
-            if (isPressed && hasEntered && (buyOpen || isDead || controls.isLocked || touchActive)) { if (buyOpen) closeBuyMenu(true); else openBuyMenu(); }
+            if (isPressed && hasEntered && (buyOpen || isDead || controls.isLocked || touchActive)) { if (buyOpen) closeBuyMenu(); else openBuyMenu(); }
             break;
         case 27: // ESC schließt das Kaufmenü (die Maus ist dort schon frei)
-            if (isPressed && buyOpen) closeBuyMenu(true);
+            if (isPressed && buyOpen) closeBuyMenu();
             break;
     }
 }
@@ -1925,14 +1926,14 @@ function openBuyMenu() {
     renderBuyMenu();
     socket.emit('requestBuyState');   // Kaufzone/Kaufzeit können sich seit dem letzten Stand geändert haben
 }
-// relock = true nur bei bewusst geschlossenem Menü (Taste B, ✕); nach Tod/Kartenwechsel bleibt die Maus frei
-function closeBuyMenu(relock = false) {
+function closeBuyMenu() {
     const hadCursor = buyCursor;
     buyCursor = false;
     buyOpen = false;
     const el = document.getElementById('buy-menu');
     if (el) el.style.display = 'none';
-    if (relock && hadCursor && hasEntered && !isDead && !isTouchDevice && controls && !controls.isLocked) {
+    // Nur wenn das Menü die Maus freigegeben hatte und der Spieler lebt, wieder einsperren
+    if (hadCursor && !isDead && hasEntered && !isTouchDevice && controls && !controls.isLocked) {
         try { controls.lock(); } catch (e) { /* Browser verweigert den Lock: dann bleibt die Maus eben frei */ }
     }
 }
@@ -1948,8 +1949,8 @@ function buyArmor() {
 
 // ---- Tod / Respawn ----
 function enterDeadState(killerName) {
+    isDead = true;          // vor closeBuyMenu: im Tod wird die Maus nicht wieder eingesperrt
     closeBuyMenu();
-    isDead = true;
     fireHeld = false;
     resetHeld = false;
     weapon.setAiming(false);
@@ -1983,6 +1984,7 @@ function doRespawn() {
     clearInterval(respawnTimerId);
     respawnTimerId = null;
     isDead = false;
+    closeBuyMenu();                    // wer im Tod einkauft, landet nicht mit offenem Menue im Spiel
     document.getElementById('respawn-panel').style.display = 'none';
     applyLoadout();                       // die gewählten 2 Waffen gelten ab jetzt
     weapon.refillAll();                   // volle Magazine
@@ -2328,7 +2330,7 @@ function wireLoadoutUi() {
     document.getElementById('tu-close').addEventListener('click', closeTradeUp);
     document.getElementById('tu-clear').addEventListener('click', () => { tuPick = []; tuResult = null; renderTradeUp(); });
     document.getElementById('tu-go').addEventListener('click', runTradeUp);
-    document.getElementById('buy-close').addEventListener('click', () => closeBuyMenu(true));
+    document.getElementById('buy-close').addEventListener('click', closeBuyMenu);
 
     // Startbildschirm: Skins & Waffen schon vor dem Spielstart ansehen/wählen
     const nameField = document.getElementById('name-input');

@@ -598,9 +598,7 @@ const BOT_RESPAWN_MS = 3000;
 const BOT_CHAR_SKINS = [0, 57, 58, 59, 60, 61, 62, 63, 64];
 let botHostId = null;
 const isBotId = (id) => !!(players[id] && players[id].isBot);
-// Nur wirklich verbundene Menschen: eine haengende Alt-Verbindung darf weder den Bot-Host (Karten-Layout!)
-// noch den Rundenstart blockieren.
-const humanIds = () => Object.keys(players).filter(id => !players[id].isBot && sockets.has(id));
+const humanIds = () => Object.keys(players).filter(id => !players[id].isBot);
 function spawnBots() {
     if (!BOT_COUNT || Object.values(players).some(p => p.isBot)) return;
     for (let i = 0; i < BOT_COUNT; i++) {
@@ -705,6 +703,7 @@ function startRound() {
     obj.roundNo++; obj.winner = null; obj.reason = ''; obj.noRespawn = false; obj.prog = null;
     obj.phase = 'live';
     obj.liveStart = Date.now();
+    obj.buyOver = false;
     obj.liveEnds = Date.now() + MODE_ROUND_SEC[currentMode] * 1000;
     clearDrops();                       // Waffen vom letzten Kampf gehören nicht in die neue Runde
     const pos = {};
@@ -720,6 +719,7 @@ function startRound() {
     }
     io.emit('roundStart', { pos, state: modeStatePayload() });
     broadcastLeaderboard();
+    for (const id of humanIds()) emitBuyState(id);   // offenes Kaufmenü: neue Kaufzeit/Geld sofort anzeigen
 }
 function endRound(winner, reason) {
     if (obj.phase !== 'live') return;
@@ -728,6 +728,7 @@ function endRound(winner, reason) {
     if (isTeamMode()) for (const [id, p] of Object.entries(players)) if (p.team) addMoney(id, winner === p.team ? MONEY_WIN : MONEY_LOSS);
     for (const p of Object.values(players)) p.hold = false;
     broadcastMode();
+    for (const id of humanIds()) emitBuyState(id);   // offenes Menü: Runde vorbei = KAUFPAUSE/neues Geld
 }
 function startMode(mode) {
     currentMode = mode;
@@ -758,6 +759,11 @@ function modeTick(dt) {
     if (obj.phase === 'nolayout' || obj.phase === 'idle') { assignTeams(); startRound(); return; }
     if (obj.phase === 'end') { if (now >= obj.nextAt) { assignTeams(); startRound(); } return; }
     if (obj.phase !== 'live') return;
+    // Kaufzeit gerade abgelaufen: ein offen gebliebenes Kaufmenü soll das sofort sehen
+    if (!obj.buyOver && obj.liveStart && now - obj.liveStart > BUY_TIME_SEC * 1000) {
+        obj.buyOver = true;
+        for (const id of humanIds()) emitBuyState(id);
+    }
     const list = Object.entries(players);
     obj.prog = null;
 
@@ -838,7 +844,7 @@ io.on('connection', (socket) => {
     if (isTeamMode()) {
         assignTeams();
         const sp = teamSpawnPos(players[socket.id]);
-        if (sp) Object.assign(players[socket.id], { x: sp.x, y: sp.y + 2, z: sp.z });
+        if (sp) Object.assign(players[socket.id], sp);
     }
 
     socket.emit('mapInfo', mapInfoPayload());

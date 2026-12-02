@@ -738,7 +738,8 @@
         .skin-card .sc-name { font-size: 12px; font-weight: 600; line-height: 1.25; min-height: 30px; display: flex; align-items: center; justify-content: center; }
         .skin-empty { grid-column: 1 / -1; padding: 40px 10px; text-align: center; color: var(--cs-dim); font-size: 14px; }
         .inv-row.drop-bad, .inv-stage.drop-bad { outline: 2px dashed #e05555; outline-offset: -4px; }
-        #buy-menu { display: none; position: absolute; inset: 0; z-index: 35; align-items: center; justify-content: center; background: rgba(6,8,11,0.55); font-family: var(--cs-font); color: #fff; }
+        /* z-index ueber dem Respawn-Panel (36): im Tod kauft man fuer die naechste Runde */
+        #buy-menu { display: none; position: absolute; inset: 0; z-index: 38; align-items: center; justify-content: center; background: rgba(6,8,11,0.55); font-family: var(--cs-font); color: #fff; }
         .buy-box { width: min(980px, 96vw); background: rgba(14,16,20,0.96); border: 1px solid var(--cs-line); padding: 14px 18px 12px; }
         .buy-head { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
         .buy-title { font-size: 20px; font-weight: 800; letter-spacing: 4px; }
