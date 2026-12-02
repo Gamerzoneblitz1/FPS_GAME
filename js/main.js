@@ -53,6 +53,7 @@ const _botN = new THREE.Vector3();
 const isBotId = (id) => typeof id === 'string' && id.startsWith('bot_');
 // ---- Spielmodi (Deathmatch / Bombe / Rettung), Zustand kommt vom Server, Anzeige in modes.js ----
 let modes = null, respawnBlocked = false, curModeId = 'dm';
+let showLockProblem = () => {};   // Hinweis "Maus konnte nicht erfasst werden" (wird im Desktop-Zweig gesetzt)
 const playerTeams = {};
 function ensureModes() {
     if (modes) return modes;
@@ -522,7 +523,6 @@ function init() {
     controls = new THREE.PointerLockControls(camera, document.body);
 
     const instructions = document.getElementById('instructions');
-    let showLockProblem = () => {}; // wird weiter unten (Desktop-Zweig) gesetzt
     // Name abfragen bevor man das Spiel betritt
     function enterGame() {
         if (mapLoading) return; // Karte lädt noch
@@ -1973,7 +1973,7 @@ function enterDeadState(killerName) {
 }
 
 const respawnLocked = () => respawnBlocked || !!(modes && modes.active && modes.state.noRespawn && modes.state.phase === 'live');
-function doRespawn() {
+function doRespawn(fromClick = false) {
     if (!isDead) return;
     if (respawnLocked()) {                // Bombenmodus: nach dem Legen gibt es bis zur nächsten Runde keinen Respawn
         const c = document.getElementById('respawn-count');
@@ -1991,7 +1991,15 @@ function doRespawn() {
     weapon.refillAll();                   // volle Magazine
     weapon.setAiming(false);
     socket.emit('respawnReady');          // Server: ab jetzt wieder treffbar (nach kurzem Spawn-Schutz)
-    if (!isTouchDevice) controls.lock();  // Klick auf den Button = Nutzeraktion, Maus wird wieder gefangen
+    if (isTouchDevice) return;
+    if (fromClick) {
+        // Klick auf RESPAWN = Nutzeraktion, die Maus darf wieder eingesperrt werden
+        try { controls.lock(); } catch (e) { showLockProblem(); }
+    } else {
+        // Auto-Respawn (Timer/Rundenstart) ist KEINE Nutzeraktion: Chromium verweigert den Lock
+        // und wirft dabei einen JS-Fehler. Stattdessen der bekannte WEITER-Hinweis.
+        showLockProblem();
+    }
 }
 
 // andere Spieler: unsichtbar + nicht treffbar, solange sie auf den Respawn warten (Layer 1 wird vom Schuss-Raycast ignoriert)
