@@ -1,5 +1,5 @@
 // Service Worker: macht das Spiel installierbar. Netzwerk zuerst (immer aktuelle Version), Cache nur als Rückfall.
-const CACHE = 'cs2-web-v3';
+const CACHE = 'cs2-web-v4';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
     e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
