@@ -226,8 +226,11 @@ function setScreen(name) {
         if (go && go.classList.contains('starting')) {
             go.classList.remove('starting');
             go.disabled = false;
-            const sub = go.querySelector('.cs2-go-sub');
-            if (sub) sub.textContent = 'Deathmatch oder Bombenmodus';
+            const sub = $('cs2-go-sub');
+            if (sub) {
+                const cur = playlists.find((x) => x.mapId === selection.mapId && x.mode === selection.mode);
+                sub.textContent = cur ? `${cur.mapName.toUpperCase()} · ${cur.modeName}` : 'AUSWAHL';
+            }
         }
     }
     currentScreen = name;
