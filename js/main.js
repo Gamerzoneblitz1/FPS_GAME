@@ -249,6 +249,17 @@ let renderBlocked = false;                 // true, solange eine Vollbild-Oberfl
 const RESPAWN_AUTO_SECONDS = 12;
 let progressSaveTimer = null;
 let progressSynced = false; // true, sobald der Server den Spielstand abgeglichen hat
+// Testaccount-Abfrage: Das Menü-Inventar zeigt alle Skins (inklusive StatTrak™)
+// auch ohne vorherigen Spielstart. Eine Antwort pro Name reicht.
+let testAccountPending = '';
+function requestTestAccount(name) {
+    const key = prog.nameKey(name);
+    if (!key || !socket.connected || testAccountPending === key) return;
+    testAccountPending = key;
+    socket.emit('checkTestAccount', key);
+    // Alte Server ohne diesen Event dürfen die Prüfung nicht dauerhaft blockieren.
+    setTimeout(() => { if (testAccountPending === key) testAccountPending = ''; }, 4000);
+}
 let levelBannerTimer = null;
 let stepTimer = 0;         // Schritt-Sound-Takt
 let wasSlidingSfx = false;
@@ -644,6 +655,8 @@ function init() {
     }, 250);
     const cs2Bridge = window.__cs2MenuBridge = window.__cs2MenuBridge || {};
     cs2Bridge.startPlaylist = startPlaylist;
+    // Das neue Menü fragt den Testaccount beim Öffnen des Inventars ab.
+    cs2Bridge.checkTestAccount = requestTestAccount;
     cs2Bridge.equipSkin = (target, id) => equipSkinTo(target, id, true);
     // StatTrak™-Zähler einer Variante fürs Skin-Detail (auch Messer).
     cs2Bridge.getStatTrak = (id, name) => statTrakGetSkin(id, name || playerName);
@@ -767,8 +780,27 @@ function init() {
 
     // Socket Events
 
+    // Testaccount schon im Menü prüfen, damit das Inventar alle Skins inklusive
+    // StatTrak™-Varianten zeigt, auch ohne vorher ein Spiel zu starten.
+    socket.on('testAccountChecked', (d) => {
+        const key = prog.nameKey(d && d.name);
+        if (!key) return;
+        if (key !== testAccountPending) return;              // Antwort zu einem alten Namen
+        testAccountPending = '';
+        const field = document.getElementById('name-input');
+        const active = (field && field.value) || prog.getLastName();
+        if (key !== prog.nameKey(active)) return;              // inzwischen anderer Name
+        // refreshProgressUI() aktualisiert über updateXpUI() bereits das neue Menü
+        // (bridge.refresh -> syncProfile); ein zusätzliches Event würde doppelt rendern.
+        if (prog.setServerTestAccount(!!d.testAccount)) refreshProgressUI();
+    });
+
     // Nach Verbindungsabbruch/Server-Neustart: Name, Spielstand und Profil erneut anmelden
+    socket.on('disconnect', () => { testAccountPending = ''; });
     socket.on('connect', () => {
+        testAccountPending = '';                              // neue Verbindung -> Prüfung darf erneut laufen
+        const field = document.getElementById('name-input');
+        requestTestAccount((field && field.value) || prog.getLastName());
         if (!hasEntered) return;
         socket.emit('setName', playerName, CLIENT_TOKEN);
         progressSynced = false;
@@ -2326,6 +2358,8 @@ function openInventory(fromLogin = false) {
     skinTarget = 'char';
     invSkin = null;
     invRarity = 'all';
+    const field = document.getElementById('name-input');
+    requestTestAccount((field && field.value) || prog.getLastName());
     document.getElementById('loadout-panel').style.display = 'block';
     renderLoadout();
     if (invPreview) invPreview.start();
@@ -2660,8 +2694,11 @@ function wireLoadoutUi() {
         renderAllPickers();
         updateXpUI();
     });
+    // Einmal pro fertig eingegebenem Namen prüfen, nicht bei jedem Tastendruck.
+    nameField.addEventListener('change', () => requestTestAccount(nameField.value));
     document.getElementById('login-loadout-btn').addEventListener('click', () => {
         prog.setActiveName(nameField.value, false);
+        requestTestAccount(nameField.value);
         openInventory(true);
     });
     renderAllPickers();

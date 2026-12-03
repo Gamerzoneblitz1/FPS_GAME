@@ -150,6 +150,18 @@ export function applyServer(s) {
     save();
 }
 
+// Der Server kann den Testaccount schon vor dem Spielstart bestätigen (z.B. beim Öffnen
+// des Inventars). Dann sofort alle Skins inklusive StatTrak™-Varianten freischalten.
+export function setServerTestAccount(on) {
+    const wasTester = serverTester;
+    serverTester = !!on;
+    if (!serverTester) return false;
+    const before = state.owned.length;
+    grantTesterSkins();
+    if (state.owned.length !== before) save();
+    return !wasTester || state.owned.length !== before;
+}
+
 export function getProgress() {
     let level = 1, rem = state.xp;
     while (rem >= xpToNext(level)) { rem -= xpToNext(level); level++; }

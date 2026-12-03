@@ -224,7 +224,15 @@ function setScreen(name) {
     const activeTab = name === 'home' ? 'play' : name;
     $$('.cs2-tab', shell || document).forEach((el) => el.classList.toggle('active', el.dataset.screen === activeTab));
 
-    if (name === 'inventory') renderInventory();
+    if (name === 'inventory') {
+        // Das Menü kann das Inventar direkt öffnen (ohne Spielstart). Dann muss der
+        // Server den Testaccount bestätigen, sonst fehlen alle Skins/StatTrak™-Varianten.
+        const b = bridge(), input = $('name-input');
+        if (b && typeof b.checkTestAccount === 'function') {
+            b.checkTestAccount((input && input.value.trim()) || prog.getLastName());
+        }
+        renderInventory();
+    }
     if (name === 'loadout') { renderLoadout(); startLoadoutPreviews(); }
     else stopLoadoutPreviews();
     if (name === 'play') renderPlay();

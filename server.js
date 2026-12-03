@@ -1032,6 +1032,14 @@ io.on('connection', (socket) => {
         if (moved.length) io.emit('botsMoved', moved);
     });
 
+    // Testaccount prüfen, ohne einen Spieler anzulegen: Menü-Inventar soll die Skins
+    // schon vor dem ersten Spielstart zeigen (TEST_ACCOUNTS kann per Env abgeschaltet werden).
+    socket.on('checkTestAccount', (rawName) => {
+        const key = nameKey(rawName);
+        if (!key) return;
+        socket.emit('testAccountChecked', { name: key, testAccount: TEST_ACCOUNTS.has(key) });
+    });
+
     // Name setzen (Client schickt direkt nach Connect)
     socket.on('setName', (rawName, clientId) => {
         const name = String(rawName).trim().slice(0, 20) || 'Player';
