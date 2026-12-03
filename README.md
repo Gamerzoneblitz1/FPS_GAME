@@ -26,7 +26,7 @@ Voraussetzungen:
 - **Node.js ≥ 18**
 - **Aktueller Browser mit WebGL** (Chrome, Edge, Firefox oder Safari)
 - **Maus + Tastatur** am Desktop; auf Touch-Geräten erscheint die Touch-Steuerung
-- Internetzugang beim ersten Laden (Three.js und der Socket.IO-Client kommen per CDN)
+- Internetzugang für den Mehrspieler-Modus (Three.js und der Socket.IO-Client liegen im Projekt unter `vendor/`)
 
 ```bash
 npm install
@@ -124,7 +124,8 @@ Auf Render Free ist das Dateisystem **nicht dauerhaft**: Ohne Upstash oder eine 
 
 ```text
 server.js            Express + Socket.IO, Wirtschaft, Runden, Bots, Spielstände
-index.html           UI, HUD und Hauptmenü; lädt Three.js/Socket.IO per CDN
+index.html           UI, HUD und Hauptmenü; lädt Three.js/Socket.IO aus vendor/
+vendor/              Three.js r128, Postprocessing-Helfer und Socket.IO-Client
 css/cs2.css          Kaufmenü- und Interface-Styles
 js/main.js           Spielstart, Render-Loop, Kaufmenü, StatTrak, Eingaben
 js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
@@ -154,8 +155,8 @@ test/stattrak.test.mjs  Node-Tests für StatTrak™-Speicher und Migration
 ## Entwicklung
 
 - Es gibt **keinen Bundler und keinen Build-Schritt**. Der Client besteht aus nativen ES-Modulen; Änderungen an `js/` oder `css/` sind nach einem Reload aktiv.
-- Three.js (r128) und der Socket.IO-Client werden im Browser über CDN geladen. Für einen komplett offlinefähigen Build müssten diese Abhängigkeiten lokal ausgeliefert werden.
-- **`npm test`** prüft den StatTrak™-Speicher pro Variante und die v1-Migration mit dem eingebauten Node-Testrunner.
+- Three.js (r128) und der Socket.IO-Client liegen unter `vendor/` und werden vom Express-Server ausgeliefert; das Spiel lädt keine Skripte von Fremd-Hosts.
+- **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration und die Fehleranzeige aus `index.html` mit dem eingebauten Node-Testrunner.
 - Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
 
 ## Credits und Lizenzen
