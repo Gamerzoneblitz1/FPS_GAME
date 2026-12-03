@@ -129,6 +129,7 @@ vendor/              Three.js r128, Postprocessing-Helfer und Socket.IO-Client
 css/cs2.css          Kaufmenü- und Interface-Styles
 js/main.js           Spielstart, Render-Loop, Kaufmenü, StatTrak, Eingaben
 js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
+js/error-box.js      Fehleranzeige: eigene Fehler mit Datei/Zeile, fremde "Script error." nur in der Konsole
 js/package.json      ESM-Marker für die Node-Tests der js/-Module
 js/weapon.js         Waffenwerte und Waffenmodelle
 js/skins.js          Skin-Katalog, Seltenheiten und Kisten

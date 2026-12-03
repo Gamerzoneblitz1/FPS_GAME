@@ -1,20 +1,12 @@
-// Permanente Node-Tests für die Fehleranzeige. Start: npm test
-// Getestet wird genau der ausgelieferte Inline-Handler: er wird aus index.html gelesen
-// und mit kleinen DOM-Stubs in einem eigenen Kontext ausgeführt.
+// Permanente Node-Tests für die Fehleranzeige (js/error-box.js). Start: npm test
+// Der ausgelieferte Handler wird in einem eigenen Kontext mit kleinen DOM-Stubs ausgeführt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const html = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
-const inline = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
-const block = inline.find((s) => s.includes('__showError'));
-assert.ok(block, 'Fehler-Handler fehlt in index.html');
-const marker = block.indexOf('// Zeigt Skript-');
-assert.ok(marker >= 0, 'Kommentar des Fehler-Handlers fehlt');
-const end = block.indexOf('})();', marker);
-assert.ok(end > marker, 'Ende des Fehler-Handlers fehlt');
-const source = block.slice(marker, end + '})();'.length);
+const source = fs.readFileSync(new URL('../js/error-box.js', import.meta.url), 'utf8');
+assert.match(source, /addEventListener\('error'/, 'Fehler-Handler fehlt in js/error-box.js');
 
 function page() {
     const box = { style: { display: '' }, textContent: '' };
@@ -30,15 +22,16 @@ function page() {
     const context = {
         window: windowStub,
         document: { getElementById: (id) => (id === 'error-box' ? box : null) },
-        console: windowStub.console
+        console: windowStub.console,
+        location: { href: 'https://example.test/' },
+        URL
     };
     vm.createContext(context);
-    vm.runInContext(source, context, { filename: 'index.html' });
+    vm.runInContext(source, context, { filename: 'js/error-box.js' });
     const fire = (type, event) => { for (const fn of handlers.get(type) || []) fn(event); };
     return {
         box,
         warnings,
-        context,
         error(props = {}) { fire('error', { target: windowStub, message: '', filename: '', lineno: 0, ...props }); },
         rejection(reason) { fire('unhandledrejection', { reason }); },
         missing(target) { fire('error', { target }); }
@@ -67,17 +60,16 @@ test('eigener Fehler erscheint mit Datei und Zeile', () => {
     assert.equal(p.box.textContent, 'Fehler: Testfehler (main.js:42)');
 });
 
-test('fehlende Spieldatei wird mit Pfad gemeldet', () => {
+test('Dateiname ohne Query-String', () => {
     const p = page();
-    p.missing({ hasAttribute: () => false, src: '/maps/kein-map.glb' });
-    assert.equal(p.box.textContent, 'Datei konnte nicht geladen werden: /maps/kein-map.glb');
+    p.error({ message: 'Test', filename: 'https://example.test/?v=1234', lineno: 7 });
+    assert.equal(p.box.textContent, 'Fehler: Test (example.test:7)');
 });
 
-test('data-optional (Fallback-Kette) bleibt still', () => {
+test('fehlende Spieldatei wird mit Pfad gemeldet', () => {
     const p = page();
-    p.missing({ hasAttribute: (name) => name === 'data-optional', src: '/maps/optional.glb' });
-    assert.equal(p.box.textContent, '');
-    assert.equal(p.box.style.display, '');
+    p.missing({ src: '/maps/kein-map.glb' });
+    assert.equal(p.box.textContent, 'Datei konnte nicht geladen werden: /maps/kein-map.glb');
 });
 
 test('unbehandelte Zurückweisung mit Fehler wird angezeigt', () => {
@@ -91,11 +83,4 @@ test('anonyme Zurückweisung "Script error." bleibt still', () => {
     p.rejection('Script error.');
     assert.equal(p.box.textContent, '');
     assert.match(p.warnings.join('\n'), /Script error\./);
-});
-
-test('window.__showError hängt weitere Zeilen an', () => {
-    const p = page();
-    p.error({ message: 'Eins', filename: 'https://example.test/a.js', lineno: 1 });
-    p.context.window.__showError('Zusatz');
-    assert.equal(p.box.textContent, 'Fehler: Eins (a.js:1)\nZusatz');
 });

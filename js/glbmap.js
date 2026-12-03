@@ -5,35 +5,15 @@
 //   3. Boden: alle Meshes sind "Boden" für den Raycast nach unten (Treppen, Rampen, Dächer, Gelände).
 //   4. Spawns: Objekte im Modell, deren Name mit "spawn" beginnt (z.B. spawn_1, spawn_ct_2) - sonst entry.spawns - sonst automatisch.
 //   5. Große Meshes werden in Kacheln zerlegt, damit Schüsse und Bodenerkennung schnell bleiben.
-// Benötigt THREE, THREE.GLTFLoader (und optional THREE.DRACOLoader) global (r128).
+// Benötigt THREE und THREE.GLTFLoader global (r128); beide kommen aus /vendor.
 
 const EYE = 2.0; // Augenhöhe im Spiel (Spawn-Höhe = Boden + EYE)
 
-function loadScript(src) {
-    return new Promise((resolve, reject) => {
-        const el = document.createElement('script');
-        el.src = src; el.onload = resolve; el.onerror = () => reject(new Error('Script nicht ladbar: ' + src));
-        document.head.appendChild(el);
-    });
-}
-
 async function loadGltf(url, onProgress) {
-    // Falls index.html den Loader nicht einbindet, hier nachladen (gleiche Version wie three.js r128)
-    if (typeof THREE.GLTFLoader !== 'function') {
-        const bases = ['https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/', 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r128/examples/js/loaders/'];
-        let lastErr;
-        for (const b of bases) {
-            try { await loadScript(b + 'GLTFLoader.js'); if (typeof THREE.GLTFLoader === 'function') { try { await loadScript(b + 'DRACOLoader.js'); } catch (e) { /* optional */ } break; } }
-            catch (e) { lastErr = e; }
-        }
-        if (typeof THREE.GLTFLoader !== 'function') throw new Error('GLTFLoader konnte nicht geladen werden' + (lastErr ? ' (' + lastErr.message + ')' : ''));
-    }
+    // Kein CDN-Fallback: externe Skripte würden Fehler wieder anonymisieren ("Script error.")
+    // und eine zweite Abhängigkeit neben /vendor einführen.
+    if (typeof THREE.GLTFLoader !== 'function') throw new Error('GLTFLoader fehlt (/vendor/GLTFLoader.js)');
     const loader = new THREE.GLTFLoader();
-    if (typeof THREE.DRACOLoader === 'function') {
-        const d = new THREE.DRACOLoader();
-        d.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.4.1/');
-        loader.setDRACOLoader(d);
-    }
     return new Promise((resolve, reject) => {
         loader.load(url, resolve, (e) => { if (e && e.lengthComputable) onProgress(Math.min(0.9, e.loaded / e.total * 0.9)); }, reject);
     });
