@@ -265,20 +265,24 @@ function buyWindow(p) {
     if (p.dead) return { ok: true };                          // im Tod für die nächste Runde kaufen
     if (!isTeamMode()) return { ok: true };                    // Deathmatch: keine Kaufzone/Zeit
     if (obj.phase !== 'live') return { ok: false, reason: 'phase' };
-    if (obj.liveStart && Date.now() - obj.liveStart > BUY_TIME_SEC * 1000) return { ok: false, reason: 'time' };
+    if (obj.liveStart && buyTimeLeftMs() <= 0) return { ok: false, reason: 'time' };
     const lay = curLayout();
     if (!lay || !p.team) return { ok: true };
     const base = p.team === 'T' ? lay.t : lay.ct;
     return base && near(p, base, BUY_ZONE_R) ? { ok: true } : { ok: false, reason: 'zone' };
 }
 
+function buyTimeLeftMs() {
+    return isTeamMode() && obj.phase === 'live' && obj.liveStart
+        ? Math.max(0, BUY_TIME_SEC * 1000 - (Date.now() - obj.liveStart)) : 0;
+}
+
 function buyStatePayload(p) {
     const win = buyWindow(p);
-    const buyLeftMs = isTeamMode() && obj.phase === 'live' && obj.liveStart ? Math.max(0, BUY_TIME_SEC * 1000 - (Date.now() - obj.liveStart)) : 0;
     return {
         money: clampMoney(p.money), armor: Math.max(0, Math.round(p.armor || 0)), helmet: !!p.helmet,
         canBuy: win.ok, reason: win.reason || '', free: !isTeamMode(),
-        buyLeftMs, dead: !!p.dead,
+        buyLeftMs: buyTimeLeftMs(), dead: !!p.dead,
         prices: WEAPONS.map((w, i) => buyPrice(i)), armorPrice: isTeamMode() ? ARMOR_PRICE : 0,
         slots: loadoutSlots(p)
     };
@@ -720,7 +724,8 @@ function modeStatePayload() {
     const p = {
         mode: currentMode, name: MODE_NAMES[currentMode], phase: obj.phase, roundNo: obj.roundNo, scoreT: obj.scoreT, scoreCT: obj.scoreCT,
         leftMs: obj.phase === 'live' ? Math.max(0, obj.liveEnds - now) : (obj.phase === 'end' ? Math.max(0, obj.nextAt - now) : 0),
-        winner: obj.winner, reason: obj.reason, noRespawn: obj.noRespawn, hasLayout: !!lay
+        winner: obj.winner, reason: obj.reason, noRespawn: obj.noRespawn, hasLayout: !!lay,
+        buyLeftMs: buyTimeLeftMs(), buyZoneR: BUY_ZONE_R
     };
     if (currentMode === 'bomb' && obj.bomb) {
         const b = obj.bomb;
@@ -730,7 +735,7 @@ function modeStatePayload() {
     if (obj.prog) p.prog = obj.prog;
     return p;
 }
-const layoutPayload = () => ({ mapId: currentMapId, layout: curLayout() });
+const layoutPayload = () => ({ mapId: currentMapId, layout: curLayout(), buyZoneR: BUY_ZONE_R });
 function broadcastMode() { io.emit('modeState', modeStatePayload()); }
 
 function resetPlayerForRound(p, pos) {

@@ -93,7 +93,7 @@ function ensureModes() {
     if (modes) return modes;
     modes = createModes({
         scene,
-        getMe: () => ({ x: camera.position.x, z: camera.position.z }),
+        getMe: () => ({ x: camera.position.x, z: camera.position.z, y: feetY, dead: isDead }),
         getMyId: () => socket.id,
         sendHold: (on) => socket.emit('useHold', { on }),
         notice: (t) => { if (t) showNotice(t); }

@@ -6,6 +6,7 @@
 
 export const TEAM_COLORS = { T: '#ffa93a', CT: '#4aa8ff' };
 export const TEAM_NAMES = { T: 'TERRORISTEN', CT: 'ANTI-TERROR' };
+const BUY_ZONE_R = 12; // Fallback; der Server schickt den echten Radius im Modusstatus mit
 const hex = (c) => parseInt(c.slice(1), 16);
 
 function label(text, color, size = 1.2) {
@@ -27,8 +28,10 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
     scene.add(root);
     let state = { mode: 'dm' }, layout = null, teams = {}, recvAt = 0;
     let holding = false;
-    const sites = [], hostages = [];
-    let bombMesh = null, zoneMesh = null;
+    const sites = [], hostages = [], buyZones = [];
+    let bombMesh = null, zoneMesh = null, layoutBuyZoneR = BUY_ZONE_R;
+    let wasInBuyZone = null, leaveNotified = false, lastRound = null, buyHudKey = '';
+    const resetBuySession = () => { wasInBuyZone = null; leaveNotified = false; lastRound = null; buyHudKey = ''; };
 
     // ---------- HUD ----------
     const css = document.createElement('style');
@@ -45,23 +48,44 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
     #mode-prompt .mp-bar i{display:block;height:100%;width:0;background:#00f0ff;box-shadow:0 0 8px #00f0ff}
     #mode-banner{position:fixed;left:50%;top:26%;transform:translateX(-50%);z-index:6;display:none;pointer-events:none;text-align:center;font-family:monospace;color:#fff;text-shadow:0 0 14px #000}
     #mode-banner .b1{font-size:34px;font-weight:900;letter-spacing:4px}
-    #mode-banner .b2{font-size:15px;letter-spacing:2px;margin-top:4px;opacity:.9}`;
+    #mode-banner .b2{font-size:15px;letter-spacing:2px;margin-top:4px;opacity:.9}
+    #buy-zone-hud{position:fixed;left:50%;top:96px;transform:translateX(-50%);z-index:4;display:none;pointer-events:none;text-align:center;font-family:monospace;color:#fff;text-shadow:0 0 6px #000}
+    #buy-zone-hud .bz-main{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;background:rgba(5,8,22,.8);border:1px solid rgba(124,192,232,.45);font-size:10px;font-weight:800;letter-spacing:.14em;color:#bfe9ff}
+    #buy-zone-hud .bz-dot{width:6px;height:6px;border-radius:50%;background:#58d7ff;box-shadow:0 0 8px #58d7ff}
+    #buy-zone-hud .bz-time{font-size:15px;font-weight:900;letter-spacing:.04em;color:#fff}
+    #buy-zone-hud .bz-sub{margin-top:3px;font-size:9px;letter-spacing:.12em;color:rgba(232,237,242,.6)}
+    #buy-zone-hud.away .bz-main{border-color:rgba(255,176,80,.65);color:#ffd6a3}
+    #buy-zone-hud.away .bz-dot{background:#ffb050;box-shadow:0 0 8px #ffb050}
+    #buy-zone-hud.away .bz-sub{color:#ffb050}`;
     document.head.appendChild(css);
     const bar = document.createElement('div'); bar.id = 'mode-bar'; document.body.appendChild(bar);
     const prompt = document.createElement('div'); prompt.id = 'mode-prompt';
     prompt.innerHTML = '<div class="mp-text"></div><div class="mp-bar"><i></i></div>';
     document.body.appendChild(prompt);
     const banner = document.createElement('div'); banner.id = 'mode-banner'; document.body.appendChild(banner);
+    const buyHud = document.createElement('div'); buyHud.id = 'buy-zone-hud';
+    buyHud.innerHTML = '<div class="bz-main"><span class="bz-dot"></span><span class="bz-label">KAUFZONE</span><b class="bz-time">0:25</b></div><div class="bz-sub">AM TEAM-SPAWN · B ZUM KAUFEN</div>';
+    document.body.appendChild(buyHud);
+    const bzLabel = buyHud.querySelector('.bz-label'), bzTime = buyHud.querySelector('.bz-time'), bzSub = buyHud.querySelector('.bz-sub');
     const pText = prompt.querySelector('.mp-text'), pBar = prompt.querySelector('.mp-bar'), pFill = prompt.querySelector('.mp-bar i');
 
     const fmt = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
     const leftMs = () => Math.max(0, (state.leftMs || 0) - (performance.now() - recvAt));
+    const buyLeftMs = () => Math.max(0, (state.buyLeftMs || 0) - (performance.now() - recvAt));
+    const buyActive = () => state.mode !== 'dm' && state.phase === 'live' && buyLeftMs() > 0;
     const myTeam = () => teams[getMyId()];
+    const buyBase = () => { const team = myTeam(); return team && layout ? (team === 'T' ? layout.t : layout.ct) : null; };
+    const inBuyZone = (me) => {
+        const base = buyBase();
+        if (!base || !me) return false;
+        const sameLevel = !Number.isFinite(me.y) || Math.abs(me.y - base.y) < 3;
+        return sameLevel && Math.hypot(me.x - base.x, me.z - base.z) <= (state.buyZoneR || layoutBuyZoneR || BUY_ZONE_R);
+    };
 
     // ---------- 3D-Objekte ----------
     function clearObjects() {
         while (root.children.length) root.remove(root.children[0]);
-        sites.length = 0; hostages.length = 0; bombMesh = null; zoneMesh = null;
+        sites.length = 0; hostages.length = 0; buyZones.length = 0; bombMesh = null; zoneMesh = null;
     }
     function buildObjects() {
         clearObjects();
@@ -81,6 +105,9 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
         zr.rotation.x = -Math.PI / 2; zoneMesh.add(zr);
         const zl = label('RETTUNG', '#39ff14', 1.6); zl.position.y = 3; zoneMesh.add(zl);
         zoneMesh.visible = false; root.add(zoneMesh);
+        // Kaufzonen: eigener Team-Spawn, nur während der Kaufzeit sichtbar (applyState/updateHud)
+        if (layout.t) addBuyZone(layout.t, 'T');
+        if (layout.ct) addBuyZone(layout.ct, 'CT');
         // Bombe
         bombMesh = new THREE.Group();
         const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.22, 0.38), new THREE.MeshBasicMaterial({ color: 0x1b1d26 }));
@@ -104,6 +131,41 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
         });
     }
 
+    function addBuyZone(base, team) {
+        const color = TEAM_COLORS[team];
+        const R = Math.max(1, Number(layoutBuyZoneR) || BUY_ZONE_R);
+        const g = new THREE.Group();
+        g.position.set(base.x, base.y + 0.06, base.z);
+        const ring = new THREE.Mesh(
+            new THREE.RingGeometry(R * 0.975, R, 64),
+            new THREE.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+        ring.rotation.x = -Math.PI / 2; ring.renderOrder = 2; g.add(ring);
+        const disc = new THREE.Mesh(
+            new THREE.CircleGeometry(R, 64),
+            new THREE.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+        disc.rotation.x = -Math.PI / 2; disc.position.y = -0.02; disc.renderOrder = 1; g.add(disc);
+        // Vier Pfosten auf Augenhöhe: von innen ist immer einer im Blick, ohne den Crosshair zu blockieren.
+        const beaconMat = new THREE.MeshBasicMaterial({ color: hex(color), transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false });
+        const beaconGeo = new THREE.CylinderGeometry(0.05, 0.05, 1.6, 8);
+        const orbGeo = new THREE.SphereGeometry(0.13, 8, 8);
+        const beaconR = Math.max(1.6, R * 0.22);
+        for (let i = 0; i < 4; i++) {
+            const a = Math.PI / 4 + i * Math.PI / 2, bx = Math.cos(a) * beaconR, bz = Math.sin(a) * beaconR;
+            const post = new THREE.Mesh(beaconGeo, beaconMat);
+            post.position.set(bx, 0.8, bz); post.renderOrder = 5; g.add(post);
+            const orb = new THREE.Mesh(orbGeo, beaconMat);
+            orb.position.set(bx, 1.6, bz); orb.renderOrder = 5; g.add(orb);
+        }
+        g.visible = false; root.add(g);
+        buyZones.push({ team, g });
+    }
+
+    function applyBuyZoneVisibility() {
+        const team = myTeam(), me = getMe();
+        const active = buyActive() && !!team && !!layout && !(me && me.dead);
+        buyZones.forEach(z => { z.g.visible = active && z.team === team; });
+    }
+
     function applyState() {
         const mode = state.mode;
         root.visible = mode !== 'dm' && !!layout;
@@ -119,6 +181,7 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
             h.g.visible = mode === 'rescue' && !!s && !s.rescued;
             if (s) { h.tx = s.x; h.ty = s.y; h.tz = s.z; if (!h.init) { h.g.position.set(s.x, s.y, s.z); h.init = true; } }
         });
+        applyBuyZoneVisibility();
     }
 
     // ---------- Hinweise ----------
@@ -145,14 +208,47 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
         return null;
     }
 
+    function updateBuyHud() {
+        const team = myTeam(), me = getMe();
+        if (!buyActive() || !team || !layout || !me || me.dead) {
+            buyHud.style.display = 'none'; buyHud.classList.remove('away'); buyHudKey = '';
+            wasInBuyZone = null;
+            if (!buyActive()) leaveNotified = false;
+            return;
+        }
+        const base = team === 'T' ? layout.t : layout.ct;
+        if (!base) { buyHud.style.display = 'none'; buyHudKey = ''; return; }
+        const inside = inBuyZone(me);
+        const key = (inside ? 'in' : 'out') + '|' + fmt(buyLeftMs());
+        if (key !== buyHudKey) {
+            buyHudKey = key;
+            buyHud.style.display = 'block';
+            buyHud.classList.toggle('away', !inside);
+            bzLabel.textContent = inside ? 'KAUFZONE' : 'KAUFZONE VERLASSEN';
+            bzTime.textContent = fmt(buyLeftMs());
+            bzSub.textContent = inside ? 'AM TEAM-SPAWN · B ZUM KAUFEN' : 'ZURÜCK ZUM SPAWN ODER B ZUM KAUFEN';
+        }
+        if (inside) {
+            wasInBuyZone = true;
+        } else {
+            if (wasInBuyZone === true && !leaveNotified) {
+                leaveNotified = true;
+                notice('Kaufzone verlassen – zurück zum Spawn!');
+            }
+            if (wasInBuyZone === null) wasInBuyZone = false;
+        }
+    }
+
     function updateHud() {
         const mode = state.mode;
         if (mode === 'dm') {   // Deathmatch: nur der Modusname, damit man immer sieht, was gespielt wird
             bar.style.display = 'block';
             bar.innerHTML = '<div class="mb-sub" style="font-size:13px;font-weight:700;color:#0ff">' + (state.name || 'DEATHMATCH').toUpperCase() + '</div>';
+            buyHud.style.display = 'none'; buyHud.classList.remove('away');
+            wasInBuyZone = null; leaveNotified = false;
             prompt.style.display = 'none'; banner.style.display = 'none'; return;
         }
-        if (!layout && state.phase !== 'nolayout') { bar.style.display = 'none'; prompt.style.display = 'none'; banner.style.display = 'none'; return; }
+        if (!layout && state.phase !== 'nolayout') { buyHud.style.display = 'none'; bar.style.display = 'none'; prompt.style.display = 'none'; banner.style.display = 'none'; return; }
         const team = myTeam();
         bar.style.display = 'block';
         const phase = state.phase;
@@ -167,6 +263,8 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
         bar.innerHTML = '<div class="mb-row"><div class="mb-team" style="color:' + TEAM_COLORS.T + '">T ' + (state.scoreT || 0) + '</div><div class="mb-time" style="color:' + timerColor + '">' + timer + '</div><div class="mb-team" style="color:' + TEAM_COLORS.CT + '">' + (state.scoreCT || 0) + ' CT</div></div>' +
             '<div class="mb-sub">' + sub + '</div>' +
             (team ? '<div class="mb-my" style="background:' + TEAM_COLORS[team] + '33;color:' + TEAM_COLORS[team] + ';border:1px solid ' + TEAM_COLORS[team] + '">DU: ' + TEAM_NAMES[team] + '</div>' : '');
+        applyBuyZoneVisibility();
+        updateBuyHud();
         // Hinweis unten + Fortschritt
         const pi = promptInfo();
         const pr = state.prog && state.prog.owner === getMyId() ? state.prog : null;
@@ -195,12 +293,17 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
     return {
         setLayout(p) {
             layout = p && p.layout ? p.layout : null;
+            layoutBuyZoneR = p && Number.isFinite(p.buyZoneR) ? p.buyZoneR : BUY_ZONE_R;
+            resetBuySession();
             buildObjects(); applyState(); updateHud();
         },
-        setTeams(m) { teams = m || {}; },
+        setTeams(m) { teams = m || {}; resetBuySession(); },
         setState(s) {
             const prevPhase = state.phase, prevMode = state.mode;
             state = s || { mode: 'dm' }; recvAt = performance.now();
+            if (state.phase === 'live' && (state.roundNo !== lastRound || prevPhase !== 'live')) {
+                resetBuySession(); lastRound = state.roundNo;
+            }
             if (prevMode !== state.mode || prevPhase !== state.phase) {
                 if (state.phase === 'live' && prevPhase !== 'live') notice(state.mode === 'bomb' ? (myTeam() === 'T' ? 'Runde startet – bring die Bombe zu A oder B!' : 'Runde startet – verteidige A und B!')
                     : state.mode === 'rescue' ? (myTeam() === 'CT' ? 'Runde startet – befreie die Geiseln!' : 'Runde startet – bewache die Geiseln!') : '');
@@ -227,6 +330,6 @@ export function createModes({ scene, getMe, getMyId, sendHold, notice }) {
             }
             updateHud();
         },
-        hide() { bar.style.display = 'none'; prompt.style.display = 'none'; banner.style.display = 'none'; }
+        hide() { bar.style.display = 'none'; buyHud.style.display = 'none'; buyHudKey = ''; prompt.style.display = 'none'; banner.style.display = 'none'; }
     };
 }
