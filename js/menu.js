@@ -663,7 +663,8 @@ function renderPlay() {
     }
 
     const go = $('cs2-go'), sub = $('cs2-go-sub');
-    if (sub) {
+    // Während eines vorgemerkten Starts bleibt "STARTE …" stehen, auch wenn die Auswahl neu gerendert wird.
+    if (sub && !(go && go.classList.contains('starting'))) {
         const p = playlists.find((x) => x.mapId === selection.mapId && x.mode === selection.mode);
         sub.textContent = p ? `${p.mapName.toUpperCase()} · ${p.modeName}` : 'AUSWAHL';
     }
