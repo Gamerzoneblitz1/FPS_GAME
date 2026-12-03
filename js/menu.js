@@ -217,6 +217,19 @@ function syncServerStatus() {
 // ---------- Screens ----------
 function setScreen(name) {
     if (!['home', 'inventory', 'loadout', 'play', 'store', 'news'].includes(name)) name = 'home';
+    // PLAY ohne Start wieder verlassen (z.B. GO gedrückt, dann ins Inventar): vorgemerkten Start
+    // verwerfen, sonst landet der Spieler nach dem Kartenladen mitten im Match statt im Menü.
+    if (name !== 'play' && currentScreen === 'play') {
+        const b = bridge();
+        if (b && typeof b.cancelStart === 'function') b.cancelStart();
+        const go = $('cs2-go');
+        if (go && go.classList.contains('starting')) {
+            go.classList.remove('starting');
+            go.disabled = false;
+            const sub = go.querySelector('.cs2-go-sub');
+            if (sub) sub.textContent = 'Deathmatch oder Bombenmodus';
+        }
+    }
     currentScreen = name;
     const shell = $('cs2-shell');
     if (shell) shell.dataset.screen = name;

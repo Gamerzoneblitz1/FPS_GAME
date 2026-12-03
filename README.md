@@ -16,7 +16,7 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
 - **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl.
 - **Server-autoritative Kampf- und Wirtschaftslogik**: Der Server berechnet Schaden, Feuerrate, Magazine, Geld und Weste selbst; der Client meldet nur Absichten.
-- **Multiplayer** über Socket.IO, inklusive Reconnect-Schutz für Geld, Weste und Loadout.
+- **Multiplayer** über Socket.IO, inklusive Reconnect-Schutz für Geld, Weste und Loadout (Kills/Tode zählen nach einem Reconnect neu, nur der Besitz bleibt).
 - **Mobil spielbar**: Touch-Steuerung, adaptive Grafikqualität und installierbare PWA.
 
 ## Schnellstart

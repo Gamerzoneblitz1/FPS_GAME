@@ -38,8 +38,7 @@
       "type": "glb",
       "file": "maps/mirage-cs2.glb",
       "modes": [
-        "bomb",
-        "rescue"
+        "dm"
       ],
       "scale": 1.2,
       "wallColor": "#d8c7a8",

@@ -648,6 +648,8 @@ function init() {
     }, 250);
     const cs2Bridge = window.__cs2MenuBridge = window.__cs2MenuBridge || {};
     cs2Bridge.startPlaylist = startPlaylist;
+    // Menü verlässt PLAY: vorgemerkten Start verwerfen (sonst startet das Match aus Inventar/Loadout)
+    cs2Bridge.cancelStart = () => { pendingStartPlaylist = null; };
     // Das neue Menü fragt den Testaccount beim Öffnen des Inventars ab.
     cs2Bridge.checkTestAccount = requestTestAccount;
     cs2Bridge.equipSkin = (target, id) => equipSkinTo(target, id, true);
@@ -872,12 +874,9 @@ function init() {
         syncMapSelect();
         window.dispatchEvent(new CustomEvent('cs2-map-denied', { detail: { reason: d && d.reason, msg } }));
         // Der Spieler hat auf GO gedrückt: auf der aktuellen Karte starten, statt das Menü hängen zu lassen.
-        if (pendingStartPlaylist) {
-            // Die Ablehnung kann eintreffen, während die Karte noch lädt. Dann den Start vormerken und
-            // nach dem Laden ausführen, statt ihn zu verwerfen (sonst passiert auf PLAY nichts mehr).
-            if (mapLoading) pendingStartPlaylist.denied = true;
-            else { pendingStartPlaylist = null; enterGame(); }
-        }
+        // Der Start bleibt vorgemerkt; das Start-Intervall führt ihn aus, sobald die Karte geladen ist.
+        // Eine zweite Kopie der Startregel hier war genau die Doppel-Logik, die den Start verschluckt hat.
+        if (pendingStartPlaylist) pendingStartPlaylist.denied = true;
     });
 
     // Server hat Spielstand abgeglichen (Maximum aus Server und lokalem Backup) -> übernehmen
