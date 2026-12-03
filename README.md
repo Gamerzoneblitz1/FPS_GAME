@@ -127,6 +127,8 @@ server.js            Express + Socket.IO, Wirtschaft, Runden, Bots, Spielstände
 index.html           UI, HUD und Hauptmenü; lädt Three.js/Socket.IO per CDN
 css/cs2.css          Kaufmenü- und Interface-Styles
 js/main.js           Spielstart, Render-Loop, Kaufmenü, StatTrak, Eingaben
+js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
+js/package.json      ESM-Marker für die Node-Tests der js/-Module
 js/weapon.js         Waffenwerte und Waffenmodelle
 js/skins.js          Skin-Katalog, Seltenheiten und Kisten
 js/skintex.js        Prozedurale Skin-Texturen
@@ -144,6 +146,7 @@ maps/                index.json, Kartenmodelle, Karten-Doku und Lizenzhinweise
 models/              Platzhalter für externe Modelle
 sw.js                Service Worker für die installierbare PWA
 manifest.json        PWA-Manifest
+test/stattrak.test.mjs  Node-Tests für StatTrak™-Speicher und Migration
 ```
 
 `node_modules/` und `data/` sind nicht Teil des Repositories.
@@ -152,7 +155,7 @@ manifest.json        PWA-Manifest
 
 - Es gibt **keinen Bundler und keinen Build-Schritt**. Der Client besteht aus nativen ES-Modulen; Änderungen an `js/` oder `css/` sind nach einem Reload aktiv.
 - Three.js (r128) und der Socket.IO-Client werden im Browser über CDN geladen. Für einen komplett offlinefähigen Build müssten diese Abhängigkeiten lokal ausgeliefert werden.
-- Es gibt derzeit **keinen automatisierten Testbefehl** im Repository.
+- **`npm test`** prüft den StatTrak™-Speicher pro Variante und die v1-Migration mit dem eingebauten Node-Testrunner.
 - Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
 
 ## Credits und Lizenzen
