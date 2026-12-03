@@ -3,7 +3,7 @@
 // Kisten/Trade-up und die vorhandene Thumbnail-Pipeline benutzt.
 import * as prog from './progression.js';
 import { SKINS, RARITIES, CRATES, CRATE_POOLS, rarityOf, skinFullName } from './skins.js';
-import { WEAPON_CONFIGS, KNIFE_INDEX } from './weapon.js';
+import { WEAPON_CONFIGS, KNIFE_INDEX, BUY_CATEGORIES } from './weapon.js';
 import { createPreview } from './preview.js';
 import { fetchManifest } from './maps.js';
 
@@ -395,9 +395,7 @@ function equipSkin(target, id) {
 // Waffenliste wie im Kaufmenü (Indizes aus WEAPON_CONFIGS). T-Waffen sehen nur T-Spieler,
 // CT-Waffen nur CT-Spieler; der Umschalter oben filtert die Liste.
 const LOADOUT_CATS = [
-    { name: 'PISTOLS', weapons: [7, 8, 9, 1, 5] },
-    { name: 'MID-TIER', weapons: [15, 16, 3, 17, 4, 18] },
-    { name: 'RIFLES', weapons: [0, 10, 11, 12, 13, 14, 19, 2] },
+    ...BUY_CATEGORIES.map(cat => ({ name: cat.name, weapons: cat.items })),
     { name: 'MELEE', weapons: [KNIFE_INDEX] }
 ];
 const loadoutTeamOk = (wi) => {

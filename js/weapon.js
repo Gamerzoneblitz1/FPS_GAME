@@ -1239,6 +1239,14 @@ export const WEAPON_CONFIGS = [
 
 export const KNIFE_INDEX = 6;   // Messer in WEAPON_CONFIGS (Reihenfolge 0..6 bleibt für Skins/Spielstände fest)
 
+// Gemeinsame Waffen-Kategorien für Kaufmenü und Loadout. Beide Seiten lesen dieselbe Liste,
+// damit ein neuer Waffenindex nicht nur in einer der beiden Ansichten auftaucht.
+export const BUY_CATEGORIES = [
+    { name: 'PISTOLS', items: [7, 8, 9, 1, 5] },          // Glock-18, USP-S, P250, Desert Eagle, R8
+    { name: 'MID-TIER', items: [15, 16, 3, 17, 4, 18] },  // MAC-10, MP9, MP5-SD, P90, Nova, XM1014
+    { name: 'RIFLES', items: [0, 10, 11, 12, 13, 14, 19, 2] } // AK-47, M4A4, M4A1-S, Galil, AUG, SG 553, SSG 08, AWP
+];
+
 // ---------- Einzelne Waffe ----------
 const BASE_POS = new THREE.Vector3(0.28, -0.27, -0.62); // CS2-Viewmodel: etwas tiefer und weiter weg
 // Einstellungen für die Ego-Waffe (aus dem Einstellungsmenü): sichtbar, Linkshänder, Verschiebung, Größe

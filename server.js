@@ -198,6 +198,20 @@ function loadWeaponTable() {
     }
 }
 const WEAPONS = loadWeaponTable();
+// Schutz gegen stille Drift: Wenn die Quelle gelesen wurde, muss die Rückfall-Tabelle exakt dazu passen.
+// Sonst würde ein vergessener Fallback bei einem späteren Parserfehler andere Anti-Cheat-Werte liefern.
+const WEAPON_CHECK_FIELDS = ['name', 'price', 'damage', 'pellets', 'fireCooldown', 'magSize', 'reloadDuration', 'armorPen', 'team'];
+function fallbackMatches(table) {
+    return table.length === FALLBACK_WEAPONS.length && table.every((w, i) => {
+        const f = FALLBACK_WEAPONS[i];
+        return WEAPON_CHECK_FIELDS.every(k => w[k] === f[k])
+            && !!w.infinite === !!f.infinite
+            && Number(w.melee || 0) === Number(f.melee || 0);
+    });
+}
+if (WEAPONS !== FALLBACK_WEAPONS && !fallbackMatches(WEAPONS)) {
+    throw new Error('FALLBACK_WEAPONS passt nicht zu WEAPON_CONFIGS in js/weapon.js - Rückfall-Tabelle aktualisieren');
+}
 // Das Messer ist NICHT mehr der letzte Eintrag (danach kommen neue Waffen), sondern der Eintrag mit melee > 0.
 const KNIFE = Math.max(0, WEAPONS.findIndex(w => w.melee > 0));   // Messer: immer erlaubt, kein Magazin
 const HIT_WINDOW_MS = 1500;     // ein Treffer muss zu einem Schuss der letzten 1.5 s gehören

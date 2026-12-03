@@ -1,5 +1,5 @@
 import { fetchManifest, loadMap } from './maps.js';
-import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVariant, viewSettings, buildPreviewWeapon } from './weapon.js';
+import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVariant, viewSettings, buildPreviewWeapon, BUY_CATEGORIES } from './weapon.js';
 import * as sfx from './audio.js';
 import { initEffects, createTracer, addBulletHole, spawnImpactSpark, updateEffects } from './effects.js';
 import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin } from './player.js';
@@ -2003,9 +2003,7 @@ function updateBuyHud() {
 // CT-Waffen nur das CT-Team; der Test-Account bekommt alles (zum Ausprobieren).
 const BUY_CAT_DEFS = [
     { name: 'EQUIPMENT', items: ['armor', 'knife'] },
-    { name: 'PISTOLS', items: [7, 8, 9, 1, 5] },        // Glock-18, USP-S, P250, Desert Eagle, R8
-    { name: 'MID-TIER', items: [15, 16, 3, 17, 4, 18] }, // MAC-10, MP9, MP5-SD, P90, Nova, XM1014
-    { name: 'RIFLES', items: [0, 10, 11, 12, 13, 14, 19, 2] }, // AK-47, M4A4, M4A1-S, Galil, AUG, SG 553, SSG 08, AWP
+    ...BUY_CATEGORIES,
     { name: 'GRENADES', items: ['flash', 'smoke', 'he'] }
 ];
 let buyKeys = [];   // Waffenindex je Taste 1..9 (wird bei jedem Aufbau neu belegt)

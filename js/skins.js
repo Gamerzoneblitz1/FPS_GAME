@@ -12,9 +12,11 @@
 // WICHTIG: Die ID ist der Index im Array und wird gespeichert/zum Server geschickt. Neue Skins immer HINTEN anhängen
 // (Reihenfolge nie ändern). Maximal MAX_SKINS (Server: MAX_SKIN_ID).
 
+import { WEAPON_CONFIGS } from './weapon.js';
+
 export const TARGET_CHAR = 'char';
-export const TARGET_NAMES = ['AK-47', 'Desert Eagle', 'AWP', 'MP5-SD', 'Nova', 'R8 Revolver', 'Knife',
-    'Glock-18', 'USP-S', 'P250', 'M4A4', 'M4A1-S', 'Galil AR', 'AUG', 'SG 553', 'MAC-10', 'MP9', 'P90', 'XM1014', 'SSG 08'];
+// Direkt aus der Waffenliste abgeleitet, damit Skin-Namen und Waffenindizes nicht auseinanderlaufen.
+export const TARGET_NAMES = WEAPON_CONFIGS.map((weapon) => weapon.name);
 
 // target, Name, Seltenheit (m = Mil-Spec, r = Restricted, c = Classified, v = Covert, g = Gold), Muster, Farben, Akzent, Extras
 const DEFS = [
