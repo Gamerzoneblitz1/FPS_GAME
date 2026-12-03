@@ -340,7 +340,11 @@ function applyReconnect(me, saved, socketId) {
     broadcastLeaderboard();
     console.log('Reconnect übernommen:', me.name || socketId, '| Geld', me.money, '| Kills', me.kills, '| Slots', JSON.stringify(loadoutSlots(me)));
     const s = sockets.get(socketId);
-    if (s) s.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld, Loadout und Punktestand übernommen' });
+    if (s) {
+        s.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld, Loadout und Punktestand übernommen' });
+        // Wiederhergestellte Heilspritzen sofort im HUD zeigen (sonst steht nach einem Reload x0 da).
+        s.emit('syringeUpdate', { count: me.syringes });
+    }
     emitBuyState(socketId);
 }
 
