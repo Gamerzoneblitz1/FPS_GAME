@@ -31,7 +31,7 @@ const validSkin = (v) => Number.isInteger(v) && v >= 0 && !!SKINS[v];
 // Wandelt beliebige (auch alte/kaputte) Daten in einen gültigen Stand um.
 // Skins: nur gültige, zur Waffe passende Skins, die man besitzt (alte Spielstände ohne "owned" starten ohne Skins; Kisten gibt es rückwirkend).
 export function sanitize(s) {
-    const out = { xp: 0, skin: 0, wskins: new Array(WEAPON_COUNT).fill(0), loadout: DEFAULT_LOADOUT.slice(), owned: [], opened: 0, knife: 0, extra: {} };
+    const out = { xp: 0, skin: 0, wskins: new Array(WEAPON_COUNT).fill(0), loadout: DEFAULT_LOADOUT.slice(), owned: [], opened: 0, knife: 0, extra: {}, cosmUpdated: 0 };
     if (!s) return out;
     if (Number.isFinite(s.xp) && s.xp >= 0) out.xp = Math.min(MAX_XP, Math.floor(s.xp));
     if (Array.isArray(s.owned)) {
@@ -56,6 +56,10 @@ export function sanitize(s) {
     }
     if (Number.isInteger(s.knife) && s.knife >= 0 && s.knife < KNIFE_TYPE_COUNT) out.knife = s.knife;
     if (Number.isInteger(s.opened) && s.opened >= 0) out.opened = Math.min(s.opened, 1_000_000);
+    // Zeitpunkt der letzten Ausrüstungsänderung: Server und Client entscheiden damit, wessen Ausrüstung neuer ist.
+    if (Number.isFinite(s.cosmUpdated) && s.cosmUpdated > 0) out.cosmUpdated = Math.min(Number.MAX_SAFE_INTEGER, Math.floor(s.cosmUpdated));
+    // Alte Spielstände ohne Zeitstempel: ausgerüstete Sachen gelten als geändert (bleiben so erhalten).
+    if (!out.cosmUpdated && (out.skin || out.wskins.some(v => v !== 0) || out.loadout[0] !== DEFAULT_LOADOUT[0] || out.loadout[1] !== DEFAULT_LOADOUT[1])) out.cosmUpdated = 1;
     return out;
 }
 
@@ -69,15 +73,18 @@ try {
 } catch (e) { /* ignorieren */ }
 try { const l = JSON.parse(localStorage.getItem(LEGACY_KEY)); if (l && Number.isFinite(l.xp)) legacy = sanitize(l); } catch (e) { legacy = null; }
 
-// Test-Konto: Der Spielername "Tester" besitzt automatisch alle Skins (zum Ausprobieren). Gilt nur für diesen Namen.
-const TESTER_KEY = 'tester';
+// Test-Konto: Der Server entscheidet anhand von TEST_ACCOUNTS, wer alle Skins bekommt (Standard: "tester").
+// So lässt sich der All-Skins-Account auf einem öffentlichen Server mit TEST_ACCOUNTS= wirklich abschalten.
+let serverTester = false;              // true, wenn der Server diesen Namen als TEST_ACCOUNTS kennt
 function grantTesterSkins() {
-    if (activeKey !== TESTER_KEY) return;
+    if (!serverTester) return;
+    // Object.keys(SKINS) enthält auch alle StatTrak™-Einträge, weil sie hinten im selben Katalog stehen.
     state.owned = Object.keys(SKINS).map(Number).filter(id => id > 0 && SKINS[id]).sort((a, b) => a - b);
 }
 
 let activeKey = null;                  // null = Gast: nichts wird gespeichert
 let state = sanitize(null);
+const touchCosm = () => { state.cosmUpdated = Date.now(); };
 
 function save() {
     if (activeKey === null) return;
@@ -93,6 +100,7 @@ export function getLastName() {
 // commit=false: nur ansehen (z.B. während man im Login-Feld tippt) - legt keinen Eintrag an und merkt sich den Namen nicht
 export function setActiveName(name, commit = true) {
     const key = nameKey(name);
+    serverTester = false;              // Server sagt beim Sync, ob dieser Name ein Testaccount ist
     if (!key) { activeKey = null; state = sanitize(null); return; }
     activeKey = key;
     let s = db[key];
@@ -110,21 +118,34 @@ export function setActiveName(name, commit = true) {
 }
 
 export function isPersistent() { return activeKey !== null; }
-export function getState() { return { xp: state.xp, skin: state.skin, wskins: state.wskins.slice(), loadout: state.loadout.slice(), owned: state.owned.slice(), opened: state.opened, knife: state.knife, extra: { ...state.extra } }; }
+export function getState() { return { xp: state.xp, skin: state.skin, wskins: state.wskins.slice(), loadout: state.loadout.slice(), owned: state.owned.slice(), opened: state.opened, knife: state.knife, extra: { ...state.extra }, cosmUpdated: state.cosmUpdated || 0 }; }
 
-// Stand vom Server übernehmen (Server hat das Maximum aus Server- und Client-Stand gebildet)
+// Stand vom Server übernehmen. Besitz und Kisten werden vereinigt; bei der Ausrüstung gewinnt die
+// zuletzt geänderte Seite (cosmUpdated). Sonst würde ein lokal ausgerüsteter Skin beim Spielstart
+// durch den alten Server-Stand überschrieben (0) und sofort wieder verschwinden.
 export function applyServer(s) {
     const clean = sanitize(s);
+    const local = { skin: state.skin, wskins: state.wskins.slice(), loadout: state.loadout.slice(), cosmUpdated: state.cosmUpdated || 0 };
+    serverTester = !!s?.testAccount;
     state.xp = clean.xp;
-    state.skin = clean.skin;
-    state.wskins = clean.wskins;
-    state.loadout = clean.loadout;
     // Besitz nie verlieren: Vereinigung aus lokalem und Server-Stand, geöffnete Kisten = Maximum
     state.owned = [...new Set([...state.owned, ...clean.owned])].sort((x, y) => x - y);
     state.opened = Math.max(state.opened, clean.opened);
     for (const k of Object.keys(clean.extra)) state.extra[k] = Math.max(state.extra[k] || 0, clean.extra[k]);
+    // Ausrüstung: neuere Änderung gewinnt; bei gleichem Zeitstempel entscheidet der Server
+    // (gleiche Regel wie newerCosm in server.js, sonst können zwei Geräte unterschiedlich bleiben).
+    if ((clean.cosmUpdated || 0) >= (local.cosmUpdated || 0)) {
+        state.skin = clean.skin;
+        state.wskins = clean.wskins;
+        state.loadout = clean.loadout;
+        state.cosmUpdated = clean.cosmUpdated;
+    } else {
+        state.skin = local.skin;
+        state.wskins = local.wskins;
+        state.loadout = local.loadout;
+        state.cosmUpdated = local.cosmUpdated;
+    }
     // Messertyp: nur lokal gespeichert (state.knife bleibt unverändert)
-    state.wskins = clean.wskins.map((v, i) => v || (state.wskins[i] && state.owned.includes(state.wskins[i]) ? state.wskins[i] : 0));
     grantTesterSkins();
     save();
 }
@@ -154,14 +175,14 @@ export function getOwned() { return state.owned.slice(); }
 export function getSkinId() { return hasSkin(state.skin) ? state.skin : 0; }
 export function setSkinId(id) {
     if (!validSkin(id) || !hasSkin(id) || !skinFits(SKINS[id], TARGET_CHAR)) return false;
-    state.skin = id; save(); return true;
+    state.skin = id; touchCosm(); save(); return true;
 }
 
 // Skin pro Waffe (Index 0..6)
 export function getWeaponSkin(i) { return hasSkin(state.wskins[i]) && skinFits(SKINS[state.wskins[i]], i) ? state.wskins[i] : 0; }
 export function setWeaponSkin(i, id) {
     if (!(i >= 0 && i < WEAPON_COUNT) || !validSkin(id) || !hasSkin(id) || !skinFits(SKINS[id], i)) return false;
-    state.wskins[i] = id; save(); return true;
+    state.wskins[i] = id; touchCosm(); save(); return true;
 }
 
 // ---------- Duplikate & Trade-up ----------
@@ -222,7 +243,7 @@ export function getLoadout() { return state.loadout.slice(); }
 export function setLoadout(pair) {
     const clean = sanitize({ loadout: pair }).loadout;
     if (!(Array.isArray(pair) && pair[0] === clean[0] && pair[1] === clean[1])) return false; // ungültig (gleiche Waffe/außerhalb)
-    state.loadout = clean; save(); return true;
+    state.loadout = clean; touchCosm(); save(); return true;
 }
 
 // ---------- Messertyp (Aussehen des Messers, nur lokal) ----------

@@ -3,7 +3,8 @@ import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVarian
 import * as sfx from './audio.js';
 import { initEffects, createTracer, addBulletHole, spawnImpactSpark, updateEffects } from './effects.js';
 import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin } from './player.js';
-import { SKINS, RARITIES, rarityOf, skinFullName, rollCrate, CRATES, CRATE_POOLS } from './skins.js';
+import { SKINS, RARITIES, rarityOf, skinFullName, rollCrate, CRATES, CRATE_POOLS, STATTRAK_CHANCE } from './skins.js';
+import { createStatTrak } from './stattrak.js';
 import { createPreview, createThumbMaker } from './preview.js';
 import { getSkinPreview, isPreviewCached } from './skintex.js';
 import * as prog from './progression.js';
@@ -28,27 +29,25 @@ const CLIENT_TOKEN = (() => {
         return t;
     } catch (e) { return ''; }
 })();
-// StatTrak: Kills pro Waffe, lokal pro Spielername (kosmetisch, kein Serverzustand)
-const STATTRAK_KEY = 'nv_stattrak_v1';
-const STATTRAK_MAX = 999999;
-let statTrakDb = Object.create(null);
-try {
-    const raw = JSON.parse(localStorage.getItem(STATTRAK_KEY));
-    if (raw && typeof raw === 'object' && !Array.isArray(raw)) statTrakDb = Object.assign(Object.create(null), raw);
-} catch (e) { statTrakDb = Object.create(null); }
-const statTrakKey = () => (playerName || '').trim().toLowerCase().slice(0, 20) || 'guest';
+// StatTrak: Kills pro StatTrak™-Variante (nicht pro Waffe), lokal pro Spielername
+// (kosmetisch, kein Serverzustand). Die Speicher-/Migrationslogik liegt in stattrak.js.
+const statTrak = createStatTrak(localStorage, WEAPON_CONFIGS.length);
+const statTrakGetSkin = (id, name = playerName) => statTrak.getSkin(id, name);
+const statTrakAddSkin = (id) => statTrak.addSkin(id, playerName);
+// Die beim Schuss ausgerüstete Variante lokal merken: der Kill zählt so die Variante,
+// mit der geschossen wurde, auch wenn direkt danach gewechselt wird.
+let lastShot = { w: -1, skin: 0, at: 0 };
+// Für Kaufmenü/Skin-Listen: Zähler der aktuell ausgerüsteten Variante dieser Waffe (0 = normal).
 function statTrakGet(w) {
-    const row = statTrakDb[statTrakKey()];
-    if (!row || typeof row !== 'object') return 0;
-    return Math.max(0, Math.min(STATTRAK_MAX, Math.floor(Number(row[w]) || 0)));
+    if (!Number.isInteger(w) || w < 0 || w >= WEAPON_CONFIGS.length) return 0;
+    return statTrakGetSkin(prog.getWeaponSkin(w));
 }
 function statTrakAdd(w) {
-    if (!Number.isInteger(w) || w < 0 || w >= WEAPON_CONFIGS.length || w === KNIFE_INDEX) return;
-    const k = statTrakKey();
-    let row = statTrakDb[k];
-    if (!row || typeof row !== 'object') row = statTrakDb[k] = Object.create(null);
-    row[w] = Math.min(STATTRAK_MAX, statTrakGet(w) + 1);
-    try { localStorage.setItem(STATTRAK_KEY, JSON.stringify(statTrakDb)); } catch (e) { /* ignorieren */ }
+    if (!Number.isInteger(w) || w < 0 || w >= WEAPON_CONFIGS.length) return;
+    // Normalerweise die beim Schuss ausgerüstete Variante; ohne frischen Schuss (z. B.
+    // Test-Event) die aktuell ausgerüstete. 0 = normale Variante -> kein Zähler.
+    const exact = lastShot.w === w && Date.now() - lastShot.at < 2000 ? lastShot.skin : prog.getWeaponSkin(w);
+    if (exact > 0 && SKINS[exact] && SKINS[exact].statTrak && SKINS[exact].target === w) statTrakAddSkin(exact);
 }
 const playerNames = {}; // id -> name, für Nametags + Kill-Feed
 
@@ -646,9 +645,19 @@ function init() {
     const cs2Bridge = window.__cs2MenuBridge = window.__cs2MenuBridge || {};
     cs2Bridge.startPlaylist = startPlaylist;
     cs2Bridge.equipSkin = (target, id) => equipSkinTo(target, id, true);
+    // StatTrak™-Zähler einer Variante fürs Skin-Detail (auch Messer).
+    cs2Bridge.getStatTrak = (id, name) => statTrakGetSkin(id, name || playerName);
     cs2Bridge.openCrates = (key) => openCrateOfType(key);
     cs2Bridge.openTradeUp = () => openTradeUp();
     cs2Bridge.queueThumbs = (root) => queueThumbs(root);
+    // Messertyp aus dem neuen Menü wechseln: lokalen Typ speichern, Modell neu bauen, Skin erneut anwenden.
+    cs2Bridge.setKnifeType = (i) => {
+        if (!prog.setKnifeType(i)) return false;
+        applyOwnSkin();               // setzt Messer-Variante und -Skin in einem Schritt neu
+        flushProgress();
+        window.dispatchEvent(new Event('cs2-profile-changed'));
+        return true;
+    };
     if (typeof cs2Bridge.refresh !== 'function') cs2Bridge.refresh = () => {};
 
     if (isTouchDevice) {
@@ -926,7 +935,7 @@ function init() {
         addKillFeedEntry(data.killerName, data.victimName, data.killerId === socket.id, data.victimId === socket.id);
         if (botHost && isBotId(data.victimId)) botHost.onKilled(data.victimId, data.respawnPos);
         if (data.killerId === socket.id && data.victimId !== socket.id) { sfx.playKill(); buzz([12, 40, 18]); awardXp(isBotId(data.victimId) ? Math.round(prog.XP_PER_KILL * 0.3) : prog.XP_PER_KILL, true); }
-        if (data.killerId === socket.id && data.victimId !== socket.id && Number.isInteger(data.weapon) && data.weapon >= 0 && data.weapon < WEAPON_CONFIGS.length && data.weapon !== KNIFE_INDEX) { statTrakAdd(data.weapon); if (buyOpen) renderBuyMenu(); }
+        if (data.killerId === socket.id && data.victimId !== socket.id && Number.isInteger(data.weapon) && data.weapon >= 0 && data.weapon < WEAPON_CONFIGS.length) { statTrakAdd(data.weapon); if (buyOpen) renderBuyMenu(); }
         if (data.victimId === socket.id) { sfx.playDeath(); buzz(45); }
 
         if (data.victimId === socket.id) {
@@ -1100,6 +1109,7 @@ function handleShooting() {
         }
 
         playShotEffects(startPos, endPos, weaponIndex, wallNormal, hitPlayer, color);
+        lastShot = { w: weaponIndex, skin: prog.getWeaponSkin(weaponIndex), at: Date.now() };
         socket.emit('shoot', {
             start: { x: startPos.x, y: startPos.y, z: startPos.z },
             end: { x: endPos.x, y: endPos.y, z: endPos.z },
@@ -2095,12 +2105,13 @@ function buyCardHTML(it, st, slots, keyLabel = '') {
     const owned = slots.includes(i);
     const off = !st.canBuy || owned || (st.money || 0) < price;
     const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
-    const stc = statTrakGet(i);
+    const stTrak = !!sk.statTrak;
+    const stc = stTrak ? statTrakGet(i) : 0;
     const showList = !owned && !price && c.price > 0;
     const badge = c.team && c.team !== 'both' ? `<span style="float:right;font-size:9px;letter-spacing:.1em;padding:1px 4px;border:1px solid ${c.team === 'T' ? '#ffa93a' : '#4aa8ff'};color:${c.team === 'T' ? '#ffa93a' : '#4aa8ff'}">${c.team}</span>` : '';
     return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
         ${keyLabel ? `<span class="buy-key">${keyLabel}</span>` : ''}
-        <span class="buy-st${stc ? '' : ' zero'}" data-st="${i}">ST™ ${stc}</span>
+        <span class="buy-st${stTrak ? (stc ? '' : ' zero') : ''}" data-st="${i}"${stTrak ? '' : ' style="display:none"'}>ST™ ${stc}</span>
         <div class="buy-img" data-t="${i}:${sk.id}"></div>
         <div class="buy-name">${esc(c.name)}${badge}</div><small>${esc(sk.name)}</small>
         <div class="buy-stat">${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} DMG · ${rpm}/min · ${c.magSize}${c.price > 0 ? `<span class="buy-list"${showList ? '' : ' hidden'}>LISTENPREIS $${c.price}</span>` : ''}</div>
@@ -2171,7 +2182,16 @@ function renderBuyMenu() {
             card.classList.toggle('buy-off', !st.canBuy || owned || (st.money || 0) < price);
             setBuyPrice(card, owned, price ? '$' + price : 'GRATIS', !!st.free);
             const sb = card.querySelector('.buy-st');
-            if (sb) { const n = statTrakGet(i); sb.textContent = 'ST™ ' + n; sb.classList.toggle('zero', !n); }
+            if (sb) {
+                const equipped = SKINS[prog.getWeaponSkin(i)];
+                const isSt = !!(equipped && equipped.statTrak);
+                sb.style.display = isSt ? '' : 'none';
+                if (isSt) {
+                    const n = statTrakGet(i);
+                    sb.textContent = 'ST™ ' + n;
+                    sb.classList.toggle('zero', !n);
+                }
+            }
         }
         const armorCard = cols.querySelector('.buy-card[data-armor="1"]');
         const full = (st.armor || 0) >= 100 && st.helmet;
@@ -2293,7 +2313,7 @@ function setPlayerVisible(mesh, on) {
 
 // ---- Inventar (CS2-Stil): Waffen/Soldat als Karten, 3D-Vorschau, unten alle eigenen Skins (Bild = Waffe MIT Skin) ----
 // Skins werden per Drag & Drop auf die passende Waffe gezogen (oder: Karte anklicken + AUSRÜSTEN). Skins gibt es aus Kisten.
-const INV_TARGETS = ['char', 0, 1, 2, 3, 4, 5, 6];
+const INV_TARGETS = ['char', ...WEAPON_CONFIGS.map((_, i) => i)]; // alle 20 Waffen, inkl. Messer
 const TARGET_DE = (t) => t === 'char' ? 'Soldat' : t === KNIFE_INDEX ? 'Messer' : WEAPON_CONFIGS[t].name;
 let invOnly = true;       // nur Skins der gewählten Waffe zeigen (Standard; per Knopf auf alle umschaltbar)
 const STAT_MAX = {
@@ -2334,7 +2354,7 @@ function renderInvSide() {
         const sk = SKINS[equippedSkinFor(t)], r = rarityOf(sk);
         return `<div class="inv-row${String(t) === String(skinTarget) ? ' active' : ''}" data-target="${t}" style="--rc:${r.color}">
             <div class="inv-thumb" data-t="${t}:${sk.id}"></div>
-            <div class="r-name">${esc(TARGET_DE(t))}<small>${esc(sk.name)}</small></div></div>`;
+            <div class="r-name">${esc(TARGET_DE(t))}<small>${esc(sk.statTrak ? 'StatTrak™ · ' + sk.name : sk.name)}</small></div></div>`;
     }).join('');
     const side = document.getElementById('inv-side');
     const scroll = side.scrollTop;
@@ -2364,7 +2384,7 @@ function renderInvStage(p) {
 
     document.getElementById('inv-info').innerHTML =
         `<div class="i-weapon">${esc(TARGET_DE(skinTarget).toUpperCase())}</div>` +
-        `<div class="i-skin" style="color:${r.color}">${esc(viewId === 0 ? 'Standard' : sk.name)}</div>` +
+        `<div class="i-skin" style="color:${r.color}">${esc(viewId === 0 ? 'Standard' : (sk.statTrak ? 'StatTrak™ · ' : '') + sk.name)}</div>` +
         `<div class="i-rarity" style="color:${r.color}">${r.name.toUpperCase()}${sk.pattern ? '' : ' · Original'}</div>`;
 
     const stats = document.getElementById('inv-stats');
@@ -2570,13 +2590,15 @@ function renderCrateOverlay(result) {
     ov.querySelector('.cr-count').textContent = `🎁 ${crates} ${crates === 1 ? 'Kiste' : 'Kisten'}`;
     const hd = ov.querySelector('.cr-head h3');
     if (hd) { hd.textContent = ct.name.toUpperCase(); hd.style.color = ct.color; }
-    ov.querySelector('.cr-odds').innerHTML = `<span style="color:${ct.color}">${ct.desc}</span><br>` + RARITIES.filter(r => r.odds).map(r => `<span style="color:${r.color}">${r.name} ${String(r.odds).replace('.', ',')}%</span>`).join(' · ');
+    ov.querySelector('.cr-odds').innerHTML = `<span style="color:${ct.color}">${ct.desc}</span><br>` + RARITIES.filter(r => r.odds).map(r => `<span style="color:${r.color}">${r.name} ${String(r.odds).replace('.', ',')}%</span>`).join(' · ') +
+        `<br><span style="color:#cf6e3a">StatTrak™ ${Math.round(STATTRAK_CHANCE * 100)} % pro Öffnung</span>`;
     const res = ov.querySelector('.cr-result');
     if (result) {
         const s = result.skin, r = rarityOf(s);
         res.style.display = 'flex';
         res.style.setProperty('--rc', r.color);
         res.innerHTML = `<div class="cr-big" data-t="${s.target}:${s.id}"></div><div class="cr-info"><div class="cr-rar" style="color:${r.color}">${r.name.toUpperCase()}</div>
+            ${s.statTrak ? '<div class="cr-st">STATTRAK™-VARIANTE</div>' : ''}
             <div class="cr-name">${esc(skinFullName(s))}</div><div class="cr-dupe">${result.dupe ? `Du hattest ihn schon – jetzt ×${prog.getCount(s.id)} (für Trade-up)` : 'Neu in deinem Inventar!'}</div>
             <div class="cr-btns"><button class="inv-btn primary" id="cr-equip">AUSRÜSTEN</button></div></div>`;
         queueThumbs(res);
@@ -2601,7 +2623,7 @@ function runCrate() {
     for (let i = 0; i < N; i++) items.push(i === WIN_IDX ? out.skin : rollCrate(Math.random, selCrate));
     strip.style.transition = 'none';
     strip.style.transform = 'translateX(0)';
-    strip.innerHTML = items.map(s => { const r = rarityOf(s); return `<div class="cr-item" style="--rc:${r.color}"><div class="cr-th" data-t="${s.target}:${s.id}"></div><small>${esc(TARGET_DE(s.target))}</small><b>${esc(s.name)}</b></div>`; }).join('');
+    strip.innerHTML = items.map(s => { const r = rarityOf(s); return `<div class="cr-item${s.statTrak ? ' st' : ''}" style="--rc:${r.color}"><div class="cr-th" data-t="${s.target}:${s.id}"></div><small>${esc(TARGET_DE(s.target))}</small><b>${esc(s.name)}</b>${s.statTrak ? '<i class="cr-item-st">ST™</i>' : ''}</div>`; }).join('');
     queueThumbs(strip);
     const winEl = strip.children[WIN_IDX]?.querySelector('.cr-th');   // Gewinn-Bild zuerst erzeugen
     for (let i = thumbQueue.length - 1; i >= 0; i--) if (thumbQueue[i].el === winEl) thumbQueue.unshift(thumbQueue.splice(i, 1)[0]);

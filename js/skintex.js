@@ -643,20 +643,23 @@ export function generatePixels(pattern, colors, seed) {
 export const TEXTURE_SIZE = S;
 
 // ---------- Canvas / THREE ----------
+// StatTrak™ ist nur eine Variante desselben Skins: Optik und Textur werden mit dem Basisskin geteilt (stOf).
+const texKey = (skin) => (skin && (skin.stOf || skin.id)) || 0;
 const canvasCache = new Map();
 function getCanvas(skin) {
-    if (canvasCache.has(skin.id)) return canvasCache.get(skin.id);
-    const px = generatePixels(skin.pattern, skin.colors, skin.id * 7919 + 13);
+    const id = texKey(skin);
+    if (canvasCache.has(id)) return canvasCache.get(id);
+    const px = generatePixels(skin.pattern, skin.colors, id * 7919 + 13);
     const cv = document.createElement('canvas');
     cv.width = cv.height = S;
     cv.getContext('2d').putImageData(new ImageData(px, S, S), 0, 0);
-    canvasCache.set(skin.id, cv);
+    canvasCache.set(id, cv);
     return cv;
 }
 
 const texCache = new Map(); // "id|kind" -> { tex, skin }
 function getTexture(skin, kind) {
-    const key = skin.id + '|' + kind;
+    const key = texKey(skin) + '|' + kind;
     if (texCache.has(key)) return texCache.get(key).tex;
     const tex = new THREE.CanvasTexture(getCanvas(skin));
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -676,7 +679,7 @@ export function shadeForColor(color) {
 
 const matCache = new Map();
 function skinMaterial(skin, kind, shade) {
-    const key = skin.id + '|' + kind + '|' + shade;
+    const key = texKey(skin) + '|' + kind + '|' + shade;
     if (!matCache.has(key)) {
         matCache.set(key, new THREE.MeshBasicMaterial({ map: getTexture(skin, kind), color: new THREE.Color(shade, shade, shade) }));
     }
@@ -685,19 +688,20 @@ function skinMaterial(skin, kind, shade) {
 export const weaponSkinMaterial = (skin, shade) => skinMaterial(skin, 'weapon', shade);
 export const playerSkinMaterial = (skin, shade) => skinMaterial(skin, 'player', shade);
 
-// Vorschaubild fürs Menü (CSS-URL)
+// Vorschaubild fürs Menü (CSS-URL); StatTrak teilt das Bild mit dem Basisskin
 const previewCache = new Map();
-export const isPreviewCached = (skin) => previewCache.has(skin.id);
+export const isPreviewCached = (skin) => previewCache.has(texKey(skin));
 export function getSkinPreview(skin) {
     if (!skin.pattern) return null;
-    if (previewCache.has(skin.id)) return previewCache.get(skin.id);
+    const id = texKey(skin);
+    if (previewCache.has(id)) return previewCache.get(id);
     const cv = document.createElement('canvas');
     cv.width = 120; cv.height = 44;
     const g = cv.getContext('2d');
     const src = getCanvas(skin);
     g.drawImage(src, 0, 0, 240, 88, 0, 0, 120, 44); // unverzerrter Ausschnitt (Seitenverhältnis wie die Vorschau)
     const url = `url(${cv.toDataURL()})`;
-    previewCache.set(skin.id, url);
+    previewCache.set(id, url);
     return url;
 }
 

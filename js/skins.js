@@ -5,9 +5,14 @@
 // Skins bekommt man NICHT mehr durch Level, sondern aus Kisten (pro Level-Aufstieg eine Kiste, siehe progression.js).
 // Die Seltenheit steht direkt im Eintrag und bestimmt die Droprate (RARITIES unten).
 //
-// Ziele (target): 0..6 = Waffenindex (WEAPON_CONFIGS in weapon.js: 0 AK-47, 1 Desert Eagle, 2 AWP, 3 MP5-SD, 4 Nova,
-// 5 R8 Revolver, 6 Knife) und 'char' = Soldat. ID 0 ist der Standard-Skin (gehört allen, immer vorhanden).
-// Die neuen Waffen ab Index 7 haben noch keine eigenen Skin-Serien; sie nutzen den Standard-Skin.
+// Ziele (target): 0..19 = Waffenindex (WEAPON_CONFIGS in weapon.js: 0 AK-47, 1 Desert Eagle, 2 AWP, 3 MP5-SD,
+// 4 Nova, 5 R8 Revolver, 6 Knife, 7 Glock-18 … 19 SSG 08) und 'char' = Soldat. ID 0 ist der Standard-Skin
+// (gehört allen, immer vorhanden). Jede der 20 Waffen hat eigene Skin-Serien.
+//
+// StatTrak™: In CS2 ist StatTrak eine eigene Variante eines Skins ("StatTrak™ AK-47 | Redline"). Diese Varianten
+// stehen als eigene Einträge HINTEN im Katalog (eigene ID, gleiches Muster, gleiche Waffe) und werden nur aus Kisten
+// gezogen. Deshalb neue Skins immer HINTEN bei den normalen DEFS einfügen (vor der automatischen Varianten-Erzeugung);
+// die Varianten werden beim Laden direkt nach den normalen Skins neu erzeugt.
 //
 // WICHTIG: Die ID ist der Index im Array und wird gespeichert/zum Server geschickt. Neue Skins immer HINTEN anhängen
 // (Reihenfolge nie ändern). Maximal MAX_SKINS (Server: MAX_SKIN_ID).
@@ -134,7 +139,60 @@ const DEFS = [
     [6, 'Lore',             'c', 'fade',        ['#2a0a4a', '#ff8a3a', '#3affb0', '#2a0a4a'],       0xff8a3a, { crate: 'knife' }],
     [6, 'Gamma Doppler',    'v', 'plasma',      ['#021a0a', '#0aaa50', '#b8ff3a', '#00ffd0'],       0x3aff8a, { crate: 'knife', scroll: [0.02, 0.01] }],
     [6, 'Emerald Pearl',    'v', 'hyper',       [],                                                 0xffffff, { crate: 'knife', rainbow: true, scroll: [0.08, 0] }],
-    [6, 'Sapphire Gold',    'g', 'gold',        ['#0a2a6a', '#ffd24a', '#fff6c8'],                  0xffe08a, { crate: 'knife' }]
+        [6, 'Sapphire Gold',   'g', 'gold',        ['#0a2a6a', '#ffd24a', '#fff6c8'],                  0xffe08a, { crate: 'knife' }],
+    // ==== Neue Waffen ab Index 7: eigene Skin-Serien (IDs hinter allen bisherigen Skins) ====
+    // Glock-18
+    [7, 'Vogue',             'm', 'fade',       ['#ffd9e6', '#7a2a5a', '#ffe9a8', '#ffd9e6'],         0xff9ac0],
+    [7, 'Water Elemental',   'r', 'frost',      ['#0a3a6a', '#5ad0ff', '#ffffff'],                   0x5ad0ff],
+    [7, 'Fade',              'v', 'fade',       ['#ff9a2a', '#ff2bd6', '#ffe14d', '#ff9a2a'],         0xff8a3a, { scroll: [0.04, 0.02] }],
+    // USP-S
+    [8, 'Ticket',            'm', 'halftone',   ['#e8e8ec', '#2a2a32', '#ff3355'],                   0xff5577],
+    [8, 'Cortex',            'r', 'circuit',    ['#081a1a', '#00f0c0', '#0a4a3a'],                   0x00f0c0],
+    [8, 'Neo-Noir',          'c', 'neonoir',    ['#07050f', '#ff2bd6', '#00f0ff'],                   0xff2bd6],
+    // P250
+    [9, 'Digital',           'm', 'hazard',     ['#2a3a1a', '#9aff3a'],                              0x9aff3a],
+    [9, 'Visions',           'r', 'nebula',     ['#0a0420', '#5a2aff', '#ff6ad0'],                   0x8a6aff],
+    [9, 'See Ya Later',      'c', 'sunset',     ['#ff3355', '#ffb000', '#2a0a3a', '#ff3355'],        0xffb000],
+    // M4A4
+    [10, 'Evil Daimyo',      'm', 'scales',     ['#1a0a0a', '#8a2a2a', '#ffd0a0'],                   0xff8a5a],
+    [10, 'Desolate Space',   'c', 'nebula',     ['#0a0a12', '#3a2a6a', '#8affd0'],                   0x8affd0],
+    [10, 'Howl',             'v', 'magma',      ['#2a1008', '#ff5a1a', '#ffd23a'],                   0xff7a1a],
+    // M4A1-S
+    [11, 'Cyrex',            'm', 'asiimov',    ['#e8e8ec', '#ff6a00', '#1a1a22'],                   0xff8a2a],
+    [11, 'Blue Phosphor',    'r', 'circuit',    ['#050a1a', '#3aa0ff', '#0a2a5a'],                   0x3aa0ff],
+    [11, 'Player Two',       'c', 'neonoir',    ['#0a0410', '#ff3355', '#00f0ff'],                   0xff3355],
+    // Galil AR
+    [12, 'Sugar Rush',       'm', 'fade',       ['#ff9ac0', '#7a2aff', '#fff0a8', '#ff9ac0'],        0xff9ac0],
+    [12, 'Cerberus',         'r', 'scales',     ['#1a0a10', '#7a2a3a', '#ff8a9a'],                   0xff6a7a],
+    [12, 'Chatterbox',       'c', 'halftone',   ['#2a0a2a', '#ff2bd6', '#0a0a0a'],                   0xff2bd6],
+    // AUG
+    [13, 'Chameleon',        'm', 'camo',       ['#0e2a12', '#2a6a3a', '#8aa85a', '#1a3a1a'],        0x8aff8a],
+    [13, 'Death by Puppy',   'r', 'glitch',     ['#0a0010', '#ff2bd6', '#00f0ff', '#ffe14d'],        0xff2bd6],
+    [13, 'Akihabara Accept', 'c', 'halftone',   ['#ffe14d', '#ff2bd6', '#2a2a8a'],                   0xff6ad0],
+    // SG 553
+    [14, 'Pulse',            'm', 'circuit',    ['#0a0a12', '#00f0ff', '#0a3a4a'],                   0x00f0ff],
+    [14, 'Cyrex',            'r', 'asiimov',    ['#e8e8ec', '#ff6a00', '#1a1a22'],                   0xff8a2a],
+    [14, 'Integrale',        'c', 'lightning',  ['#0a0a14', '#ffe14d', '#3a7bff'],                   0xffe14d],
+    // MAC-10
+    [15, 'Malachite',        'm', 'scales',     ['#041a10', '#0a8a4a', '#8affb0'],                   0x3aff8a],
+    [15, 'Whitefish',        'r', 'marble',     ['#e8eef2', '#2a2a3a', '#9aa0b0'],                   0xffffff],
+    [15, 'Disco Tech',       'c', 'plasma',     ['#0a002a', '#ff2bd6', '#00f0ff', '#ffe14d'],        0xff2bd6, { scroll: [0.03, 0.02] }],
+    // MP9
+    [16, 'Modest Threat',    'm', 'hazard',     ['#1a1a1a', '#ff7a1a'],                              0xff7a1a],
+    [16, 'Starlight Protector','r', 'nebula',   ['#0a0a1a', '#3a7bff', '#c04dff'],                   0x8a8aff],
+    [16, 'Hydra',            'c', 'scales',     ['#0a1a1a', '#00a0a0', '#b8ff3a'],                   0x3affc0],
+    // P90
+    [17, 'Grim',             'm', 'carbon',     ['#0a0a0c', '#4a4a5a'],                              0xb0b0c0],
+    [17, 'Emerald Dragon',   'r', 'scales',     ['#021a0a', '#0aaa50', '#b8ff3a'],                   0x3aff8a],
+    [17, 'Death Grip',       'c', 'magma',      ['#0a0000', '#ff3a00', '#ffb000'],                   0xff5a1a],
+    // XM1014
+    [18, 'Seasons',          'm', 'woodland',   ['#3a2a1a', '#5a6a2a', '#8a7a3a', '#2a3a1a'],        0xc8b878],
+    [18, 'Entombed',         'r', 'marble',     ['#0a0a10', '#6a5a3a', '#c8b888'],                   0xc8b888],
+    [18, 'Ziggy',            'c', 'glitch',     ['#0a001a', '#00f0ff', '#ff2bd6', '#ffe14d'],        0x00f0ff],
+    // SSG 08
+    [19, 'Abyssal',          'm', 'nebula',     ['#020612', '#0a2a5a', '#3a7bff'],                   0x3a7bff],
+    [19, 'Dragonfire',       'r', 'scales',     ['#0a1a10', '#1a8a4a', '#ffd24a'],                   0x5aff8a],
+    [19, 'Blood in the Water','c', 'frost',     ['#0a1a2a', '#3a8aff', '#ffffff'],                   0x9be9ff]
 ];
 
 // dunkle Variante der ersten Palettenfarbe (Stiefel/Hände des Soldaten)
@@ -167,14 +225,24 @@ export const SKINS = [
         ...extra
     }))
 ];
-export const MAX_SKINS = 127;
 
-// Anzeigename "AK-47 | Redline" (Standard: nur "Standard")
+// StatTrak™-Varianten: gleicher Skin und gleiche Optik, aber ein eigener Gegenstand ("StatTrak™ AK-47 | Redline").
+// Sie bekommen eine eigene ID hinter allen normalen Skins und werden nur aus Kisten gezogen (10 % Chance).
+// Der Soldat hat kein StatTrak (wie in CS2); Messer dagegen schon.
+const STATTRAK_BASE = SKINS.filter(s => s.id !== 0 && s.target !== TARGET_CHAR);
+for (const base of STATTRAK_BASE) {
+    SKINS.push({ ...base, id: SKINS.length, statTrak: true, stOf: base.id });
+}
+export const STATTRAK_BY_ID = Object.fromEntries(SKINS.filter(s => s.statTrak).map(s => [s.stOf, s.id]));
+export const STATTRAK_CHANCE = 0.10; // 10 % pro Kiste, wie die StatTrak-Chance in CS2
+export const MAX_SKINS = SKINS.length;   // muss zum Server passen (server.js: MAX_SKIN_ID)
+
+// Anzeigename "AK-47 | Redline" bzw. "StatTrak™ AK-47 | Redline" (Standard: nur "Standard")
 export function skinFullName(skin, target = null) {
     if (!skin) return 'Standard';
     const t = skin.target ?? target;
     if (skin.id === 0) return t === null || t === undefined ? 'Standard' : (t === TARGET_CHAR ? 'Soldat | Standard' : TARGET_NAMES[t] + ' | Standard');
-    return (skin.target === TARGET_CHAR ? 'Soldat' : TARGET_NAMES[skin.target]) + ' | ' + skin.name;
+    return (skin.statTrak ? 'StatTrak™ ' : '') + (skin.target === TARGET_CHAR ? 'Soldat' : TARGET_NAMES[skin.target]) + ' | ' + skin.name;
 }
 // Passt der Skin auf dieses Ziel? (Standard passt überall)
 export const skinFits = (skin, target) => !!skin && (skin.id === 0 || skin.target === target);
@@ -194,12 +262,14 @@ export const crateTypeAt = (index) => CRATES[CRATE_CYCLE[((index % CRATE_CYCLE.l
 export const CRATE_POOLS = {};
 for (const c of Object.values(CRATES)) {
     const pool = {};
-    for (const s of SKINS) if (s.id !== 0 && c.filter(s)) (pool[s.rarity] = pool[s.rarity] || []).push(s);
+    // StatTrak-Varianten liegen nicht im normalen Pool: erst der normale Skin, dann die 10-%-StatTrak-Probe.
+    for (const s of SKINS) if (s.id !== 0 && !s.statTrak && c.filter(s)) (pool[s.rarity] = pool[s.rarity] || []).push(s);
     CRATE_POOLS[c.key] = pool;
 }
 export const SKINS_BY_RARITY = CRATE_POOLS.neon;
 
-// Kiste öffnen: erst Seltenheit nach den Quoten, dann ein zufälliger Skin dieser Stufe aus dem Pool der Kiste
+// Kiste öffnen: erst Seltenheit nach den Quoten, dann ein zufälliger Skin dieser Stufe aus dem Pool der Kiste.
+// Danach entscheidet STATTRAK_CHANCE, ob der Skin als StatTrak™-Variante kommt (eigener Eintrag, gleiche Optik).
 export function rollCrate(rng = Math.random, crateKey = 'neon') {
     const pool = CRATE_POOLS[crateKey] || CRATE_POOLS.neon;
     let r = rng() * 100, tier = 'm';
@@ -209,5 +279,7 @@ export function rollCrate(rng = Math.random, crateKey = 'neon') {
         r -= t.odds;
     }
     const list = pool[tier] || pool.m;
-    return list[Math.floor(rng() * list.length)];
+    const skin = list[Math.floor(rng() * list.length)];
+    const stId = STATTRAK_BY_ID[skin.id];
+    return stId && rng() < STATTRAK_CHANCE ? SKINS[stId] : skin;
 }

@@ -10,8 +10,9 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 
 - **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades; die Granaten sind derzeit Platzhalter), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
 - **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
-- **Skins, Kisten und Inventar**: Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden.
-- **StatTrak** als kosmetischer Zähler pro Schusswaffe und Spielername (Messer ausgenommen; lokal im Browser, nicht server-synchronisiert).
+- **Skins, Kisten und Inventar**: Jede der **20 Waffen** hat eigene Skin-Serien (auch die neuen Waffen ab Index 7); Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden. Das Inventar hat eine **3D-Inspect-Ansicht** (ziehen = drehen).
+- **StatTrak™-Varianten**: Jeder Waffen- und Messer-Skin existiert zusätzlich als StatTrak™-Variante (gleiche Optik, eigener Gegenstand). Jede Kiste hat **10 % Chance** auf die StatTrak™-Variante. Der Kills-Zähler gehört zur jeweiligen StatTrak™-Variante (auch Messer), wird im Skin-Detail angezeigt und bleibt kosmetisch/lokal pro Spielername (nicht server-synchronisiert). Alte pro-Waffe-Zähler werden einmalig auf alle StatTrak™-Varianten dieser Waffe übertragen, weil der alte Stand die Variante nicht kannte.
+- **Sechs Messertypen** (Kampfmesser, Bajonett, Karambit, Butterfly, Dolch, Machete): im Loadout und im Skin-Detail wählbar, für alle Messer-Skins gemeinsam.
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
 - **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl.
 - **Server-autoritative Kampf- und Wirtschaftslogik**: Der Server berechnet Schaden, Feuerrate, Magazine, Geld und Weste selbst; der Client meldet nur Absichten.
@@ -88,7 +89,7 @@ Fortschritt:
 - **150 XP** pro Kill, **0,25 XP** pro Schadenspunkt
 - Pro Level-Aufstieg gibt es eine Kiste; Kisten enthalten Skins für Waffen oder den Charakter
 - Spielstand wird pro Name lokal **und** auf dem Server gespeichert; Gäste ohne Namen speichern nicht
-- Der Standard-Testaccount **`tester`** startet mit **Level 100 und 99 Kisten**. Für einen öffentlichen Server mit `TEST_ACCOUNTS=` abschalten.
+- Jeder Testaccount (beliebiger Name aus `TEST_ACCOUNTS`, Standard **`tester`**) startet mit **Level 100 und 99 Kisten** und besitzt automatisch **alle Skins inklusive aller StatTrak™-Varianten**; alle **sechs Messertypen** sind wählbar. Ausgerüstete Skins und Loadout werden lokal gespeichert; beim Server-Abgleich gewinnt die zuletzt geänderte Seite (der Messertyp bleibt lokal). Für einen öffentlichen Server mit `TEST_ACCOUNTS=` abschalten.
 
 ## Konfiguration
 
@@ -102,7 +103,7 @@ Der Server liest folgende Umgebungsvariablen:
 | `ROUND_MINUTES` | `5` | Minuten pro Rotation; `0` schaltet die Rotation ab |
 | `BOT_COUNT` | `10` | Anzahl Bots (0–20) |
 | `RECONNECT_GRACE_SEC` | `90` | Wie lange Geld/Loadout nach einem Disconnect erhalten bleiben; `0` = aus |
-| `TEST_ACCOUNTS` | `tester` | Kommagetrennte Namen mit Test-Level 100; leer = keine Testaccounts |
+| `TEST_ACCOUNTS` | `tester` | Kommagetrennte Namen mit Test-Level 100 und allen Skins; leer = keine Testaccounts |
 | `DATA_DIR` | `./data` | Ordner für `progress.json` (optional auf eine Persistent Disk legen) |
 | `UPSTASH_REDIS_REST_URL` | – | Upstash-REST-URL für dauerhafte Spielstände |
 | `UPSTASH_REDIS_REST_TOKEN` | – | Zugehöriger Upstash-Token |

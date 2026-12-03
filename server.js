@@ -512,7 +512,9 @@ const nameKey = (name) => String(name || '').trim().toLowerCase().slice(0, 20);
 
 // Kosmetik eines Spielstands prüfen: Charakter-Skin, Skin pro Waffe (alle WEAPONS), Loadout (2 verschiedene Waffen).
 // Alte Profile ohne wskins/loadout: der eine Skin galt für alles, Loadout = Standard.
-const MAX_SKIN_ID = 127;   // Anzahl Skins (muss zu js/skins.js passen)
+// Höchste Skin-ID (muss >= MAX_SKINS in js/skins.js sein). Der Katalog enthält auch die StatTrak™-Varianten;
+// 512 lässt Luft für weitere Skins, ohne dass Server-Spielstände beim Merge abgeschnitten werden.
+const MAX_SKIN_ID = 512;
 const intIn = (v, min, max, fallback) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback; };
 function sanitizeCosmetics(src) {
     const skin = intIn(src?.skin, 0, MAX_SKIN_ID, 0);
@@ -532,8 +534,20 @@ function sanitizeCosmetics(src) {
         const id = intIn(k, 0, MAX_SKIN_ID, 0), n = intIn(src.extra[k], 0, 9999, 0);
         if (id > 0 && n > 0 && owned.includes(id)) extra[id] = n;
     }
-    return { skin, wskins, loadout, owned, opened, extra };
+    // cosmUpdated: Zeitpunkt der letzten Ausrüstungsänderung (Client/Server entscheiden damit, wer neuer ist)
+    const cosmUpdated = intIn(src?.cosmUpdated, 0, Number.MAX_SAFE_INTEGER, 0);
+    return { skin, wskins, loadout, owned, opened, extra, cosmUpdated };
 }
+// Ausrüstung: die Seite mit dem neueren Zeitstempel gewinnt (gleicher Stand: Server).
+const newerCosm = (server, client) => {
+    if (!server) return client;
+    if (!client) return server;
+    return (client.cosmUpdated || 0) > (server.cosmUpdated || 0) ? client : server;
+};
+const sameCosm = (a, b) => (a.skin || 0) === (b.skin || 0)
+    && JSON.stringify(a.wskins || []) === JSON.stringify(b.wskins || [])
+    && JSON.stringify(a.loadout || []) === JSON.stringify(b.loadout || [])
+    && (a.cosmUpdated || 0) === (b.cosmUpdated || 0);
 
 // Tod/Respawn: Wer stirbt, wählt seine Waffen neu und bestätigt per 'respawnReady'. Bis dahin (max. DEAD_TIMEOUT_MS)
 // ist er nicht treffbar und teilt nicht aus; danach gibt es noch kurzen Spawn-Schutz.
@@ -1091,16 +1105,17 @@ io.on('connection', (socket) => {
         const { ok, prof } = await loadProfile(key);
         if (!players[socket.id]) return; // währenddessen getrennt
         if (!ok) { // Speicher down: nichts überschreiben (Test-Accounts bekommen trotzdem Max-Level)
-            socket.emit('progressSynced', { xp: isTest ? Math.max(clientXp, TEST_XP) : clientXp, ...clientCosm, saved: false, storageWarning: isTest });
+            socket.emit('progressSynced', { xp: isTest ? Math.max(clientXp, TEST_XP) : clientXp, ...clientCosm, saved: false, storageWarning: isTest, testAccount: isTest });
             return;
         }
 
-        let chosen;
+        const serverCosm = prof ? sanitizeCosmetics(prof) : null;
+        let chosen, needSave = false;
         if (!prof || clientXp > prof.xp) {
             chosen = { name: me.name, xp: clientXp, ...clientCosm, updated: Date.now() };
-            queueSave(key, chosen);
+            needSave = true;
         } else {
-            chosen = { ...prof, ...sanitizeCosmetics(prof) }; // ältere Profile ohne Waffen-Skins/Loadout werden ergänzt
+            chosen = { ...prof, ...serverCosm }; // ältere Profile ohne Waffen-Skins/Loadout werden ergänzt
         }
         // Besitz nie verlieren: Skins beider Seiten vereinigen, geöffnete Kisten = Maximum
         const merged = [...new Set([...(chosen.owned || []), ...clientCosm.owned])].sort((x, y) => x - y);
@@ -1109,8 +1124,16 @@ io.on('connection', (socket) => {
         for (const k of Object.keys(clientCosm.extra)) extraMax[k] = Math.max(extraMax[k] || 0, clientCosm.extra[k]);
         if (merged.length !== (chosen.owned || []).length || openedMax !== (chosen.opened || 0) || JSON.stringify(extraMax) !== JSON.stringify(chosen.extra || {})) {
             chosen = { ...chosen, owned: merged, opened: openedMax, extra: extraMax, updated: Date.now() };
-            queueSave(key, chosen);
+            needSave = true;
         }
+        // Ausrüstung: unabhängig vom XP-Sieger gewinnt die zuletzt geänderte Seite. Sonst könnte ein
+        // Client mit höherem Offline-XP die neuere Ausrüstung eines anderen Geräts überschreiben.
+        const cosmetics = newerCosm(serverCosm, clientCosm);
+        if (!sameCosm(chosen, cosmetics)) {
+            chosen = { ...chosen, skin: cosmetics.skin, wskins: cosmetics.wskins, loadout: cosmetics.loadout, cosmUpdated: cosmetics.cosmUpdated || 0, updated: Date.now() };
+            needSave = true;
+        }
+        if (needSave) queueSave(key, chosen);
         if (isTest && chosen.xp < TEST_XP) { // Test-Account: immer Maximal-Level
             chosen = { name: me.name, xp: TEST_XP, ...sanitizeCosmetics(chosen), updated: Date.now() };
             queueSave(key, chosen);
@@ -1118,7 +1141,7 @@ io.on('connection', (socket) => {
         me.persistKey = key;
         me.progressXp = chosen.xp;
         // storageWarning: nur Test-Accounts (= du als Entwickler) sehen den Hinweis, normale Spieler nicht
-        socket.emit('progressSynced', { xp: chosen.xp, ...sanitizeCosmetics(chosen), saved: true, restored: !!prof && prof.xp >= clientXp, storageWarning: isTest && !storageDurable });
+        socket.emit('progressSynced', { xp: chosen.xp, ...sanitizeCosmetics(chosen), saved: true, restored: !!prof && prof.xp >= clientXp, storageWarning: isTest && !storageDurable, testAccount: isTest });
     });
 
     // Laufende Speicherung (Client sendet gedrosselt alle paar Sekunden + bei Level-Up/Skinwechsel)
@@ -1128,8 +1151,21 @@ io.on('connection', (socket) => {
         let xp = clampInt(d?.xp, 0, MAX_XP, -1);
         if (xp < 0 || xp < (me.progressXp || 0)) return;                 // XP gehen nie zurück
         xp = Math.min(xp, (me.progressXp || 0) + MAX_XP_PER_SAVE);       // und wachsen nur plausibel
-        me.progressXp = xp;
-        queueSave(me.persistKey, { name: me.name, xp, ...sanitizeCosmetics(d), updated: Date.now() });
+        // Auch hier zusammenführen: ein alter Tab darf weder neuere Skins noch die neuere Ausrüstung
+        // eines anderen Geräts überschreiben. Die Zeitstempel entscheiden, was neuer ist.
+        const clientCosm = sanitizeCosmetics(d);
+        const base = profileCache.get(me.persistKey) || null;
+        const serverCosm = base ? sanitizeCosmetics(base) : null;
+        const cosmetics = newerCosm(serverCosm, clientCosm);
+        const owned = [...new Set([...(base?.owned || []), ...clientCosm.owned])].sort((x, y) => x - y);
+        const opened = Math.max(base?.opened || 0, clientCosm.opened);
+        const extra = { ...(base?.extra || {}) };
+        for (const k of Object.keys(clientCosm.extra)) extra[k] = Math.max(extra[k] || 0, clientCosm.extra[k]);
+        const xpMax = Math.max(xp, Number(base?.xp) || 0);
+        me.progressXp = Math.max(me.progressXp || 0, xpMax);
+        queueSave(me.persistKey, { ...(base || {}), name: me.name, xp: xpMax,
+            skin: cosmetics.skin, wskins: cosmetics.wskins, loadout: cosmetics.loadout,
+            owned, opened, extra, cosmUpdated: cosmetics.cosmUpdated || 0, updated: Date.now() });
     });
 
     // ---- Ziel-Interaktion (Taste E gehalten: Bombe legen/entschärfen, Geisel befreien) ----

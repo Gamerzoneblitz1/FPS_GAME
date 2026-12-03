@@ -141,6 +141,8 @@ export function createPreview(canvas) {
 export function createThumbMaker(W = 320, H = 200) {
     let renderer = null, scene = null, camera = null, pivot = null, failed = false, charMesh = null;
     const weapons = new Map(), cache = new Map();
+    // StatTrak™ teilt das Vorschaubild mit dem normalen Skin (gleiche Optik, gleiches Modell).
+    const skinKey = (skin) => (skin && (skin.stOf || skin.id)) || 0;
 
     function init() {
         if (renderer || failed) return !failed;
@@ -158,12 +160,12 @@ export function createThumbMaker(W = 320, H = 200) {
         return true;
     }
 
-    // target: 0..6 (Waffe) oder 'char'; skinId: Skin (0 = Standard). Gibt eine data-URL zurück oder null.
+    // target: 0..19 (Waffe) oder 'char'; skinId: Skin (0 = Standard). Gibt eine data-URL zurück oder null.
     function make(target, skinId) {
-        const key = (target === 'char' ? target : wkey(target)) + ':' + skinId;
+        const skin = SKINS[skinId] || SKINS[0];
+        const key = (target === 'char' ? target : wkey(target)) + ':' + skinKey(skin);
         if (cache.has(key)) return cache.get(key);
         if (!init()) return null;
-        const skin = SKINS[skinId] || SKINS[0];
         let obj, yaw;
         if (target === 'char') {
             if (!charMesh) charMesh = createPlayerMesh('thumb', skinId); else applySkin(charMesh, skinId);
@@ -200,5 +202,5 @@ export function createThumbMaker(W = 320, H = 200) {
         if (url) cache.set(key, url);
         return url;
     }
-    return { make, has: (target, skinId) => cache.has((target === 'char' ? target : wkey(target)) + ':' + skinId), get failed() { return failed; } };
+    return { make, has: (target, skinId) => { const s = SKINS[skinId]; return !!s && cache.has((target === 'char' ? target : wkey(target)) + ':' + skinKey(s)); }, get failed() { return failed; } };
 }

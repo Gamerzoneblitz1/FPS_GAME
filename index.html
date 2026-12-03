@@ -770,9 +770,12 @@
         @media (max-width: 700px) { .cr-pick { grid-template-columns: repeat(2, 1fr); } }
         .cr-window { position: relative; height: 150px; overflow: hidden; background: #0d0f13; border: 1px solid var(--cs-line); }
         .cr-strip { position: absolute; left: 0; top: 0; height: 100%; display: flex; will-change: transform; }
-        .cr-item { flex: none; width: 152px; margin: 8px 4px; height: 134px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center; background: var(--cs-panel2); border-bottom: 4px solid var(--rc); padding: 4px; }
+        .cr-item { position: relative; flex: none; width: 152px; margin: 8px 4px; height: 134px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; text-align: center; background: var(--cs-panel2); border-bottom: 4px solid var(--rc); padding: 4px; }
         .cr-th { flex: none; width: 138px; height: 66px; background: center / contain no-repeat; }
         .cr-item small { color: var(--cs-dim); font-size: 11px; } .cr-item b { font-size: 13px; color: #fff; }
+        .cr-item.st { box-shadow: inset 0 0 0 1px rgba(207,110,58,0.7); }
+        .cr-item-st { position: absolute; top: 4px; right: 5px; font-style: normal; font-size: 9px; font-weight: 800; letter-spacing: 1px; color: #ff9a5a; }
+        .cr-st { display: inline-block; margin: 4px 0; padding: 2px 7px; font-size: 10px; font-weight: 800; letter-spacing: 1.5px; color: #ff9a5a; background: rgba(207,110,58,0.12); border: 1px solid rgba(207,110,58,0.55); }
         .cr-marker { position: absolute; left: 50%; top: 0; bottom: 0; width: 3px; margin-left: -1px; background: #ffd666; box-shadow: 0 0 10px #ffd666; }
         .cr-odds { margin-top: 8px; font-size: 11px; color: var(--cs-dim); text-align: center; }
         .cr-result { display: none; margin-top: 12px; align-items: center; gap: 18px; padding: 10px 14px; background: var(--cs-bg); border: 1px solid var(--rc); border-bottom-width: 4px; }
@@ -1188,6 +1191,7 @@
                         </aside>
                         <div class="cs2-lo-center">
                             <div class="cs2-lo-cats" id="cs2-lo-categories"></div>
+                            <div class="cs2-lo-knife" id="cs2-lo-knife"></div>
                             <div class="cs2-lo-tip">Klicke eine Waffe, um ihre Skins unten zu sehen. Klick auf einen Skin rüstet ihn aus.</div>
                             <div class="cs2-lo-presets" id="cs2-lo-presets"></div>
                         </div>
@@ -1280,8 +1284,8 @@
                             <div class="cs2-news-art">ST</div>
                             <div class="cs2-news-body">
                                 <div class="cs2-news-kicker">FEATURE</div>
-                                <h3>StatTrak</h3>
-                                <p>Jede Waffe zählt deine Kills. Der Zähler bleibt lokal unter deinem Spielernamen gespeichert.</p>
+                                <h3>StatTrak™</h3>
+                                <p>Jeder Waffen- und Messer-Skin hat eine StatTrak™-Variante. Jede Kiste zieht sie mit 10 % Chance – gleiche Optik, eigener Gegenstand.</p>
                                 <a href="https://github.com/Gamerzoneblitz1/FPS_GAME" target="_blank" rel="noopener">MEHR LESEN →</a>
                             </div>
                         </article>
@@ -1290,7 +1294,7 @@
                             <div class="cs2-news-body">
                                 <div class="cs2-news-kicker">SAMMLUNG</div>
                                 <h3>Skins &amp; Kisten</h3>
-                                <p>Kisten pro Level, Trade-up-Verträge und Skins für jede Waffe. Alles kosmetisch, nichts beeinflusst das Gameplay.</p>
+                                <p>Kisten pro Level, Trade-up-Verträge und eigene Skins für alle 20 Waffen. Im Inventar gibt es eine 3D-Inspect-Ansicht.</p>
                                 <a href="https://github.com/Gamerzoneblitz1/FPS_GAME" target="_blank" rel="noopener">MEHR LESEN →</a>
                             </div>
                         </article>
@@ -1328,14 +1332,19 @@
             <div class="cs2-modal" id="cs2-item-modal" role="dialog" aria-modal="true" aria-labelledby="cs2-modal-name">
                 <div class="cs2-modal-box">
                     <button class="cs2-modal-close" id="cs2-modal-close" title="Schließen" aria-label="Schließen">✕</button>
-                    <div class="cs2-modal-art"><div class="cs2-modal-thumb" id="cs2-modal-thumb"></div></div>
+                    <div class="cs2-modal-art">
+                        <canvas id="cs2-modal-canvas" class="cs2-modal-canvas" aria-label="3D-Vorschau des Skins"></canvas>
+                        <div class="cs2-modal-thumb" id="cs2-modal-thumb"></div>
+                        <div class="cs2-modal-viewhint">3D-ANSEHEN · ZIEHEN = DREHEN</div>
+                    </div>
                     <div class="cs2-modal-info">
                         <span class="cs2-modal-kicker" id="cs2-modal-kicker">INVENTORY</span>
                         <h3 id="cs2-modal-name">Skin</h3>
                         <div class="cs2-modal-rarity" id="cs2-modal-rarity">MIL-SPEC</div>
                         <div class="cs2-modal-meta" id="cs2-modal-meta"></div>
+                        <div class="cs2-modal-knives" id="cs2-modal-knives" hidden></div>
                         <button id="cs2-modal-equip" class="cs2-btn primary">AUSRÜSTEN</button>
-                        <p>Der Skin wird sofort im Loadout und im Spiel getragen.</p>
+                        <p>Der Skin wird sofort im Loadout und im Spiel getragen. Im 3D-Inspect drehst du ihn mit der Maus oder dem Finger.</p>
                     </div>
                 </div>
             </div>

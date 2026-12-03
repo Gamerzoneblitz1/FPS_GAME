@@ -3,7 +3,7 @@
 // Kisten/Trade-up und die vorhandene Thumbnail-Pipeline benutzt.
 import * as prog from './progression.js';
 import { SKINS, RARITIES, CRATES, CRATE_POOLS, rarityOf, skinFullName } from './skins.js';
-import { WEAPON_CONFIGS, KNIFE_INDEX, BUY_CATEGORIES } from './weapon.js';
+import { WEAPON_CONFIGS, KNIFE_INDEX, BUY_CATEGORIES, KNIFE_TYPES, setKnifeVariant } from './weapon.js';
 import { createPreview } from './preview.js';
 import { fetchManifest } from './maps.js';
 
@@ -24,6 +24,14 @@ const FALLBACK_MAPS = [
 
 const targetName = (target) => target === 'char' ? 'Soldat' : (WEAPON_CONFIGS[target] ? WEAPON_CONFIGS[target].name : 'Waffe');
 const equippedId = (target) => target === 'char' ? prog.getSkinId() : prog.getWeaponSkin(Number(target));
+// StatTrak™-Kills einer einzelnen Variante (auch Messer); der Zähler liegt in main.js.
+const statTrakCount = (id) => {
+    const b = bridge();
+    if (!b || typeof b.getStatTrak !== 'function') return 0;
+    const input = document.getElementById('name-input');
+    const name = (input && input.value.trim()) || prog.getLastName() || '';
+    return Math.max(0, Number(b.getStatTrak(id, name)) || 0);
+};
 const modeLabel = (mode) => MODE_LABEL[mode] || String(mode || '').toUpperCase();
 
 let currentScreen = 'home';
@@ -42,6 +50,8 @@ let loadoutSort = 'quality';
 let modalSkinId = null;
 let modalTarget = null;
 let modalReturnFocus = null;
+let modalPreview = null;        // 3D-Inspect im Detail-Modal (wie die Inspect-Ansicht in CS2)
+let modalPreviewFailed = false;
 let armoryKey = '';
 let featureKey = '';
 let storeKey = '';
@@ -333,7 +343,7 @@ function renderInventory() {
             <span class="cs2-inv-card-rar" style="--rc:${r.color}">${r.name.toUpperCase()}</span>${n > 1 ? `<span class="cs2-inv-card-cnt">×${n}</span>` : ''}
             <div class="cs2-inv-card-img" data-t="${s.target}:${s.id}"></div>
             <span class="cs2-inv-card-name">${esc(s.name)}</span>
-            <span class="cs2-inv-card-sub">${esc(targetName(s.target))}${eq ? ' · AUSGERÜSTET' : ''}</span>
+            <span class="cs2-inv-card-sub">${esc(targetName(s.target))}${s.statTrak ? ' · STATTRAK™' : ''}${eq ? ' · AUSGERÜSTET' : ''}</span>
         </button>`;
     }).join('');
     queueThumbs(grid);
@@ -360,13 +370,18 @@ function openItemModal(id) {
         modal.style.setProperty('--rc', r.color);
     }
     const kicker = $('cs2-modal-kicker'), name = $('cs2-modal-name'), rarity = $('cs2-modal-rarity'), meta = $('cs2-modal-meta'), equip = $('cs2-modal-equip');
-    if (kicker) { kicker.textContent = `${targetName(target).toUpperCase()} · ${r.name.toUpperCase()}`; kicker.style.color = r.color; }
+    if (kicker) { kicker.textContent = `${skin.statTrak ? 'STATTRAK™ · ' : ''}${targetName(target).toUpperCase()} · ${r.name.toUpperCase()}`; kicker.style.color = r.color; }
     if (name) name.textContent = skinFullName(skin);
     if (rarity) { rarity.textContent = r.name.toUpperCase(); rarity.style.color = r.color; }
     const eq = equippedId(target) === id;
-    if (meta) meta.innerHTML = `<span>Typ: <b>${esc(targetName(target))}</b></span><span>Seltenheit: <b style="color:${r.color}">${esc(r.name)}</b></span><span>Im Besitz: <b>${prog.getCount(id)} ${prog.getCount(id) === 1 ? 'Exemplar' : 'Exemplare'}</b></span>`;
+    const stKills = skin.statTrak ? statTrakCount(id) : 0;
+    if (meta) meta.innerHTML = `<span>Typ: <b>${esc(targetName(target))}</b></span><span>Seltenheit: <b style="color:${r.color}">${esc(r.name)}</b></span>${skin.statTrak ? `<span>Variante: <b style="color:#cf6e3a">StatTrak™</b></span><span>Kills: <b>${stKills}</b></span>` : ''}<span>Im Besitz: <b>${prog.getCount(id)} ${prog.getCount(id) === 1 ? 'Exemplar' : 'Exemplare'}</b></span>`;
     if (equip) { equip.textContent = eq ? 'BEREITS AUSGERÜSTET' : 'AUSRÜSTEN'; equip.disabled = eq; }
+    const art = modal ? modal.querySelector('.cs2-modal-art') : null;
+    if (art) art.classList.remove('failed', 'live');
     if (thumb) { thumbFor(thumb, target, id, modal); }
+    renderModalKnives(target);
+    showModalPreview(target, id);
     queueThumbs(modal);
     const closeBtn = $('cs2-modal-close');
     if (closeBtn) requestAnimationFrame(() => { if (modal && modal.classList.contains('show')) closeBtn.focus(); });
@@ -375,12 +390,64 @@ function openItemModal(id) {
 function closeModal() {
     const modal = $('cs2-item-modal');
     const wasOpen = !!(modal && modal.classList.contains('show'));
+    if (modal && modal.contains(document.activeElement)) { try { document.activeElement.blur(); } catch (e) { /* ignorieren */ } }
     if (modal) { modal.classList.remove('show'); modal.setAttribute('aria-hidden', 'true'); }
+    stopModalPreview();
     modalSkinId = null;
     modalTarget = null;
     const back = modalReturnFocus;
     modalReturnFocus = null;
     if (wasOpen && back && document.contains(back) && back.offsetParent !== null) requestAnimationFrame(() => back.focus());
+}
+
+// ---------- 3D-Inspect im Detail-Modal ----------
+// Wie die Inspect-Ansicht in CS2: Waffe/Soldat mit dem Skin in 3D, dreht langsam und lässt sich mit der Maus/dem Finger drehen.
+function showModalPreview(target, id) {
+    const canvas = $('cs2-modal-canvas');
+    const art = document.querySelector('.cs2-modal-art');
+    if (!canvas || !art) return;
+    if (!modalPreview && !modalPreviewFailed) {
+        try {
+            modalPreview = createPreview(canvas);
+            if (modalPreview.setAutoRotate) modalPreview.setAutoRotate(true);
+        } catch (e) { modalPreview = null; modalPreviewFailed = true; }
+    }
+    if (!modalPreview) { art.classList.add('failed'); return; }
+    let ok = false;
+    try { ok = modalPreview.show(target, id); } catch (e) { ok = false; }
+    art.classList.toggle('live', !!ok);
+    art.classList.toggle('failed', !ok);
+    if (ok) { try { modalPreview.start(); } catch (e) { /* Vorschau ist optional */ } }
+}
+function stopModalPreview() {
+    if (modalPreview) { try { modalPreview.stop(); } catch (e) { /* ignorieren */ } }
+    const art = document.querySelector('.cs2-modal-art');
+    if (art) art.classList.remove('live');
+}
+
+// Messertypen: eigene Auswahl im Detail-Modal und im Loadout (jeder Skin passt auf jeden Messertyp).
+function knifeChipsHtml(withTitle = false) {
+    return `<span class="kn-h">MESSERTYP</span>` + KNIFE_TYPES.map((k, i) =>
+        `<button class="cs2-knife-chip${prog.getKnifeType() === i ? ' active' : ''}" data-kt="${i}"${withTitle ? ' title="Kosmetischer Messertyp – gilt für alle Messer-Skins"' : ''}>${esc(k.name)}</button>`).join('');
+}
+function renderModalKnives(target) {
+    const box = $('cs2-modal-knives');
+    if (!box) return;
+    if (target !== KNIFE_INDEX) { box.innerHTML = ''; box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML = knifeChipsHtml();
+}
+function syncKnifeChips() {
+    const cur = prog.getKnifeType();
+    $$('.cs2-knife-chip[data-kt]').forEach((btn) => btn.classList.toggle('active', parseInt(btn.dataset.kt, 10) === cur));
+}
+function chooseKnifeType(i) {
+    if (!Number.isInteger(i) || i < 0 || i >= KNIFE_TYPES.length) return;
+    const b = bridge();
+    if (b && typeof b.setKnifeType === 'function') b.setKnifeType(i);
+    else if (prog.setKnifeType(i)) setKnifeVariant(i);
+    syncKnifeChips();
+    if (modalTarget === KNIFE_INDEX && modalSkinId != null) showModalPreview(KNIFE_INDEX, modalSkinId);
 }
 
 function equipSkin(target, id) {
@@ -425,11 +492,15 @@ function renderLoadout() {
             const tag = side && side !== 'both' ? `<em style="font-style:normal;float:right;font-size:9px;letter-spacing:.12em;color:${side === 'T' ? '#ffa93a' : '#4aa8ff'}">${side}</em>` : '';
             return `<button class="cs2-weapon-card${active ? ' active' : ''}${skinId ? ' equipped' : ''}" data-scope="${wi}" style="--rc:${r.color}" title="${esc(skinFullName(s, wi))}">
                 <div class="cs2-weapon-thumb" data-t="${wi}:${skinId}"></div>
-                <div class="cs2-weapon-meta"><b>${esc(WEAPON_CONFIGS[wi].name)}${tag}</b><span style="color:${skinId ? r.color : ''}">${esc(skinId ? s.name : 'STANDARD')}</span></div>
+                <div class="cs2-weapon-meta"><b>${esc(WEAPON_CONFIGS[wi].name)}${tag}</b><span style="color:${skinId ? r.color : ''}">${esc(skinId ? (s.statTrak ? 'StatTrak™ · ' + s.name : s.name) : 'STANDARD')}</span></div>
             </button>`;
         }).join('')}</div></div>`).join('');
         queueThumbs(cats);
     }
+
+    // Messertypen: sichtbar im Loadout, unabhängig davon, welchen Messer-Skin man besitzt.
+    const knifeBox = $('cs2-lo-knife');
+    if (knifeBox) knifeBox.innerHTML = knifeChipsHtml(true);
 
     const presets = $('cs2-lo-presets');
     if (presets) {
@@ -438,7 +509,7 @@ function renderLoadout() {
         const lo = prog.getLoadout().map((wi, slot) => (WEAPON_CONFIGS[wi] && loadoutTeamOk(wi) ? wi : fallback[slot]));
         presets.innerHTML = `<div class="cs2-lo-presets-head"><span>VORAUSWAHL</span><b>IM SPIEL MIT B KAUFEN</b></div><div class="cs2-lo-presets-row">${lo.map((wi, slot) => {
             const skinId = prog.getWeaponSkin(wi), s = SKINS[skinId] || SKINS[0], r = rarityOf(s);
-            return `<div class="cs2-lo-preset" style="--rc:${r.color}"><div class="cs2-lo-preset-img" data-t="${wi}:${skinId}"></div><div class="cs2-lo-preset-meta"><small>${slot === 0 ? 'PRIMÄR' : 'SEKUNDÄR'}</small><b>${esc(WEAPON_CONFIGS[wi].name)}</b><span style="color:${r.color}">${esc(skinId ? s.name : 'Standard')}</span></div></div>`;
+            return `<div class="cs2-lo-preset" style="--rc:${r.color}"><div class="cs2-lo-preset-img" data-t="${wi}:${skinId}"></div><div class="cs2-lo-preset-meta"><small>${slot === 0 ? 'PRIMÄR' : 'SEKUNDÄR'}</small><b>${esc(WEAPON_CONFIGS[wi].name)}</b><span style="color:${r.color}">${esc(skinId ? (s.statTrak ? 'StatTrak™ · ' + s.name : s.name) : 'Standard')}</span></div></div>`;
         }).join('')}</div>`;
         queueThumbs(presets);
     }
@@ -475,7 +546,7 @@ function renderLoadout() {
             const nm = id === 0 ? (skinFullName(skin, target).split(' | ').slice(-1)[0] || 'Standard') : skin.name;
             return `<button class="cs2-lo-skin${eq ? ' equipped' : ''}" data-lo-skin="${id}" data-lo-target="${target}" style="--rc:${r.color}" title="${esc(skinFullName(skin, target))}">
                 <div class="cs2-lo-skin-img" data-t="${target}:${id}"></div>
-                <b>${esc(nm)}</b><span>${esc(r.name)}</span>
+                <b>${esc(nm)}</b><span>${esc(r.name)}${skin.statTrak ? ' · ST™' : ''}</span>
             </button>`;
         }).join('');
         queueThumbs(grid);
@@ -733,6 +804,16 @@ function wireEvents() {
         if (!b) return;
         const target = b.dataset.loTarget === 'char' ? 'char' : parseInt(b.dataset.loTarget, 10);
         equipSkin(target, parseInt(b.dataset.loSkin, 10));
+    });
+    const loKnives = $('cs2-lo-knife');
+    if (loKnives) loKnives.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-kt]');
+        if (b) chooseKnifeType(parseInt(b.dataset.kt, 10));
+    });
+    const modalKnives = $('cs2-modal-knives');
+    if (modalKnives) modalKnives.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-kt]');
+        if (b) chooseKnifeType(parseInt(b.dataset.kt, 10));
     });
     $$('#cs2-lo-layout .cs2-lo-rail').forEach((rail) => rail.addEventListener('click', (e) => {
         const b = e.target.closest('[data-scope]');

@@ -1158,12 +1158,15 @@
     padding: 26px;
     background: rgba(3, 5, 8, 0.72);
     backdrop-filter: blur(6px);
+    overflow-y: auto;
 }
 .cs2-modal.show { display: flex; }
 .cs2-modal-box {
     position: relative;
     width: min(740px, 92vw);
     min-height: 330px;
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
     display: grid;
     grid-template-columns: 1.25fr 0.9fr;
     gap: 0;
@@ -1199,6 +1202,32 @@
     background: linear-gradient(0deg, rgba(5, 7, 10, 0.55), transparent 48%);
     pointer-events: none;
 }
+.cs2-modal-canvas {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+    touch-action: none;
+}
+.cs2-modal-canvas:active { cursor: grabbing; }
+.cs2-modal-art.live::before,
+.cs2-modal-art.live .cs2-modal-thumb { opacity: 0; pointer-events: none; }
+.cs2-modal-art.failed .cs2-modal-canvas { display: none; }
+.cs2-modal-viewhint {
+    position: absolute;
+    left: 14px;
+    bottom: 12px;
+    z-index: 2;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    color: rgba(255, 255, 255, 0.5);
+    text-transform: uppercase;
+    pointer-events: none;
+}
 .cs2-modal-info { padding: 30px 26px 24px; display: flex; flex-direction: column; }
 .cs2-modal-kicker { font-size: 8px; font-weight: 800; letter-spacing: 0.16em; color: var(--rc, #7ec8ff); text-transform: uppercase; }
 .cs2-modal-info h3 { margin: 8px 0 6px; font-size: 24px; line-height: 1.15; font-weight: 600; color: #fff; }
@@ -1207,6 +1236,26 @@
 .cs2-modal-meta { margin-top: 13px; padding-top: 11px; border-top: 1px solid rgba(255, 255, 255, 0.09); display: flex; flex-direction: column; gap: 5px; font-size: 9px; color: rgba(255, 255, 255, 0.46); }
 .cs2-modal-meta b { color: rgba(255, 255, 255, 0.8); font-weight: 600; }
 .cs2-modal-info .cs2-btn { margin-top: auto; align-self: flex-start; }
+.cs2-lo-knife,
+.cs2-modal-knives { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 9px; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, 0.09); }
+.cs2-modal-knives[hidden] { display: none; }
+.cs2-lo-knife { justify-content: center; margin-top: 7px; padding-top: 7px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.cs2-lo-knife .kn-h,
+.cs2-modal-knives .kn-h { margin-right: 2px; font-size: 7px; font-weight: 800; letter-spacing: 0.12em; color: rgba(255, 255, 255, 0.42); text-transform: uppercase; }
+.cs2-knife-chip {
+    padding: 3px 6px;
+    font-family: inherit;
+    font-size: 7px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: rgba(255, 255, 255, 0.62);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    cursor: pointer;
+}
+.cs2-knife-chip:hover { color: #fff; border-color: rgba(255, 255, 255, 0.3); }
+.cs2-knife-chip.active { color: #fff; background: rgba(255, 255, 255, 0.14); border-color: rgba(255, 255, 255, 0.45); }
 .cs2-modal-info p { margin: 9px 0 0; font-size: 8px; line-height: 1.5; color: rgba(255, 255, 255, 0.52); }
 .cs2-modal-close {
     position: absolute;
