@@ -11,6 +11,7 @@ import * as prog from './progression.js';
 import { createBotHost } from './bots.js';
 import { createModes, TEAM_COLORS } from './modes.js';
 import { DEFAULTS as CONTROL_DEFAULTS, sanitizeControls, renderCrosshairSVG, wrapAngle, CROSSHAIR_STYLES, CROSSHAIR_COLORS } from './settings.js';
+import { pendingStartAction } from './start-queue.js';
 
 // Socket-Server: gleicher Origin wie die Seite (Render liefert Frontend + Socket aus).
 // Nur beim lokalen Oeffnen als Datei (file://) wird der produktive Render-Server genutzt.
@@ -641,17 +642,9 @@ function init() {
         else switchMap(mapId);
     }
     setInterval(() => {
-        if (!pendingStartPlaylist) return;
-        if (hasEntered) { pendingStartPlaylist = null; return; }
-        const p = pendingStartPlaylist;
-        if (!mapLoading && currentMapId === p.mapId && curModeId === p.mode) {
-            pendingStartPlaylist = null;
-            enterGame();
-        } else if (performance.now() - p.at > 14000) {
-            // Kein Kartenwechsel möglich (z.B. Server voll): lieber auf der aktuellen Karte starten als hängen bleiben.
-            pendingStartPlaylist = null;
-            if (!mapLoading) enterGame();
-        }
+        const action = pendingStartAction({ pending: pendingStartPlaylist, hasEntered, mapLoading, currentMapId, curModeId, now: performance.now() });
+        if (action === 'clear') pendingStartPlaylist = null;
+        else if (action === 'start') { pendingStartPlaylist = null; enterGame(); }
     }, 250);
     const cs2Bridge = window.__cs2MenuBridge = window.__cs2MenuBridge || {};
     cs2Bridge.startPlaylist = startPlaylist;
@@ -880,8 +873,10 @@ function init() {
         window.dispatchEvent(new CustomEvent('cs2-map-denied', { detail: { reason: d && d.reason, msg } }));
         // Der Spieler hat auf GO gedrückt: auf der aktuellen Karte starten, statt das Menü hängen zu lassen.
         if (pendingStartPlaylist) {
-            pendingStartPlaylist = null;
-            if (!mapLoading) enterGame();
+            // Die Ablehnung kann eintreffen, während die Karte noch lädt. Dann den Start vormerken und
+            // nach dem Laden ausführen, statt ihn zu verwerfen (sonst passiert auf PLAY nichts mehr).
+            if (mapLoading) pendingStartPlaylist.denied = true;
+            else { pendingStartPlaylist = null; enterGame(); }
         }
     });
 

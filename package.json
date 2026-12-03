@@ -5,7 +5,7 @@
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node server.js",
-    "test": "node test/stattrak.test.mjs && node test/error-box.test.mjs"
+    "test": "node test/stattrak.test.mjs && node test/error-box.test.mjs && node test/start-queue.test.mjs"
   },
   "dependencies": {
     "express": "^4.18.2",
