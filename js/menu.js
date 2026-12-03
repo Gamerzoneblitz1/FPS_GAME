@@ -215,6 +215,18 @@ function syncServerStatus() {
 }
 
 // ---------- Screens ----------
+// GO wieder auf "bereit" setzen – eine Stelle für Startabbruch, Ablehnung und Zeitlimit.
+function syncGoIdle() {
+    const go = $('cs2-go');
+    if (!go) return;
+    go.classList.remove('starting');
+    go.disabled = false;
+    const sub = $('cs2-go-sub');
+    if (!sub) return;
+    const p = playlists.find((x) => x.mapId === selection.mapId && x.mode === selection.mode);
+    sub.textContent = p ? `${p.mapName.toUpperCase()} · ${p.modeName}` : 'AUSWAHL';
+}
+
 function setScreen(name) {
     if (!['home', 'inventory', 'loadout', 'play', 'store', 'news'].includes(name)) name = 'home';
     // PLAY ohne Start wieder verlassen (z.B. GO gedrückt, dann ins Inventar): vorgemerkten Start
@@ -222,16 +234,7 @@ function setScreen(name) {
     if (name !== 'play' && currentScreen === 'play') {
         const b = bridge();
         if (b && typeof b.cancelStart === 'function') b.cancelStart();
-        const go = $('cs2-go');
-        if (go && go.classList.contains('starting')) {
-            go.classList.remove('starting');
-            go.disabled = false;
-            const sub = $('cs2-go-sub');
-            if (sub) {
-                const cur = playlists.find((x) => x.mapId === selection.mapId && x.mode === selection.mode);
-                sub.textContent = cur ? `${cur.mapName.toUpperCase()} · ${cur.modeName}` : 'AUSWAHL';
-            }
-        }
+        syncGoIdle();
     }
     currentScreen = name;
     const shell = $('cs2-shell');
@@ -698,17 +701,13 @@ function startSelected() {
         const enter = $('enter-btn');
         if (enter) enter.click();
     }
-    // Falls der Server den Kartenwechsel ablehnt und das Spiel nicht startet, wieder klickbar machen.
+    // Server hat abgelehnt oder es hängt: wieder klickbar machen – außer ein Start ist noch vorgemerkt
+    // (dann gehört GO "STARTE …" und wird vom Start-Intervall bzw. cancelStart abgeräumt).
     setTimeout(() => {
+        const b = bridge();
+        if (b && typeof b.isStartPending === 'function' && b.isStartPending()) return;
         const ins = $('instructions');
-        if (ins && getComputedStyle(ins).display !== 'none' && go.classList.contains('starting')) {
-            go.classList.remove('starting');
-            go.disabled = false;
-            if (sub) {
-                const cur = playlists.find((x) => x.mapId === selection.mapId && x.mode === selection.mode);
-                sub.textContent = cur ? `${cur.mapName.toUpperCase()} · ${cur.modeName}` : 'AUSWAHL';
-            }
-        }
+        if (ins && getComputedStyle(ins).display !== 'none' && go.classList.contains('starting')) syncGoIdle();
     }, 9000);
 }
 
@@ -916,13 +915,10 @@ function wireEvents() {
     });
 
     window.addEventListener('cs2-map-denied', () => {
-        const g = $('cs2-go');
-        if (g) { g.classList.remove('starting'); g.disabled = false; }
-        const sub = $('cs2-go-sub');
-        if (sub) {
-            const p = playlists.find((x) => x.mapId === selection.mapId && x.mode === selection.mode);
-            sub.textContent = p ? `${p.mapName.toUpperCase()} · ${p.modeName}` : 'AUSWAHL';
-        }
+        // Läuft der Start weiter (Karte lädt noch), bleibt GO auf "STARTE …" – sonst wirkt der Klick verloren.
+        const b = bridge();
+        if (b && typeof b.isStartPending === 'function' && b.isStartPending()) return;
+        syncGoIdle();
     });
 
     // Änderungen aus Kisten/Trade-up/Alten Inventarmenüs landen direkt in der neuen Sammlung.

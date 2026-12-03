@@ -89,6 +89,7 @@ const isBotId = (id) => typeof id === 'string' && id.startsWith('bot_');
 // ---- Spielmodi (Deathmatch / Bombe / Rettung), Zustand kommt vom Server, Anzeige in modes.js ----
 let modes = null, respawnBlocked = false, curModeId = 'dm';
 let showLockProblem = () => {};   // Hinweis "Maus konnte nicht erfasst werden" (wird im Desktop-Zweig gesetzt)
+let startedAfterLoad = false;     // Start kam automatisch nach dem Kartenladen (ohne frischen Klick)
 const playerTeams = {};
 function ensureModes() {
     if (modes) return modes;
@@ -604,10 +605,22 @@ function init() {
             document.body.classList.add('playing');
             requestWakeLock(); // Handy-Bildschirm bleibt während der Runde an
         } else {
-            controls.lock(); // Overlay verschwindet erst im 'lock'-Event (siehe unten), sonst hängt man bei abgelehntem Lock fest
+            const activation = navigator.userActivation;
+            // Automatischer Start nach dem Kartenladen: Pointer Lock verlangt eine frische Geste, sonst lehnt
+            // der Browser ab. Dann neutral das Pause-Menü zeigen (WEITER sperrt die Maus per Klick), statt
+            // den Start mit einer Fehlermeldung zu quittieren.
+            if (activation && activation.isActive === false) {
+                startedAfterLoad = true;
+                instructions.style.display = 'none';
+                const pm = document.getElementById('pause-menu');
+                if (pm) pm.style.display = 'flex';
+            } else {
+                startedAfterLoad = false;
+                controls.lock(); // Overlay verschwindet erst im 'lock'-Event (siehe unten), sonst hängt man bei abgelehntem Lock fest
+            }
             // Sicherheitsnetz: kommt nach 1.2 s keine Maussperre an (Browser lehnt still ab / meldet nichts),
             // das halbdunkle Login-Overlay nicht ewig über der Map stehen lassen, sondern Menü mit Hinweis zeigen
-            setTimeout(() => { if (hasEntered && !controls.isLocked) showLockProblem(); }, 1200);
+            setTimeout(() => { if (hasEntered && !controls.isLocked && !startedAfterLoad) showLockProblem(); }, 1200);
         }
     }
 
@@ -650,6 +663,8 @@ function init() {
     cs2Bridge.startPlaylist = startPlaylist;
     // Menü verlässt PLAY: vorgemerkten Start verwerfen (sonst startet das Match aus Inventar/Loadout)
     cs2Bridge.cancelStart = () => { pendingStartPlaylist = null; };
+    // Menü fragt damit, ob GO weiter "STARTE …" zeigen muss (z.B. nach einer Karten-Ablehnung)
+    cs2Bridge.isStartPending = () => !!pendingStartPlaylist;
     // Das neue Menü fragt den Testaccount beim Öffnen des Inventars ab.
     cs2Bridge.checkTestAccount = requestTestAccount;
     cs2Bridge.equipSkin = (target, id) => equipSkinTo(target, id, true);

@@ -325,16 +325,22 @@ function emitBuyState(id) {
     if (p && s) s.emit('buyState', buyStatePayload(p));
 }
 
-// Reconnect-Stand auf einen Spieler anwenden (Geld, Weste, Helm, Loadout).
+// Reconnect-Stand auf einen Spieler anwenden (Geld, Weste, Helm, Loadout, Punktestand).
 function applyReconnect(me, saved, socketId) {
     me.money = clampMoney(saved.money);
     me.armor = Math.max(0, Math.min(ARMOR_MAX, Math.round(saved.armor || 0)));
     me.helmet = !!saved.helmet;
     setLoadoutSlots(me, saved.loadout || [null, null]);
+    // Kills/Tode/Spritzen gehören zum Spielstand: sonst fällt der Spieler im Leaderboard zurück,
+    // obwohl er nur die Verbindung verloren hat.
+    me.kills = Math.max(0, Math.floor(Number(saved.kills) || 0));
+    me.deaths = Math.max(0, Math.floor(Number(saved.deaths) || 0));
+    me.syringes = Math.max(0, Math.floor(Number(saved.syringes) || 0));
     resetCombatState(me);
-    console.log('Reconnect übernommen:', me.name || socketId, '| Geld', me.money, '| Slots', JSON.stringify(loadoutSlots(me)));
+    broadcastLeaderboard();
+    console.log('Reconnect übernommen:', me.name || socketId, '| Geld', me.money, '| Kills', me.kills, '| Slots', JSON.stringify(loadoutSlots(me)));
     const s = sockets.get(socketId);
-    if (s) s.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld und Loadout übernommen' });
+    if (s) s.emit('modeNotice', { text: 'Verbindung wiederhergestellt: Geld, Loadout und Punktestand übernommen' });
     emitBuyState(socketId);
 }
 
@@ -1469,7 +1475,10 @@ io.on('connection', (socket) => {
         if (gone && !gone.isBot && gone.nameSet) {
             const rkey = gone.clientToken ? nameKey(gone.name) + '|' + gone.clientToken : '';
             if (rkey) {
-                reconnectCache.set(rkey, { money: gone.money, armor: gone.armor, helmet: gone.helmet, loadout: loadoutSlots(gone), at: Date.now() });
+                reconnectCache.set(rkey, {
+                    money: gone.money, armor: gone.armor, helmet: gone.helmet, loadout: loadoutSlots(gone),
+                    kills: gone.kills || 0, deaths: gone.deaths || 0, syringes: gone.syringes || 0, at: Date.now()
+                });
                 for (const [k, v] of reconnectCache) if (Date.now() - v.at > RECONNECT_GRACE_MS) reconnectCache.delete(k);
                 while (reconnectCache.size > RECONNECT_CACHE_MAX) reconnectCache.delete(reconnectCache.keys().next().value);
                 console.log('Reconnect-Puffer:', gone.name, '| Geld', gone.money);
