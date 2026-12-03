@@ -17,21 +17,25 @@
 //   teamOf(id) -> 'T' | 'CT' | undefined        objective() -> Modus-Zustand (mode, phase, layout, bomb, hostages, noRespawn) oder null
 //   needLayout() -> true, solange der Server für diese Karte noch kein Modus-Layout hat       mapId() -> ID der aktuellen Karte
 
+import { WEAPON_CONFIGS } from './weapon.js';
+
 const RADIUS = 0.45;
 const TICK = 1 / 15;           // KI-/Bewegungstakt (15 Hz)
 const SPEED = 4.6;
 const SIGHT = 70;
 const CELL = 6;                // Rasterabstand des Wegenetzes (Meter)
 const NAV_BUDGET_MS = 5;       // so viel Rechenzeit pro Frame darf der Netzaufbau verbrauchen
-// Bots nutzen nur Waffen, die beiden Teams zur Verfügung stehen (Index aus WEAPON_CONFIGS in weapon.js):
-// Desert Eagle, MP5-SD, R8, P90, XM1014. So trägt kein Bot eine T-/CT-Waffe der falschen Seite.
+// Bots nutzen nur Waffen, die beiden Teams zur Verfügung stehen (Index dynamisch aus WEAPON_CONFIGS in weapon.js):
+// Desert Eagle, MP5-SD, R8, P90, XM1014. So trägt kein Bot eine T-/CT-Waffe der falschen Seite,
+// und ein neuer Waffenindex muss nicht zusätzlich hier gepflegt werden.
 const BOT_GUNS = [
-    { w: 1,  cd: 0.9,  range: 35, pellets: 1, acc: 0.5 },    // Desert Eagle
-    { w: 3,  cd: 0.09, range: 35, pellets: 1, acc: 0.5 },    // MP5-SD
-    { w: 5,  cd: 0.6,  range: 40, pellets: 1, acc: 0.6 },    // R8 Revolver
-    { w: 17, cd: 0.07, range: 35, pellets: 1, acc: 0.5 },    // P90
-    { w: 18, cd: 0.9,  range: 18, pellets: 6, acc: 0.55 }    // XM1014
-];
+    { name: 'Desert Eagle', cd: 0.9,  range: 35, pellets: 1, acc: 0.5 },
+    { name: 'MP5-SD',       cd: 0.09, range: 35, pellets: 1, acc: 0.5 },
+    { name: 'R8 Revolver',  cd: 0.6,  range: 40, pellets: 1, acc: 0.6 },
+    { name: 'P90',          cd: 0.07, range: 35, pellets: 1, acc: 0.5 },
+    { name: 'XM1014',       cd: 0.9,  range: 18, pellets: 6, acc: 0.55 }
+].map(g => ({ ...g, w: WEAPON_CONFIGS.findIndex(c => c.name === g.name && c.team === 'both') }))
+ .filter(g => g.w >= 0);
 
 const rnd = (a, b) => a + Math.random() * (b - a);
 const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
