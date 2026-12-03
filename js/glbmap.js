@@ -206,59 +206,102 @@ function buildColliders(meshes, bbox, size, wallNy, stepH = 0) {
 }
 
 // ---------- Spawns automatisch finden ----------
-// Wichtig: NICHT einfach "alles unter bbox.min + 10 % Höhe". Karten wie Mirage haben einen Keller/Geländesockel unter
-// dem Spielfeld; dann findet die strenge Suche nichts und der alte Notfall setzte den Spieler auf bbox.max.y - also
-// über die Karte ("spawnt außerhalb der Map"). Jetzt werden zuerst begehbare Punkte gesammelt und daraus das
-// unterste zusammenhängende Höhenband (= Spielebene) gewählt; Dächer und Brücken liegen darüber und fliegen raus.
+// Wichtig: NICHT "alles unter bbox.min + 10 % Höhe" und auch nicht einfach die niedrigste Fläche. Karten wie
+// Mirage haben einen Geländesockel unter dem Spielfeld; die niedrigste Fläche liegt dann AUSSERHALB der Karte,
+// und der Spieler stand auf dem grossen Hilfsboden neben der Map. Genauso falsch: ein festes Höhenband, denn
+// grosse Flachdächer liegen im selben Band wie die Strassen.
+// Jetzt wird ein Raster über die Karte gelegt, begehbare Flächen werden nach Schritt-Höhe verbunden (wie das
+// Bot-Wegenetz) und die Spawns kommen nur aus der GRÖSSTEN zusammenhängenden Fläche. Das ist die Spielebene
+// (Strassen, Plätze, Gänge); Dächer und der Sockel sind von dort aus nicht erreichbar und fliegen raus.
+const SPAWN_CELL = 3;        // Meter: Raster für die Spawn-Suche (grob, damit das Laden schnell bleibt)
+const SPAWN_STEP = 0.8;      // Meter: so hoch darf eine Stufe zwischen zwei Rasterpunkten sein
+const SPAWN_COUNT = 16;
 function autoSpawns(meshes, bbox, colliders) {
     const ray = new THREE.Raycaster();
     const down = new THREE.Vector3(0, -1, 0), up = new THREE.Vector3(0, 1, 0);
     const height = Math.max(1, bbox.max.y - bbox.min.y);
     const player = new THREE.Box3();
     const nrm = new THREE.Vector3();
-    const found = [];                                  // alle begehbaren Flächen (jede Höhe)
     const tmp = new THREE.Vector3();
+    const fallback = () => [{ x: (bbox.min.x + bbox.max.x) / 2, y: bbox.min.y + EYE, z: (bbox.min.z + bbox.max.z) / 2 }];
+    const blocked = (x, y, z) => {
+        player.min.set(x - 0.45, y + 0.35, z - 0.45);
+        player.max.set(x + 0.45, y + 2.2, z + 0.45);
+        return colliders.some(bx => bx.intersectsBox(player));
+    };
 
-    for (let tries = 0; tries < 3000 && found.length < 300; tries++) {
-        const x = bbox.min.x + 2 + Math.random() * Math.max(1, bbox.max.x - bbox.min.x - 4);
-        const z = bbox.min.z + 2 + Math.random() * Math.max(1, bbox.max.z - bbox.min.z - 4);
-        ray.set(tmp.set(x, bbox.max.y + 5, z), down);
-        ray.far = height + 20;
-        const hit = ray.intersectObjects(meshes, false)[0];
-        if (!hit || !hit.face) continue;
-        nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
-        if (nrm.y < 0.9) continue;                      // keine Wand/Schräge
-        const p = hit.point;
-        if (found.some(s => Math.hypot(s.x - p.x, s.z - p.z) < 1.5)) continue;
-        found.push({ x: p.x, y: p.y, z: p.z });
+    const pad = 2;
+    const x0 = bbox.min.x + pad, x1 = bbox.max.x - pad, z0 = bbox.min.z + pad, z1 = bbox.max.z - pad;
+    if (!(x1 > x0 && z1 > z0)) return fallback();
+    const nx = Math.max(2, Math.ceil((x1 - x0) / SPAWN_CELL)), nz = Math.max(2, Math.ceil((z1 - z0) / SPAWN_CELL));
+    const cells = new Array(nx * nz).fill(null);
+    for (let ix = 0; ix < nx; ix++) {
+        for (let iz = 0; iz < nz; iz++) {
+            const x = x0 + (ix + 0.5) * SPAWN_CELL + (Math.random() - 0.5) * 1.4;
+            const z = z0 + (iz + 0.5) * SPAWN_CELL + (Math.random() - 0.5) * 1.4;
+            ray.set(tmp.set(x, bbox.max.y + 5, z), down);
+            ray.far = height + 20;
+            const hit = ray.intersectObjects(meshes, false)[0];
+            if (!hit || !hit.face) continue;
+            nrm.copy(hit.face.normal).transformDirection(hit.object.matrixWorld);
+            if (nrm.y < 0.9) continue;                              // Wand/Schräge
+            if (blocked(x, hit.point.y, z)) continue;                // Wand/Fahrzeug direkt am Punkt
+            cells[ix * nz + iz] = { x, y: hit.point.y, z, ix, iz, c: -1 };
+        }
     }
-    if (!found.length) return [{ x: bbox.min.x + (bbox.max.x - bbox.min.x) / 2, y: bbox.min.y + EYE, z: bbox.min.z + (bbox.max.z - bbox.min.z) / 2 }];
 
-    // Spielebene = unteres Höhenband. base ist das 15-%-Quantil (nicht das absolute Minimum: einzelne Löcher/Fugen
-    // liegen oft tiefer) und das Band reicht höchstens 6 m darüber.
-    const ys = found.map(s => s.y).sort((a, b) => a - b);
-    const base = ys[Math.floor(ys.length * 0.15)];
-    const bandTop = Math.min(bbox.min.y + Math.max(3, height * 0.12), base + 6);
-    let pool = found.filter(s => s.y <= bandTop);
-    if (pool.length < 6) pool = found.filter(s => s.y <= ys[Math.floor(ys.length * 0.4)] + 4);
-    if (!pool.length) pool = found.slice().sort((a, b) => a.y - b.y).slice(0, Math.max(6, Math.ceil(found.length * 0.25)));
+    // Zusammenhängende Flächen: 8 Nachbarn, nur bei kleiner Stufe (Treppen/Rampen). Dächer liegen mehrere Meter
+    // über der Strasse und werden dadurch nicht mit der Spielebene verbunden.
+    const near = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+    let best = [], comp = 0;
+    for (let i = 0; i < cells.length; i++) {
+        const start = cells[i];
+        if (!start || start.c >= 0) continue;
+        const stack = [start], list = [];
+        start.c = comp;
+        while (stack.length) {
+            const a = stack.pop();
+            list.push(a);
+            for (const [dx, dz] of near) {
+                const jx = a.ix + dx, jz = a.iz + dz;
+                if (jx < 0 || jx >= nx || jz < 0 || jz >= nz) continue;
+                const b = cells[jx * nz + jz];
+                if (!b || b.c >= 0) continue;
+                if (Math.abs(b.y - a.y) > SPAWN_STEP) continue;
+                b.c = comp;
+                stack.push(b);
+            }
+        }
+        if (list.length > best.length) best = list;
+        comp++;
+    }
+    if (!best.length) return fallback();
 
+    // Punkte mit grossem Abstand zueinander wählen (Farthest-Point): die Spawns verteilen sich über die
+    // ganze Spielebene statt in einer Ecke zu hängen.
+    const pool = best.slice();
+    const chosen = [pool.reduce((a, b) => (b.y < a.y ? b : a), pool[0])];
+    while (chosen.length < SPAWN_COUNT) {
+        let far = null, fd = -1;
+        for (const p of pool) {
+            let d = Infinity;
+            for (const q of chosen) d = Math.min(d, Math.hypot(p.x - q.x, p.z - q.z));
+            if (d > fd) { fd = d; far = p; }
+        }
+        if (!far) break;
+        chosen.push(far);
+    }
     const out = [];
-    const shuffled = pool.slice().sort(() => Math.random() - 0.5);
-    for (const s of shuffled) {
-        if (out.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 16)) continue;
-        player.min.set(s.x - 0.6, s.y + 0.5, s.z - 0.6);
-        player.max.set(s.x + 0.6, s.y + 2.5, s.z + 0.6);
-        if (colliders.some(bx => bx.intersectsBox(player))) continue;
-        ray.set(tmp.set(s.x, s.y + 0.1, s.z), up);
-        ray.far = 3.5;
+    for (const s of chosen) {
+        ray.set(tmp.set(s.x, s.y + 0.15, s.z), up);
+        ray.far = 3.4;
         if (ray.intersectObjects(meshes, false).length) continue;      // Decke/Dach direkt darüber
         out.push({ x: s.x, y: s.y + EYE, z: s.z });
-        if (out.length >= 16) break;
     }
-    // Kein freier Punkt (enge Karte): die niedrigsten Stellen nehmen - immer noch besser als das Dach.
-    if (!out.length) for (const s of pool.slice().sort((a, b) => a.y - b.y).slice(0, 8)) out.push({ x: s.x, y: s.y + EYE, z: s.z });
-    return out;
+    if (out.length < 4) {                                               // enge Karte: notfalls ohne Decken-Test
+        for (const s of chosen) if (out.length < 8 && !out.some(o => Math.hypot(o.x - s.x, o.z - s.z) < 1)) out.push({ x: s.x, y: s.y + EYE, z: s.z });
+    }
+    return out.length ? out : fallback();
 }
 
 
@@ -409,6 +452,7 @@ function cs2Environment(adapter, entry, bbox) {
         ground.position.set(center.x, bbox.min.y - 0.015, center.z);
         ground.name = 'cs2-ground';
         ground.userData.noCollide = true;
+        ground.userData.noNav = true;         // kein Spawn-/Wegenetz auf dem Hilfsboden neben der Karte
         ground.receiveShadow = false;
         adapter.add(ground);
     }

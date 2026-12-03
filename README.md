@@ -9,7 +9,7 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 ## Was drin ist
 
 - **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades; die Granaten sind derzeit Platzhalter), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
-- **Sechs Schusswaffen + Messer** – darunter **AK-47**, **AWP** und **Desert Eagle** – mit prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
+- **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
 - **Skins, Kisten und Inventar**: Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden.
 - **StatTrak** als kosmetischer Zähler pro Schusswaffe und Spielername (Messer ausgenommen; lokal im Browser, nicht server-synchronisiert).
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
@@ -57,7 +57,7 @@ Danach **http://localhost:3000** öffnen, einen Spielernamen eintragen, Modus un
 | `Tab` | Leaderboard |
 | `Esc` | Pause, Reset und Optionen |
 
-Im Kaufmenü kaufen die Tasten **1–6** die jeweilige Waffe und **7** die Weste; die Zahl im Eck jeder Karte ist die zugehörige Taste. Zielaktionen wie Bombe legen/entschärfen oder Geiseln tragen werden im HUD eingeblendet.
+Im Kaufmenü kaufen die Tasten **1–9** die jeweilige Schnellkauf-Waffe und **0** die Weste; die Zahl im Eck einer Karte ist ihre Taste. Im Team-Modus gibt es T- bzw. CT-Waffen nur für das eigene Team, im Deathmatch sind alle Waffen frei; der Tester-Account kauft beide Seiten überall gratis. Zielaktionen wie Bombe legen/entschärfen oder Geiseln tragen werden im HUD eingeblendet.
 
 ## Modi und Karten
 

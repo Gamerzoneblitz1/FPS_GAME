@@ -5,14 +5,16 @@
 // Skins bekommt man NICHT mehr durch Level, sondern aus Kisten (pro Level-Aufstieg eine Kiste, siehe progression.js).
 // Die Seltenheit steht direkt im Eintrag und bestimmt die Droprate (RARITIES unten).
 //
-// Ziele (target): 0..6 = Waffenindex (WEAPON_CONFIGS in weapon.js: 0 AK-47, 1 Desert Eagle, 2 AWP, 3 SMG, 4 Shotgun,
-// 5 Revolver, 6 Knife) und 'char' = Soldat. ID 0 ist der Standard-Skin (gehört allen, immer vorhanden).
+// Ziele (target): 0..6 = Waffenindex (WEAPON_CONFIGS in weapon.js: 0 AK-47, 1 Desert Eagle, 2 AWP, 3 MP5-SD, 4 Nova,
+// 5 R8 Revolver, 6 Knife) und 'char' = Soldat. ID 0 ist der Standard-Skin (gehört allen, immer vorhanden).
+// Die neuen Waffen ab Index 7 haben noch keine eigenen Skin-Serien; sie nutzen den Standard-Skin.
 //
 // WICHTIG: Die ID ist der Index im Array und wird gespeichert/zum Server geschickt. Neue Skins immer HINTEN anhängen
 // (Reihenfolge nie ändern). Maximal MAX_SKINS (Server: MAX_SKIN_ID).
 
 export const TARGET_CHAR = 'char';
-export const TARGET_NAMES = ['AK-47', 'Desert Eagle', 'AWP', 'SMG', 'Shotgun', 'Revolver', 'Knife'];
+export const TARGET_NAMES = ['AK-47', 'Desert Eagle', 'AWP', 'MP5-SD', 'Nova', 'R8 Revolver', 'Knife',
+    'Glock-18', 'USP-S', 'P250', 'M4A4', 'M4A1-S', 'Galil AR', 'AUG', 'SG 553', 'MAC-10', 'MP9', 'P90', 'XM1014', 'SSG 08'];
 
 // target, Name, Seltenheit (m = Mil-Spec, r = Restricted, c = Classified, v = Covert, g = Gold), Muster, Farben, Akzent, Extras
 const DEFS = [

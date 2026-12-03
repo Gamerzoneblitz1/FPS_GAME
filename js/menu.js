@@ -392,12 +392,22 @@ function equipSkin(target, id) {
 }
 
 // ---------- Loadout ----------
+// Waffenliste wie im Kaufmenü (Indizes aus WEAPON_CONFIGS). T-Waffen sehen nur T-Spieler,
+// CT-Waffen nur CT-Spieler; der Umschalter oben filtert die Liste.
 const LOADOUT_CATS = [
-    { name: 'PISTOLS', weapons: [1, 5] },
-    { name: 'MID-TIER', weapons: [3, 4] },
-    { name: 'RIFLES', weapons: [0, 2] },
+    { name: 'PISTOLS', weapons: [7, 8, 9, 1, 5] },
+    { name: 'MID-TIER', weapons: [15, 16, 3, 17, 4, 18] },
+    { name: 'RIFLES', weapons: [0, 10, 11, 12, 13, 14, 19, 2] },
     { name: 'MELEE', weapons: [KNIFE_INDEX] }
 ];
+const loadoutTeamOk = (wi) => {
+    const c = WEAPON_CONFIGS[wi];
+    if (!c) return false;
+    return !c.team || c.team === 'both' || c.team === loadoutTeam.toUpperCase();
+};
+const loadoutCats = () => LOADOUT_CATS
+    .map(cat => ({ name: cat.name, weapons: cat.weapons.filter(loadoutTeamOk) }))
+    .filter(cat => cat.weapons.length);
 
 function renderLoadout() {
     const layout = $('cs2-lo-layout');
@@ -411,12 +421,13 @@ function renderLoadout() {
 
     const cats = $('cs2-lo-categories');
     if (cats) {
-        cats.innerHTML = LOADOUT_CATS.map((cat) => `<div class="cs2-lo-cat"><h3>${cat.name}</h3><div class="cs2-lo-cat-list">${cat.weapons.map((wi) => {
+        cats.innerHTML = loadoutCats().map((cat) => `<div class="cs2-lo-cat"><h3>${cat.name}</h3><div class="cs2-lo-cat-list">${cat.weapons.map((wi) => {
             const skinId = prog.getWeaponSkin(wi), s = SKINS[skinId] || SKINS[0], r = rarityOf(s);
-            const active = String(loadoutScope) === String(wi);
+            const active = String(loadoutScope) === String(wi), side = WEAPON_CONFIGS[wi].team;
+            const tag = side && side !== 'both' ? `<em style="font-style:normal;float:right;font-size:9px;letter-spacing:.12em;color:${side === 'T' ? '#ffa93a' : '#4aa8ff'}">${side}</em>` : '';
             return `<button class="cs2-weapon-card${active ? ' active' : ''}${skinId ? ' equipped' : ''}" data-scope="${wi}" style="--rc:${r.color}" title="${esc(skinFullName(s, wi))}">
                 <div class="cs2-weapon-thumb" data-t="${wi}:${skinId}"></div>
-                <div class="cs2-weapon-meta"><b>${esc(WEAPON_CONFIGS[wi].name)}</b><span style="color:${skinId ? r.color : ''}">${esc(skinId ? s.name : 'STANDARD')}</span></div>
+                <div class="cs2-weapon-meta"><b>${esc(WEAPON_CONFIGS[wi].name)}${tag}</b><span style="color:${skinId ? r.color : ''}">${esc(skinId ? s.name : 'STANDARD')}</span></div>
             </button>`;
         }).join('')}</div></div>`).join('');
         queueThumbs(cats);
@@ -424,7 +435,9 @@ function renderLoadout() {
 
     const presets = $('cs2-lo-presets');
     if (presets) {
-        const lo = prog.getLoadout();
+        // Vorschau passend zur gewählten Seite: eine T-Waffe im CT-Tab wäre irreführend.
+        const fallback = loadoutTeam === 'ct' ? [10, 8] : [0, 7];   // M4A4/USP-S bzw. AK-47/Glock-18
+        const lo = prog.getLoadout().map((wi, slot) => (WEAPON_CONFIGS[wi] && loadoutTeamOk(wi) ? wi : fallback[slot]));
         presets.innerHTML = `<div class="cs2-lo-presets-head"><span>VORAUSWAHL</span><b>IM SPIEL MIT B KAUFEN</b></div><div class="cs2-lo-presets-row">${lo.map((wi, slot) => {
             const skinId = prog.getWeaponSkin(wi), s = SKINS[skinId] || SKINS[0], r = rarityOf(s);
             return `<div class="cs2-lo-preset" style="--rc:${r.color}"><div class="cs2-lo-preset-img" data-t="${wi}:${skinId}"></div><div class="cs2-lo-preset-meta"><small>${slot === 0 ? 'PRIMÄR' : 'SEKUNDÄR'}</small><b>${esc(WEAPON_CONFIGS[wi].name)}</b><span style="color:${r.color}">${esc(skinId ? s.name : 'Standard')}</span></div></div>`;
@@ -702,6 +715,7 @@ function wireEvents() {
         const b = e.target.closest('[data-team]');
         if (!b) return;
         loadoutTeam = b.dataset.team;
+        if (typeof loadoutScope === 'number' && !loadoutTeamOk(loadoutScope)) loadoutScope = loadoutTeam === 'ct' ? 8 : 7;
         renderLoadout();
     });
     const cats = $('cs2-lo-categories');

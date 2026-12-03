@@ -149,14 +149,28 @@ console.log('Karten:', MANIFEST.maps.map(m => m.id).join(', '), '| aktiv:', curr
 // Der Server rechnet Schaden, Feuerrate und Magazin SELBST aus diesen Werten - der Client darf nur melden "ich habe
 // Waffe X abgefeuert / getroffen". Die Werte werden direkt aus js/weapon.js gelesen (eine Quelle der Wahrheit, wie bei
 // der Map); schlägt das fehl, gilt die Rückfall-Tabelle (muss dann mit weapon.js übereinstimmen).
+// Reihenfolge und Werte müssen zu WEAPON_CONFIGS in js/weapon.js passen (Index = Waffen-Slot).
 const FALLBACK_WEAPONS = [
-    { name: 'AK-47',        price: 2700, damage: 36,  pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 2500, armorPen: 0.775 },
-    { name: 'Desert Eagle', price: 700,  damage: 53,  pellets: 1, fireCooldown: 0.225, magSize: 7,  reloadDuration: 2200, armorPen: 0.938 },
-    { name: 'AWP',          price: 4750, damage: 115, pellets: 1, fireCooldown: 1.46,  magSize: 5,  reloadDuration: 3700, armorPen: 0.975 },
-    { name: 'SMG',      price: 1250, damage: 11, pellets: 1, fireCooldown: 0.055, magSize: 40, reloadDuration: 1600, armorPen: 0.6 },
-    { name: 'Shotgun',  price: 1050, damage: 12, pellets: 8, fireCooldown: 0.85,  magSize: 6,  reloadDuration: 2300, armorPen: 0.5 },
-    { name: 'Revolver', price: 700,  damage: 55, pellets: 1, fireCooldown: 0.5,   magSize: 6,  reloadDuration: 2100, armorPen: 0.938 },
-    { name: 'Knife',    price: 0,    damage: 40, pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7, armorPen: 0 }
+    { name: 'AK-47',        price: 2700, damage: 36,  pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 2500, armorPen: 0.775, team: 'T' },
+    { name: 'Desert Eagle', price: 700,  damage: 53,  pellets: 1, fireCooldown: 0.225, magSize: 7,  reloadDuration: 2200, armorPen: 0.938, team: 'both' },
+    { name: 'AWP',          price: 4750, damage: 115, pellets: 1, fireCooldown: 1.46,  magSize: 5,  reloadDuration: 3700, armorPen: 0.975, team: 'both' },
+    { name: 'MP5-SD',       price: 1500, damage: 27,  pellets: 1, fireCooldown: 0.075, magSize: 30, reloadDuration: 2300, armorPen: 0.62,  team: 'both' },
+    { name: 'Nova',         price: 1050, damage: 13,  pellets: 8, fireCooldown: 0.88,  magSize: 8,  reloadDuration: 2600, armorPen: 0.5,   team: 'CT' },
+    { name: 'R8 Revolver',  price: 600,  damage: 55,  pellets: 1, fireCooldown: 0.5,   magSize: 8,  reloadDuration: 2100, armorPen: 0.938, team: 'both' },
+    { name: 'Knife',        price: 0,    damage: 40,  pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7, armorPen: 0, team: 'both' },
+    { name: 'Glock-18',     price: 200,  damage: 30,  pellets: 1, fireCooldown: 0.15,  magSize: 20, reloadDuration: 2000, armorPen: 0.47,  team: 'T' },
+    { name: 'USP-S',        price: 200,  damage: 35,  pellets: 1, fireCooldown: 0.17,  magSize: 12, reloadDuration: 2100, armorPen: 0.505, team: 'CT' },
+    { name: 'P250',         price: 300,  damage: 38,  pellets: 1, fireCooldown: 0.12,  magSize: 13, reloadDuration: 2200, armorPen: 0.64,  team: 'both' },
+    { name: 'M4A4',         price: 3100, damage: 33,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.7,   team: 'CT' },
+    { name: 'M4A1-S',       price: 2900, damage: 38,  pellets: 1, fireCooldown: 0.1,   magSize: 20, reloadDuration: 3000, armorPen: 0.7,   team: 'CT' },
+    { name: 'Galil AR',     price: 1800, damage: 30,  pellets: 1, fireCooldown: 0.09,  magSize: 35, reloadDuration: 2800, armorPen: 0.775, team: 'T' },
+    { name: 'AUG',          price: 3300, damage: 28,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.9,   team: 'CT' },
+    { name: 'SG 553',       price: 3000, damage: 30,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.9,   team: 'T' },
+    { name: 'MAC-10',       price: 1050, damage: 29,  pellets: 1, fireCooldown: 0.075, magSize: 30, reloadDuration: 2200, armorPen: 0.575, team: 'T' },
+    { name: 'MP9',          price: 1250, damage: 26,  pellets: 1, fireCooldown: 0.07,  magSize: 30, reloadDuration: 2200, armorPen: 0.6,   team: 'CT' },
+    { name: 'P90',          price: 2350, damage: 26,  pellets: 1, fireCooldown: 0.07,  magSize: 50, reloadDuration: 3200, armorPen: 0.69,  team: 'both' },
+    { name: 'XM1014',       price: 2000, damage: 13,  pellets: 6, fireCooldown: 0.25,  magSize: 7,  reloadDuration: 3200, armorPen: 0.8,   team: 'both' },
+    { name: 'SSG 08',       price: 1700, damage: 88,  pellets: 1, fireCooldown: 1.5,   magSize: 10, reloadDuration: 3000, armorPen: 0.85,  team: 'both' }
 ];
 function loadWeaponTable() {
     try {
@@ -169,6 +183,8 @@ function loadWeaponTable() {
             name: String(c.name), price: Number(c.price || 0), damage: Number(c.damage), pellets: Number(c.pellets || 1),
             fireCooldown: Number(c.fireCooldown), magSize: Number(c.magSize), reloadDuration: Number(c.reloadDuration),
             infinite: !!c.infiniteAmmo, melee: Number(c.melee || 0),
+            team: c.team === 'T' || c.team === 'CT' ? c.team : 'both',
+            cat: String(c.cat || ''),
             armorPen: Math.max(0, Math.min(1, Number(c.armorPen || 0)))
         }));
         if (!table.length || !table.every(w => [w.damage, w.pellets, w.fireCooldown, w.magSize, w.reloadDuration].every(v => Number.isFinite(v) && v > 0))) {
@@ -182,7 +198,8 @@ function loadWeaponTable() {
     }
 }
 const WEAPONS = loadWeaponTable();
-const KNIFE = WEAPONS.length - 1;   // Messer: immer erlaubt, kein Magazin
+// Das Messer ist NICHT mehr der letzte Eintrag (danach kommen neue Waffen), sondern der Eintrag mit melee > 0.
+const KNIFE = Math.max(0, WEAPONS.findIndex(w => w.melee > 0));   // Messer: immer erlaubt, kein Magazin
 const HIT_WINDOW_MS = 1500;     // ein Treffer muss zu einem Schuss der letzten 1.5 s gehören
 const HIT_RADIUS = 3.5;         // Meter: so weit darf der Einschlagspunkt von der (zeitversetzt gemeldeten) Zielposition entfernt sein
 const SHOT_ORIGIN_MAX = 8;      // Meter: Mündung darf nicht weit vom gemeldeten Spieler entfernt sein
@@ -221,7 +238,7 @@ function acceptShot(me, w, start, end, now) {
     me.tokenAt[w] = now;
     if (me.tokens[w] < 1) return false;
     // Mündung muss in der Nähe des Spielers sein, Schuss nicht absurd lang
-    if (Math.hypot(start.x - me.x, start.y - (me.y + 1.5), start.z - me.z) > SHOT_ORIGIN_MAX) return false;
+    if (Math.hypot(start.x - me.x, start.y - (me.y + EYE), start.z - me.z) > SHOT_ORIGIN_MAX) return false;
     if (Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z) > (cfg.melee ? cfg.melee + 1.5 : SHOT_RANGE_MAX)) return false;
 
     me.tokens[w] -= 1;
@@ -264,6 +281,7 @@ function buyWindow(p) {
     if (!p) return { ok: false, reason: 'dead' };
     if (p.dead) return { ok: true };                          // im Tod für die nächste Runde kaufen
     if (!isTeamMode()) return { ok: true };                    // Deathmatch: keine Kaufzone/Zeit
+    if (p.tester) return { ok: true };                         // Test-Account: alle Waffen überall ausprobieren
     if (obj.phase !== 'live') return { ok: false, reason: 'phase' };
     if (obj.liveStart && buyTimeLeftMs() <= 0) return { ok: false, reason: 'time' };
     const lay = curLayout();
@@ -283,8 +301,9 @@ function buyStatePayload(p) {
         money: clampMoney(p.money), armor: Math.max(0, Math.round(p.armor || 0)), helmet: !!p.helmet,
         canBuy: win.ok, reason: win.reason || '', free: !isTeamMode(),
         buyLeftMs: buyTimeLeftMs(), dead: !!p.dead,
-        prices: WEAPONS.map((w, i) => buyPrice(i)), armorPrice: isTeamMode() ? ARMOR_PRICE : 0,
-        slots: loadoutSlots(p)
+        prices: WEAPONS.map((w, i) => (p.tester ? 0 : buyPrice(i))), armorPrice: isTeamMode() && !p.tester ? ARMOR_PRICE : 0,
+        slots: loadoutSlots(p), team: p.team || null, tester: !!p.tester,
+        weaponTeams: WEAPONS.map(w => w.team || 'both')
     };
 }
 function emitBuyState(id) {
@@ -425,7 +444,10 @@ function killPlayer(victimId, killerId, reason = 'hit') {
     if (victimAway) emitBuyState(victimId);   // Weste/Helm sind mit dem Tod weg (HUD + Kaufmenü aktualisieren)
     victim.hold = false;
     const tsp = isTeamMode() && curLayout() ? teamSpawnPos(victim) : null;
-    const respawnPos = tsp ? { x: tsp.x, y: tsp.y + 2, z: tsp.z } : getRandomSpawnPoint(victimId);
+    const randomSpawn = tsp ? null : getRandomSpawnPoint(victimId);
+    // respawnPos ist eine Fußposition; der Client setzt die Kamera um EYE nach oben.
+    const respawnPos = tsp ? { x: tsp.x, y: tsp.y, z: tsp.z }
+        : (randomSpawn ? { x: randomSpawn.x, y: randomSpawn.y - EYE, z: randomSpawn.z } : null);
     if (respawnPos) Object.assign(victim, respawnPos);
     objectiveOnKill(victim);
 
@@ -474,18 +496,18 @@ console.log('Spielstand-Speicher:', useUpstash ? 'Upstash Redis (dauerhaft)'
 
 const nameKey = (name) => String(name || '').trim().toLowerCase().slice(0, 20);
 
-// Kosmetik eines Spielstands prüfen: Charakter-Skin, Skin pro Waffe (6 Waffen), Loadout (2 verschiedene Waffen).
+// Kosmetik eines Spielstands prüfen: Charakter-Skin, Skin pro Waffe (alle WEAPONS), Loadout (2 verschiedene Waffen).
 // Alte Profile ohne wskins/loadout: der eine Skin galt für alles, Loadout = Standard.
-const MAX_SKIN_ID = 127, WEAPON_COUNT = 7;   // WEAPON_COUNT inkl. Messer
+const MAX_SKIN_ID = 127;   // Anzahl Skins (muss zu js/skins.js passen)
 const intIn = (v, min, max, fallback) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback; };
 function sanitizeCosmetics(src) {
     const skin = intIn(src?.skin, 0, MAX_SKIN_ID, 0);
-    const wskins = Array.from({ length: WEAPON_COUNT }, (_, i) =>
+    const wskins = Array.from({ length: WEAPONS.length }, (_, i) =>
         Array.isArray(src?.wskins) ? intIn(src.wskins[i], 0, MAX_SKIN_ID, 0) : skin);
     let loadout = [0, 1];
     if (Array.isArray(src?.loadout) && src.loadout.length === 2) {
         const [a, b] = src.loadout;
-        const valid = (v) => Number.isInteger(v) && v >= 0 && v < WEAPON_COUNT - 1;
+        const valid = (v) => Number.isInteger(v) && v >= 0 && v < WEAPONS.length && v !== KNIFE;
         if (valid(a) && valid(b) && a !== b) loadout = [a, b];
     }
     // Besitz (Skin-IDs aus Kisten) und Anzahl geöffneter Kisten; Kisten selbst ergeben sich aus dem Level (siehe progression.js)
@@ -637,9 +659,10 @@ setInterval(() => {
 // BOT_COUNT Bots (Standard 10, 0 = aus). Sie stehen wie normale Spieler in "players" (Kill-Feed, Leaderboard, Treffer laufen
 // über denselben Weg). Gedacht wird im Browser des "Bot-Hosts" (der erste echte Spieler): nur dort kennt man die Wände der
 // Karte. Der Host meldet Bewegung ('botMoves') und Schüsse ('botShoot'); der Server rechnet Schaden und Tod selbst.
+const EYE = 2;                                  // Kamerahöhe über den Füßen (wie EYE_HEIGHT_STAND im Client)
 const BOT_COUNT = Math.max(0, Math.min(20, Number.isFinite(Number(process.env.BOT_COUNT)) && process.env.BOT_COUNT !== '' && process.env.BOT_COUNT !== undefined ? Math.floor(Number(process.env.BOT_COUNT)) : 10));
 const BOT_NAMES = ['Viper', 'Ghost', 'Rogue', 'Blaze', 'Nova', 'Raven', 'Kilo', 'Echo', 'Hawk', 'Zero', 'Dash', 'Onyx', 'Fang', 'Pixel', 'Storm', 'Rex', 'Jinx', 'Volt', 'Mako', 'Spike'];
-const BOT_WEAPONS = [0, 1, 3, 4, 5];          // AK-47, Desert Eagle, SMG, Shotgun, Revolver
+const BOT_WEAPONS = WEAPONS.map((w, i) => (w.melee ? -1 : i)).filter(i => i >= 0);   // alle Waffen ausser Messer (Bots nutzen die geteilten Waffen)
 const BOT_DAMAGE_SCALE = 0.5;                 // Bots machen halben Schaden (sonst unfair)
 const BOT_RESPAWN_MS = 3000;
 const BOT_CHAR_SKINS = [0, 57, 58, 59, 60, 61, 62, 63, 64];
@@ -651,7 +674,9 @@ function spawnBots() {
     for (let i = 0; i < BOT_COUNT; i++) {
         const id = 'bot_' + (i + 1);
         const sp = getRandomSpawnPoint(id);
-        players[id] = { ...(sp || { x: 0, y: 0, z: 0 }), health: 100, name: 'Bot ' + BOT_NAMES[i % BOT_NAMES.length], kills: 0, deaths: 0, syringes: 0,
+        // Spawnpunkte sind Kamerahöhe (+2 m); Bots werden mit den Füßen auf dem Boden gespeichert.
+        const at = sp ? { x: sp.x, y: sp.y - EYE, z: sp.z } : { x: 0, y: 0, z: 0 };
+        players[id] = { ...at, health: 100, name: 'Bot ' + BOT_NAMES[i % BOT_NAMES.length], kills: 0, deaths: 0, syringes: 0,
             level: 5 + Math.floor(Math.random() * 60), skin: BOT_CHAR_SKINS[Math.floor(Math.random() * BOT_CHAR_SKINS.length)], loadout: [], isBot: true, lastBotShot: 0 };
     }
     console.log('Bots gestartet:', BOT_COUNT);
@@ -711,8 +736,15 @@ function broadcastTeams() {
 function teamSpawnPos(p) {                       // Füße-Position an der Basis des Teams
     const lay = curLayout();
     if (!lay || !p || !p.team) return null;
+    // Der Host hat freie Punkte rund um die Basis gemeldet (nicht in Wänden). Ohne sie: Basis + kleiner
+    // Versatz wie bisher (die Basis selbst ist ein freier Wegenetz-Punkt).
+    const spots = p.team === 'T' ? lay.tSpawns : lay.ctSpawns;
+    if (Array.isArray(spots) && spots.length) {
+        const s = spots[Math.floor(Math.random() * spots.length)];
+        if (s) return { x: s.x, y: s.y, z: s.z };
+    }
     const b = p.team === 'T' ? lay.t : lay.ct;
-    return { x: b.x + jitter(1.6), y: b.y, z: b.z + jitter(1.6) };
+    return { x: b.x + jitter(1.2), y: b.y, z: b.z + jitter(1.2) };
 }
 const alive = (p) => p && !p.dead;
 const teamAlive = (team) => Object.values(players).filter(p => p.team === team && alive(p));
@@ -889,12 +921,14 @@ io.on('connection', (socket) => {
     // Spieler registrieren (Name kommt kurz danach via 'setName')
     if (!humanIds().length) { spawnBots(); startMode(currentMode, true); freshMatchSocket = socket.id; }   // erster Spieler: Bots starten, nur dieser Socket darf noch als Reconnect gelten
     const spawn = getRandomSpawnPoint(socket.id);
-    players[socket.id] = { ...(spawn || { x: 0, y: 2, z: 0 }), health: 100, armor: 0, helmet: false, money: MONEY_START, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [null, null] };   // Start nur mit Messer, Waffen per Kaufmenü (B)
+    // Spielerpositionen werden serverseitig IMMER als Fußposition gespeichert; die Kamera kommt erst im Client dazu.
+    const spawnFeet = spawn ? { x: spawn.x, y: spawn.y - EYE, z: spawn.z } : { x: 0, y: 0, z: 0 };
+    players[socket.id] = { ...spawnFeet, hasSpawn: !!spawn, health: 100, armor: 0, helmet: false, money: MONEY_START, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [null, null] };   // Start nur mit Messer, Waffen per Kaufmenü (B)
     resetCombatState(players[socket.id]);
     if (isTeamMode()) {
         assignTeams();
         const sp = teamSpawnPos(players[socket.id]);
-        if (sp) Object.assign(players[socket.id], { x: sp.x, y: sp.y + 2, z: sp.z });   // +2 = Kamerahöhe beim Beitritt
+        if (sp) { Object.assign(players[socket.id], { x: sp.x, y: sp.y, z: sp.z, hasSpawn: true }); }
     }
 
     socket.emit('mapInfo', mapInfoPayload());
@@ -906,8 +940,8 @@ io.on('connection', (socket) => {
     if (isTeamMode() && obj.phase === 'live' && curLayout()) {
         const sp = teamSpawnPos(players[socket.id]);
         if (sp) {
-            Object.assign(players[socket.id], sp);
-            socket.emit('roundStart', { pos: { [socket.id]: sp }, state: modeStatePayload() });
+            Object.assign(players[socket.id], { x: sp.x, y: sp.y, z: sp.z, hasSpawn: true });
+            socket.emit('roundStart', { pos: { [socket.id]: sp }, state: modeStatePayload() });   // pos = Fußposition
         }
     }
     if (mapVote) socket.emit('mapVote', votePayload());
@@ -940,13 +974,34 @@ io.on('connection', (socket) => {
         mapVote.votes[socket.id] = id;
         io.emit('mapVoteUpdate', votePayload());
     });
-    // .glb-Karten ohne feste Spawns: der erste Client meldet die automatisch gefundenen Spawnpunkte
+    // .glb-Karten ohne feste Spawns: der erste Client meldet die automatisch gefundenen Spawnpunkte.
+    // Der Bot-Host darf sie später ersetzen (dann stammen sie aus dem Wegenetz und liegen sicher auf der
+    // Spielebene); andere Clients dürfen bekannte Punkte nicht überschreiben.
     socket.on('mapSpawns', (d) => {
         const me = players[socket.id];
         if (!me || !rateOk(me, 'mapSpawns', 3) || !d || d.id !== currentMapId || !Array.isArray(d.spawns)) return;
-        if (activeSpawnPoints()) return;
+        if (activeSpawnPoints() && socket.id !== botHostId) return;
         const pts = d.spawns.slice(0, 32).map(a => ({ x: Number(a?.x), y: Number(a?.y), z: Number(a?.z) })).filter(finitePoint);
-        if (pts.length) { learnedSpawns[currentMapId] = pts; console.log('Spawnpunkte für', currentMapId, 'vom Client:', pts.length); }
+        if (!pts.length) return;
+        learnedSpawns[currentMapId] = pts;
+        console.log('Spawnpunkte für', currentMapId, 'vom Client:', pts.length);
+        // Spieler und Bots, die ohne bekannten Spawn beigetreten sind, jetzt richtig hinstellen (sonst standen
+        // sie auf 0/0/0 neben der Karte). Die Client-Spawns sind Kamerahöhe -> Bots brauchen Fußhöhe.
+        const moved = [];
+        for (const [id, p] of Object.entries(players)) {
+            if (p.hasSpawn) continue;
+            const sp = getRandomSpawnPoint(id);
+            if (!sp) break;
+            if (p.isBot) {
+                Object.assign(p, { x: sp.x, y: sp.y - EYE, z: sp.z, hasSpawn: true });
+                moved.push({ id, x: p.x, y: p.y, z: p.z, ry: p.ry || 0 });
+            } else {
+                Object.assign(p, { x: sp.x, y: sp.y - EYE, z: sp.z, hasSpawn: true });
+                const s = sockets.get(id);
+                if (s) s.emit('spawnAssigned', { x: p.x, y: p.y + EYE, z: p.z });   // Kamera; Server speichert Füße
+            }
+        }
+        if (moved.length) io.emit('botsMoved', moved);
     });
 
     // Name setzen (Client schickt direkt nach Connect)
@@ -958,6 +1013,7 @@ io.on('connection', (socket) => {
             me.name = name;
             me.nameSet = true;
             me.clientToken = token;
+            me.tester = TEST_ACCOUNTS.has(nameKey(name));   // Test-Account: alle Waffen gratis, beide Seiten kaufbar
             pendingRestores.delete(socket.id);
             // Server-autoritativ: Ein Reconnect bekommt den zuletzt vom Server gehaltenen Zustand,
             // nicht das, was der Client behauptet. Nur innerhalb der Gnadenfrist.
@@ -1076,7 +1132,10 @@ io.on('connection', (socket) => {
         const sites = Array.isArray(d.sites) ? d.sites.slice(0, 2).map(pt) : [];
         const hostages = Array.isArray(d.hostages) ? d.hostages.slice(0, 2).map(pt) : [];
         if (!t || !ct || sites.length < 2 || sites.some(x => !x) || hostages.length < 1 || hostages.some(x => !x)) return;
-        layouts[currentMapId] = { t, ct, sites: sites.map((s, i) => ({ ...s, name: i ? 'B' : 'A' })), hostages };
+        // Freie Spawnpunkte rund um T-/CT-Basis (vom Host aus dem Wegenetz); leer = Basis + Versatz.
+        const spawnList = (list) => Array.isArray(list) ? list.slice(0, 12).map(pt).filter(Boolean) : [];
+        layouts[currentMapId] = { t, ct, sites: sites.map((s, i) => ({ ...s, name: i ? 'B' : 'A' })), hostages,
+            tSpawns: spawnList(d.tSpawns), ctSpawns: spawnList(d.ctSpawns) };
         console.log('Modus-Layout für', currentMapId, 'vom Host erhalten');
         io.emit('layout', layoutPayload());
     });
@@ -1163,14 +1222,17 @@ io.on('connection', (socket) => {
         const me = players[socket.id];
         if (!me || !rateOk(me, 'buy', 8)) return;
         const w = Number.isInteger(d && d.w) ? d.w : -1;
-        if (!WEAPONS[w] || w >= KNIFE || WEAPONS[w].melee) return;
+        if (!WEAPONS[w] || w === KNIFE || WEAPONS[w].melee) return;
+        if (isTeamMode() && WEAPONS[w].team && WEAPONS[w].team !== 'both' && WEAPONS[w].team !== me.team && !me.tester) {
+            socket.emit('buyDenied', { reason: 'team' }); emitBuyState(socket.id); return;   // T-/CT-Waffe der falschen Seite (nur im Team-Modus)
+        }
         const win = buyWindow(me);
         if (!win.ok) { socket.emit('buyDenied', { reason: win.reason }); emitBuyState(socket.id); return; }
         const slots = loadoutSlots(me);
         if (slots.includes(w)) return;                                  // schon im Inventar
         const slot = slots.indexOf(null);
         if (slot < 0) { socket.emit('buyDenied', { reason: 'full' }); return; }   // erst mit G eine Waffe ablegen
-        const price = buyPrice(w);
+        const price = me.tester ? 0 : buyPrice(w);
         if (clampMoney(me.money) < price) { socket.emit('buyDenied', { reason: 'money', price }); emitBuyState(socket.id); return; }
         me.money = clampMoney((me.money ?? MONEY_START) - price);
         slots[slot] = w;
@@ -1186,7 +1248,7 @@ io.on('connection', (socket) => {
         const win = buyWindow(me);
         if (!win.ok) { socket.emit('buyDenied', { reason: win.reason }); emitBuyState(socket.id); return; }
         if ((me.armor || 0) >= ARMOR_MAX && me.helmet) return;           // schon voll ausgerüstet
-        const price = isTeamMode() ? ARMOR_PRICE : 0;
+        const price = isTeamMode() && !me.tester ? ARMOR_PRICE : 0;
         if (clampMoney(me.money) < price) { socket.emit('buyDenied', { reason: 'money', price }); emitBuyState(socket.id); return; }
         me.money = clampMoney((me.money ?? MONEY_START) - price);
         me.armor = ARMOR_MAX; me.helmet = true;
@@ -1201,7 +1263,7 @@ io.on('connection', (socket) => {
         const w = Number.isInteger(d && d.w) ? d.w : -1;
         const slots = loadoutSlots(me);
         const i = slots.indexOf(w);
-        if (w < 0 || w >= KNIFE || i < 0) return;
+        if (w < 0 || w === KNIFE || i < 0) return;
         slots[i] = null;
         setLoadoutSlots(me, slots);
         if (me.shot && me.shot.w === w) me.shot = null;

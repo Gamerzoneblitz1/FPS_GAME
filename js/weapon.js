@@ -249,140 +249,612 @@ function buildAWPModel(g) {
     return [0, 0.06, -1.075];
 }
 
-function buildSmgModel(g) {
-    const BODY = 0x20242a, DARK = 0x121418, MID = 0x2d333b, GRN = 0x39ff14;
+function buildMp5Model(g) {
+    const BODY = 0x3f454e, DARK = 0x343941, MID = 0x616a76, STEEL = 0x87919e, LENS = 0x7fd9ff;
 
-    // Kompaktes Gehäuse + Oberschiene
-    box(g, 0.085, 0.11, 0.34, BODY, 0, 0.035, -0.02);
-    box(g, 0.07, 0.02, 0.36, MID, 0, 0.10, -0.03);
+    // Zylindrisches Gehäuse mit Verschluss und Endkappe (MP5)
+    cyl(g, 0.041, 0.34, BODY, 0, 0.045, 0.0, 'z', { seg: 18 });
+    cyl(g, 0.043, 0.03, MID, 0, 0.045, 0.17, 'z', { seg: 18 });
+    cyl(g, 0.036, 0.02, DARK, 0, 0.045, 0.185, 'z', { seg: 18 });
+    box(g, 0.056, 0.032, 0.07, MID, 0, 0.078, 0.06);                          // Kimme
+    box(g, 0.018, 0.014, 0.026, DARK, 0, 0.096, 0.06, { edge: null });
 
-    // Lauf-Mantel mit Lüftungsschlitzen + Neon
-    box(g, 0.07, 0.08, 0.18, 0x181b20, 0, 0.04, -0.28);
-    for (let i = 0; i < 4; i++) box(g, 0.072, 0.012, 0.02, DARK, 0, 0.055, -0.22 - i * 0.04, { edge: null });
-    neon(g, 0.004, 0.016, 0.16, GRN, 0.037, 0.045, -0.28);
-    neon(g, 0.004, 0.016, 0.16, GRN, -0.037, 0.045, -0.28);
+    // Lauf mit Schalldämpfer (SD) + Riffelringe
+    cyl(g, 0.026, 0.16, MID, 0, 0.05, -0.26, 'z', { seg: 14 });
+    cyl(g, 0.033, 0.24, DARK, 0, 0.05, -0.42, 'z', { seg: 16 });
+    row(3, (i) => torus(g, 0.033, 0.0035, MID, 0, 0.05, -0.36 - i * 0.06, { seg: 18 }));
+    markAccent(cyl(g, 0.034, 0.006, LENS, 0, 0.05, -0.545, 'z', { seg: 18 }), LENS);
+
+    // Handschutz mit Kühlschlitzen + Ladehebelrohr oben
+    box(g, 0.062, 0.062, 0.17, BODY, 0, 0.035, -0.27);
+    row(4, (i) => box(g, 0.064, 0.012, 0.018, DARK, 0, 0.06, -0.31 + i * 0.04, { edge: null }));
+    cyl(g, 0.014, 0.19, MID, 0, 0.088, -0.24, 'z', { seg: 12 });
+    box(g, 0.018, 0.016, 0.05, DARK, 0.026, 0.088, -0.15, { edge: null });
+
+    // Korntunnel vorn (Ring + Pfosten)
+    torus(g, 0.031, 0.006, DARK, 0, 0.09, -0.365, { seg: 20 });
+    box(g, 0.008, 0.03, 0.008, DARK, 0, 0.09, -0.365, { edge: null });
+    neon(g, 0.006, 0.006, 0.006, LENS, 0, 0.105, -0.365);
+
+    // gebogenes Magazin + Griff + Abzug
+    box(g, 0.052, 0.05, 0.07, DARK, 0, 0.005, 0.02);
+    for (let i = 0; i < 3; i++) box(g, 0.05, 0.08, 0.07, DARK, 0, -0.045 - i * 0.05, -0.01 - i * 0.032, { rx: -0.1 - i * 0.1 });
+    box(g, 0.054, 0.014, 0.075, MID, 0, -0.185, -0.105, { rx: -0.42 });
+    box(g, 0.05, 0.13, 0.068, DARK, 0, -0.075, 0.09, { rx: 0.22 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.062, MID, 0, -0.04 - i * 0.026, 0.083 + i * 0.006, { rx: 0.22, edge: null }));
+    box(g, 0.02, 0.01, 0.07, DARK, 0, -0.05, 0.02);
+    box(g, 0.012, 0.03, 0.012, MID, 0, -0.03, 0.01, { edge: null });
+
+    // ausziehbare Schulterstütze
+    for (const sx of [1, -1]) box(g, 0.012, 0.03, 0.17, MID, sx * 0.026, 0.04, 0.28, { edge: null });
+    box(g, 0.06, 0.085, 0.022, MID, 0, 0.02, 0.38);
+    box(g, 0.062, 0.014, 0.03, DARK, 0, 0.055, 0.375);
+
+    // Auswurffenster
+    box(g, 0.004, 0.04, 0.07, DARK, 0.041, 0.06, -0.02, { edge: null });
+    return [0, 0.05, -0.575];
+}
+
+function buildNovaModel(g) {
+    const BODY = 0x343941, DARK = 0x1c1f24, MID = 0x4e5560, STEEL = 0x838d9a, BRASS = 0xb02020;
+
+    // Gehäuse (Nova: Pump-Action mit Rohrmagazin)
+    box(g, 0.08, 0.11, 0.30, BODY, 0, 0.025, 0.0);
+    box(g, 0.07, 0.02, 0.24, MID, 0, 0.095, 0.0);
+    box(g, 0.072, 0.012, 0.06, DARK, 0, 0.108, 0.08);                             // Verschlussoberseite
+
+    // Lauf mit Laufschiene + Korn
+    cyl(g, 0.021, 0.55, STEEL, 0, 0.075, -0.47, 'z', { seg: 16 });
+    box(g, 0.01, 0.008, 0.5, MID, 0, 0.097, -0.45, { edge: null });
+    box(g, 0.028, 0.024, 0.03, DARK, 0, 0.10, -0.69);
+    neon(g, 0.01, 0.008, 0.01, 0xffb347, 0, 0.114, -0.69);
+    cyl(g, 0.026, 0.035, DARK, 0, 0.075, -0.745, 'z', { seg: 16 });
+
+    // Rohrmagazin unter dem Lauf + Kappe
+    cyl(g, 0.023, 0.46, DARK, 0, 0.028, -0.41, 'z', { seg: 16 });
+    cyl(g, 0.027, 0.02, MID, 0, 0.028, -0.65, 'z', { seg: 16 });
+    row(4, (i) => box(g, 0.012, 0.006, 0.02, MID, 0, 0.006, -0.58 + i * 0.09, { edge: null }));
+
+    // Vorderschaft/Pump mit Riffeln
+    box(g, 0.07, 0.075, 0.2, MID, 0, 0.02, -0.30);
+    row(5, (i) => box(g, 0.072, 0.006, 0.01, DARK, 0, 0.06, -0.38 + i * 0.04, { edge: null }));
+
+    // Griff + Schaft mit Wangenauflage + Schaftkappe
+    box(g, 0.055, 0.135, 0.07, DARK, 0, -0.07, 0.10, { rx: 0.25 });
+    box(g, 0.062, 0.12, 0.32, BODY, 0, 0.005, 0.26, { rx: -0.04 });
+    box(g, 0.06, 0.03, 0.18, MID, 0, 0.08, 0.24);
+    box(g, 0.066, 0.13, 0.025, DARK, 0, 0.0, 0.43);
+    row(4, (i) => box(g, 0.004, 0.005, 0.24, MID, 0.031, 0.035 + i * 0.018, 0.245, { edge: null }));
+
+    // Abzug + Bügel, Auswurf, Sicherung
+    box(g, 0.02, 0.008, 0.07, BODY, 0, -0.045, 0.04);
+    box(g, 0.014, 0.035, 0.012, DARK, 0, -0.03, 0.02, { edge: null });
+    box(g, 0.004, 0.03, 0.08, DARK, 0.041, 0.06, -0.02, { edge: null });
+    box(g, 0.02, 0.018, 0.03, MID, 0.043, 0.06, 0.06);
+
+    // rote Patronen im Seitenhalter (Nova-typisch)
+    row(4, (i) => cyl(g, 0.011, 0.03, BRASS, -0.043, 0.07 - i * 0.026, 0.16, 'x', { seg: 10 }));
+    return [0, 0.075, -0.77];
+}
+
+function buildR8Model(g) {
+    const BODY = 0x3f454e, DARK = 0x1c1f24, MID = 0x5b626d, STEEL = 0x8a94a1, WOOD = 0x7a4f2a, GOLD = 0xd9a441;
+
+    // Rahmen + achteckige Trommel
+    box(g, 0.068, 0.098, 0.20, BODY, 0, 0.0, 0.0);
+    cyl(g, 0.043, 0.12, STEEL, 0, 0.01, -0.05, 'z', { seg: 8 });
+    row(8, (i) => {
+        const a = i * Math.PI / 4;
+        box(g, 0.012, 0.012, 0.11, DARK, Math.cos(a) * 0.041, 0.01 + Math.sin(a) * 0.041, -0.05, { edge: null });
+    });
+
+    // schwerer Lauf mit Rippe + Unterlauf
+    cyl(g, 0.024, 0.40, STEEL, 0, 0.045, -0.33, 'z', { seg: 16 });
+    box(g, 0.012, 0.01, 0.38, MID, 0, 0.072, -0.33, { edge: null });
+    box(g, 0.04, 0.03, 0.20, MID, 0, 0.014, -0.30);
+    cyl(g, 0.027, 0.02, DARK, 0, 0.045, -0.535, 'z', { seg: 16 });
+
+    // Visier: Kimme + Korn
+    box(g, 0.05, 0.018, 0.02, DARK, 0, 0.075, 0.09);
+    box(g, 0.012, 0.028, 0.012, DARK, 0, 0.086, -0.50, { edge: null });
+    neon(g, 0.008, 0.008, 0.006, GOLD, 0, 0.104, -0.50);
+
+    // Hahn + Abzug + Bügel
+    box(g, 0.016, 0.05, 0.02, DARK, 0, 0.08, 0.11, { rx: -0.5 });
+    box(g, 0.02, 0.008, 0.08, BODY, 0, -0.06, 0.03);
+    box(g, 0.014, 0.035, 0.012, MID, 0, -0.04, 0.01, { edge: null });
+
+    // Holzgriff + goldene Medaillons
+    box(g, 0.058, 0.16, 0.09, WOOD, 0, -0.12, 0.10, { rx: 0.3 });
+    row(4, (i) => box(g, 0.06, 0.005, 0.01, DARK, 0, -0.07 - i * 0.028, 0.135 + i * 0.01, { rx: 0.3, edge: null }));
+    markAccent(cyl(g, 0.014, 0.004, GOLD, 0.031, -0.12, 0.11, 'x'), GOLD);
+    markAccent(cyl(g, 0.014, 0.004, GOLD, -0.031, -0.12, 0.11, 'x'), GOLD);
+
+    // Trommelentriegelung
+    box(g, 0.02, 0.02, 0.04, MID, 0.036, 0.02, 0.06);
+    return [0, 0.045, -0.555];
+}
+
+function buildGlockModel(g) {
+    const POLY = 0x3b3f47, SLIDE = 0x2c3038, DARK = 0x1a1c21, MID = 0x616a76, TRIT = 0x7aff8a;
+
+    // Polymer-Rahmen + Schiene im Staubschutzdeckel
+    box(g, 0.058, 0.045, 0.20, POLY, 0, -0.008, 0.0);
+    box(g, 0.05, 0.012, 0.10, DARK, 0, -0.038, -0.06);
+    row(3, (i) => box(g, 0.004, 0.01, 0.06, MID, 0.03, -0.01, 0.02 + i * 0.035, { edge: null }));
+
+    // kantiger Schlitten mit Serrations
+    box(g, 0.064, 0.056, 0.24, SLIDE, 0, 0.042, -0.02);
+    box(g, 0.058, 0.02, 0.05, MID, 0, 0.072, 0.06);
+    row(6, (i) => box(g, 0.066, 0.034, 0.005, MID, 0, 0.045, 0.065 - i * 0.011, { edge: null }));
+    box(g, 0.06, 0.01, 0.24, MID, 0, 0.073, -0.02, { edge: null });
 
     // Lauf + Mündung
-    cyl(g, 0.014, 0.12, DARK, 0, 0.04, -0.43);
-    cyl(g, 0.024, 0.05, MID, 0, 0.04, -0.52);
+    cyl(g, 0.012, 0.035, MID, 0, 0.042, -0.15, 'z', { seg: 12 });
+    cyl(g, 0.016, 0.02, DARK, 0, 0.042, -0.17, 'z', { seg: 12 });
 
-    // Griff + langes Magazin
-    box(g, 0.058, 0.15, 0.07, DARK, 0, -0.07, 0.09, { rx: 0.28 });
-    box(g, 0.05, 0.24, 0.065, DARK, 0, -0.12, -0.10, { rx: -0.1 });
-    neon(g, 0.052, 0.012, 0.067, GRN, 0, -0.245, -0.112);
+    // Visier: Kimme + Korn mit Tritium
+    box(g, 0.042, 0.012, 0.014, DARK, 0, 0.075, 0.075);
+    box(g, 0.012, 0.022, 0.012, DARK, 0, 0.078, -0.115, { edge: null });
+    neon(g, 0.007, 0.007, 0.005, TRIT, 0, 0.092, -0.115);
 
-    // Drahtschulterstütze
-    box(g, 0.012, 0.012, 0.24, MID, 0.032, 0.04, 0.22, { edge: null });
-    box(g, 0.012, 0.012, 0.24, MID, -0.032, 0.04, 0.22, { edge: null });
-    box(g, 0.075, 0.09, 0.02, DARK, 0, 0.04, 0.345);
+    // Griff mit Fingerrillen + Magazinboden
+    box(g, 0.052, 0.135, 0.072, POLY, 0, -0.075, 0.075, { rx: 0.2 });
+    row(3, (i) => box(g, 0.054, 0.005, 0.066, MID, 0, -0.035 - i * 0.03, 0.058 + i * 0.008, { rx: 0.2, edge: null }));
+    box(g, 0.054, 0.012, 0.075, DARK, 0, -0.145, 0.088, { rx: 0.2 });
 
-    // Visier: Korn (Leuchtpunkt auf Zielhöhe y=0.16) + Kimme
-    box(g, 0.012, 0.035, 0.012, DARK, 0, 0.133, -0.36, { edge: null });
-    neon(g, 0.008, 0.008, 0.008, GRN, 0, 0.157, -0.36);
-    box(g, 0.008, 0.045, 0.012, DARK, 0.024, 0.12, 0.02, { edge: null });
-    box(g, 0.008, 0.045, 0.012, DARK, -0.024, 0.12, 0.02, { edge: null });
-
-    // --- Details ---
-    row(6, (i) => box(g, 0.072, 0.008, 0.01, DARK, 0, 0.113, -0.17 + i * 0.05, { edge: null })); // Schienenzähne (unterhalb der Visierlinie)
-    for (const sx of [1, -1]) {
-        box(g, 0.004, 0.028, 0.06, DARK, sx * 0.0435, 0.05, -0.04, { edge: null });               // Auswurffenster
-        box(g, 0.006, 0.014, 0.03, MID, sx * 0.045, 0.0, 0.07);                                    // Sicherung
-        row(3, (i) => box(g, 0.004, 0.02, 0.014, DARK, sx * 0.036, 0.04, -0.33 + i * 0.03, { edge: null })); // Mantel-Lüftung
-    }
-    box(g, 0.012, 0.012, 0.05, MID, 0.052, 0.09, 0.0);                                             // Spannhebel
-    box(g, 0.03, 0.09, 0.035, DARK, 0, -0.045, -0.30, { rx: 0.2 });                                // Vordergriff
-    box(g, 0.06, 0.03, 0.08, MID, 0, -0.03, -0.10);                                                // Magazinschacht
-    row(5, (i) => box(g, 0.052, 0.006, 0.067, MID, 0, -0.06 - i * 0.04, -0.108 - i * 0.006, { rx: -0.1, edge: null })); // Magazinrippen
-    row(4, (i) => box(g, 0.06, 0.006, 0.07, MID, 0, -0.03 - i * 0.026, 0.085 + i * 0.01, { rx: 0.28, edge: null }));    // Griffrillen
-    box(g, 0.034, 0.04, 0.03, MID, 0.032, 0.04, 0.10);                                              // Klappgelenk der Stütze
-    cyl(g, 0.02, 0.04, MID, 0, 0.04, -0.57);                                                        // Gewindekappe
-
-    return [0, 0.04, -0.55];
+    // Abzug + Bügel
+    box(g, 0.018, 0.01, 0.07, DARK, 0, -0.048, 0.0);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.03, 0.005, { edge: null });
+    return [0, 0.042, -0.185];
 }
 
-function buildShotgunModel(g) {
-    const BODY = 0x1c1f24, DARK = 0x111216, MID = 0x2a2e36, WOOD = 0x2c1e14, ORG = 0xff7a00;
+function buildUspModel(g) {
+    const POLY = 0x3b3f47, SLIDE = 0x2c3038, DARK = 0x1a1c21, MID = 0x616a76, SUPP = 0x3f454e, LENS = 0x8ae6ff;
 
-    // Gehäuse + Neon-Seiten
-    box(g, 0.085, 0.11, 0.32, BODY, 0, 0.03, 0.0);
-    neon(g, 0.004, 0.02, 0.20, ORG, 0.044, 0.04, 0.0);
-    neon(g, 0.004, 0.02, 0.20, ORG, -0.044, 0.04, 0.0);
+    // Polymer-Rahmen + Schlitten
+    box(g, 0.058, 0.045, 0.19, POLY, 0, -0.005, 0.0);
+    box(g, 0.06, 0.058, 0.24, SLIDE, 0, 0.045, -0.02);
+    row(5, (i) => box(g, 0.062, 0.036, 0.005, MID, 0, 0.048, 0.06 - i * 0.012, { edge: null }));
 
-    // Lauf (dick), Magazinrohr darunter, Laufschiene
-    cyl(g, 0.03, 0.78, MID, 0, 0.075, -0.53);
-    cyl(g, 0.024, 0.66, DARK, 0, 0.015, -0.47);
-    box(g, 0.012, 0.006, 0.74, DARK, 0, 0.112, -0.53, { edge: null });
-    cyl(g, 0.036, 0.05, DARK, 0, 0.075, -0.93);   // Mündungsring
+    // Schalldämpfer (USP-S) + Riffelringe
+    cyl(g, 0.028, 0.24, SUPP, 0, 0.048, -0.30, 'z', { seg: 16 });
+    row(3, (i) => torus(g, 0.028, 0.003, MID, 0, 0.048, -0.22 - i * 0.06, { seg: 16 }));
+    box(g, 0.04, 0.03, 0.06, DARK, 0, 0.048, -0.415);
+    neon(g, 0.006, 0.006, 0.006, LENS, 0, 0.062, -0.42);
 
-    // Pumpgriff (Vorderschaft) mit Neon-Rillen
-    box(g, 0.085, 0.075, 0.22, WOOD, 0, 0.0, -0.40);
-    for (let i = 0; i < 4; i++) neon(g, 0.087, 0.008, 0.01, ORG, 0, 0.0, -0.33 - i * 0.045);
+    // Visier + Hahn + Griff
+    box(g, 0.04, 0.014, 0.016, DARK, 0, 0.078, 0.07);
+    box(g, 0.012, 0.022, 0.012, DARK, 0, 0.078, -0.12, { edge: null });
+    neon(g, 0.006, 0.006, 0.005, LENS, 0, 0.09, -0.12);
+    box(g, 0.016, 0.026, 0.02, MID, 0, 0.082, 0.105, { rx: -0.35 });
+    box(g, 0.052, 0.14, 0.072, POLY, 0, -0.075, 0.075, { rx: 0.2 });
+    row(4, (i) => box(g, 0.054, 0.005, 0.062, MID, 0, -0.04 - i * 0.026, 0.06 + i * 0.008, { rx: 0.2, edge: null }));
 
-    // Griff + Schaft
-    box(g, 0.06, 0.14, 0.07, DARK, 0, -0.09, 0.12, { rx: 0.25 });
-    box(g, 0.07, 0.13, 0.30, WOOD, 0, 0.0, 0.28, { rx: -0.05 });
-    box(g, 0.075, 0.15, 0.03, DARK, 0, 0.0, 0.44);
-
-    // Korn (Leuchtpunkt) + Kimme
-    neon(g, 0.01, 0.012, 0.01, ORG, 0, 0.123, -0.90);
-    box(g, 0.04, 0.012, 0.02, DARK, 0, 0.092, 0.08, { edge: null });
-
-    // --- Details ---
-    row(4, (i) => cyl(g, 0.011, 0.034, 0xb02020, -0.043, 0.07 - i * 0.026, 0.20, 'x'));         // Patronenhalter an der Schaftseite
-    row(4, (i) => cyl(g, 0.011, 0.008, 0xd9a521, -0.06, 0.07 - i * 0.026, 0.20, 'x'));          // Messingböden
-    box(g, 0.004, 0.035, 0.08, DARK, 0.0435, 0.04, 0.03, { edge: null });                       // Auswurffenster
-    box(g, 0.07, 0.12, 0.02, DARK, 0, 0.045, -0.72);                                            // Laufschelle hinten
-    box(g, 0.07, 0.12, 0.02, DARK, 0, 0.045, -0.88);                                            // Laufschelle vorn
-    box(g, 0.02, 0.008, 0.08, BODY, 0, -0.045, 0.06);                                           // Abzugsbügel
-    box(g, 0.02, 0.04, 0.008, BODY, 0, -0.03, 0.02);
-    box(g, 0.01, 0.03, 0.01, DARK, 0, -0.03, 0.06, { rx: 0.3, edge: null });                    // Abzug
-    box(g, 0.01, 0.025, 0.04, MID, -0.044, 0.0, 0.06);                                           // Sicherung
-    row(6, (i) => box(g, 0.087, 0.004, 0.012, DARK, 0, 0.034, -0.34 - i * 0.03, { edge: null })); // Griffrillen
-    torus(g, 0.012, 0.003, MID, 0.04, -0.04, 0.34, { ry: Math.PI / 2 });                         // Riemenöse
-    box(g, 0.076, 0.14, 0.02, 0x0a0a0a, 0, 0.0, 0.455);                                         // Gummi-Schaftkappe
-
-    return [0, 0.075, -0.97];
+    // Abzug + Bügel
+    box(g, 0.018, 0.01, 0.07, DARK, 0, -0.05, 0.0);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.03, 0.005, { edge: null });
+    return [0, 0.048, -0.44];
 }
 
-function buildRevolverModel(g) {
-    const BODY = 0x23262d, DARK = 0x111216, MID = 0x32363f, WOOD = 0x2c1e14, RED = 0xff3355;
+function buildP250Model(g) {
+    const POLY = 0x3f454e, SLIDE = 0x4e5560, DARK = 0x1c1f24, MID = 0x6d7683, STEEL = 0x8a94a1;
 
-    // Rahmen + Trommel mit Neon-Ringen
-    box(g, 0.075, 0.10, 0.18, BODY, 0, 0.0, 0.0);
-    cyl(g, 0.042, 0.12, MID, 0, 0.01, -0.06);
-    markAccent(cyl(g, 0.044, 0.008, RED, 0, 0.01, -0.115), RED);
-    markAccent(cyl(g, 0.044, 0.008, RED, 0, 0.01, -0.005), RED);
+    // Rahmen + Schlitten
+    box(g, 0.056, 0.046, 0.17, POLY, 0, -0.006, 0.0);
+    box(g, 0.058, 0.054, 0.20, SLIDE, 0, 0.044, -0.015);
+    box(g, 0.048, 0.02, 0.04, STEEL, 0, 0.074, 0.045);
+    cyl(g, 0.011, 0.03, STEEL, 0, 0.043, -0.135, 'z', { seg: 12 });
 
-    // Lauf + Unterlauf
-    box(g, 0.05, 0.055, 0.38, MID, 0, 0.035, -0.28);
-    box(g, 0.045, 0.04, 0.28, DARK, 0, 0.0, -0.25);
-    neon(g, 0.004, 0.012, 0.30, RED, 0.027, 0.04, -0.28);
-    neon(g, 0.004, 0.012, 0.30, RED, -0.027, 0.04, -0.28);
+    // Visier
+    box(g, 0.036, 0.012, 0.014, DARK, 0, 0.075, 0.055);
+    box(g, 0.01, 0.02, 0.01, DARK, 0, 0.076, -0.10, { edge: null });
+    neon(g, 0.006, 0.006, 0.005, 0x8aff9a, 0, 0.088, -0.10);
 
-    // Hahn, Abzugsbügel, Holzgriff
-    box(g, 0.016, 0.04, 0.02, DARK, 0, 0.07, 0.10, { rx: -0.5 });
-    box(g, 0.02, 0.008, 0.08, BODY, 0, -0.07, 0.0);
-    box(g, 0.06, 0.16, 0.09, WOOD, 0, -0.12, 0.10, { rx: 0.3 });
+    // Hahn (P250, SA/DA) + Abzug + Bügel
+    box(g, 0.014, 0.028, 0.02, MID, 0, 0.07, 0.09, { rx: -0.4 });
+    box(g, 0.02, 0.01, 0.06, DARK, 0, -0.048, 0.0);
+    box(g, 0.012, 0.032, 0.01, MID, 0, -0.026, 0.008, { edge: null });
 
-    // Korn (Leuchtpunkt, Zielhöhe y=0.098) + Kimme
-    box(g, 0.012, 0.02, 0.012, DARK, 0, 0.083, -0.45, { edge: null });
-    neon(g, 0.01, 0.01, 0.01, RED, 0, 0.093, -0.45);
-    box(g, 0.05, 0.022, 0.02, DARK, 0, 0.068, 0.07, { edge: null });
+    // Griff + Magazinboden
+    box(g, 0.05, 0.13, 0.07, POLY, 0, -0.07, 0.07, { rx: 0.22 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.06, MID, 0, -0.03 - i * 0.028, 0.055 + i * 0.008, { rx: 0.22, edge: null }));
+    box(g, 0.054, 0.014, 0.075, DARK, 0, -0.14, 0.085, { rx: 0.22 });
 
-    // --- Details ---
-    row(6, (i) => { const a = i * Math.PI / 3; cyl(g, 0.0085, 0.01, DARK, Math.cos(a) * 0.026, 0.01 + Math.sin(a) * 0.026, -0.117, 'z', { seg: 10 }); }); // Kammern
-    cyl(g, 0.007, 0.22, MID, 0.0, -0.036, -0.27);                                                // Ausstoßerstange
-    cyl(g, 0.012, 0.02, DARK, 0.0, -0.036, -0.385);                                              // Stangenkopf
-    box(g, 0.004, 0.045, 0.05, DARK, 0.0385, 0.0, 0.035, { edge: null });                        // Ladeklappe
-    box(g, 0.01, 0.035, 0.01, DARK, 0, -0.05, 0.02, { rx: 0.3, edge: null });                    // Abzug
-    markAccent(cyl(g, 0.014, 0.004, RED, 0.032, -0.11, 0.105, 'x'), RED);                        // Griff-Medaillon
-    markAccent(cyl(g, 0.014, 0.004, RED, -0.032, -0.11, 0.105, 'x'), RED);
-    row(3, (i) => box(g, 0.062, 0.004, 0.09, DARK, 0, -0.07 - i * 0.04, 0.10 + i * 0.012, { rx: 0.3, edge: null })); // Griffrillen
-    box(g, 0.03, 0.02, 0.05, MID, 0, -0.07, 0.04);                                               // Rahmen unter dem Abzug
-
-    return [0, 0.035, -0.49];
+    // Schlittenriffelung + Auswurf
+    row(4, (i) => box(g, 0.004, 0.012, 0.04, MID, 0.029, 0.005, -0.04 + i * 0.025, { edge: null }));
+    box(g, 0.004, 0.03, 0.06, DARK, 0.03, 0.05, -0.03, { edge: null });
+    return [0, 0.043, -0.155];
 }
 
+function buildM4A4Model(g) {
+    const BODY = 0x3f454e, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x87919e, RAIL = 0x565f6b;
+
+    // Lower + Upper Receiver
+    box(g, 0.07, 0.06, 0.20, BODY, 0, 0.005, 0.02);
+    box(g, 0.072, 0.06, 0.27, BODY, 0, 0.06, -0.02);
+    box(g, 0.074, 0.02, 0.28, MID, 0, 0.095, -0.02);
+
+    // Tragebügel mit Loch (M4A4-Merkmal)
+    box(g, 0.018, 0.028, 0.24, DARK, 0, 0.115, -0.01);
+    box(g, 0.018, 0.05, 0.02, DARK, 0, 0.09, 0.10);
+    box(g, 0.018, 0.05, 0.02, DARK, 0, 0.09, -0.12);
+    box(g, 0.036, 0.012, 0.02, MID, 0, 0.104, 0.105);                          // Kimme im Tragebügel
+    box(g, 0.01, 0.026, 0.012, DARK, 0.02, 0.056, -0.44, { edge: null });         // Kornflügel
+
+    // Quad-Rail Handschutz + Lauf
+    box(g, 0.08, 0.08, 0.26, RAIL, 0, 0.05, -0.31);
+    row(6, (i) => box(g, 0.082, 0.008, 0.02, DARK, 0, 0.094, -0.42 + i * 0.045, { edge: null }));
+    row(6, (i) => box(g, 0.008, 0.008, 0.02, DARK, 0.042, 0.05, -0.42 + i * 0.045, { edge: null }));
+    cyl(g, 0.013, 0.30, STEEL, 0, 0.05, -0.55, 'z', { seg: 14 });
+    cyl(g, 0.019, 0.07, DARK, 0, 0.05, -0.72, 'z', { seg: 14 });                   // Mündungsfeuerdämpfer
+    row(3, (i) => box(g, 0.026, 0.008, 0.012, MID, 0, 0.062, -0.71 + i * 0.015, { edge: null }));
+    box(g, 0.03, 0.04, 0.035, BODY, 0, 0.05, -0.44);                               // Gasblock
+
+    // STANAG-Magazin + Griff + Abzug
+    box(g, 0.05, 0.145, 0.075, MID, 0, -0.095, 0.0, { rx: 0.06 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.075, DARK, 0, -0.04 - i * 0.045, 0.0, { rx: 0.06, edge: null }));
+    box(g, 0.052, 0.13, 0.07, BODY, 0, -0.075, 0.10, { rx: 0.28 });
+    row(3, (i) => box(g, 0.054, 0.005, 0.06, DARK, 0, -0.04 - i * 0.028, 0.085 + i * 0.007, { rx: 0.28, edge: null }));
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.04, 0.025);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.02, 0.015, { edge: null });
+
+    // Pufferrohr + ausziehbarer Schaft
+    cyl(g, 0.015, 0.18, MID, 0, 0.06, 0.26, 'z', { seg: 12 });
+    box(g, 0.055, 0.085, 0.18, BODY, 0, 0.035, 0.38);
+    box(g, 0.06, 0.1, 0.025, DARK, 0, 0.03, 0.47);
+    box(g, 0.02, 0.05, 0.03, MID, 0.03, 0.075, 0.28);                               // Verstellhebel
+
+    // Ladegriff + Auswurf + Sicherung
+    box(g, 0.04, 0.018, 0.02, DARK, 0, 0.075, 0.13);
+    box(g, 0.004, 0.03, 0.07, DARK, 0.037, 0.06, -0.02, { edge: null });
+    box(g, 0.012, 0.025, 0.012, MID, -0.037, 0.055, 0.06, { edge: null });
+    return [0, 0.05, -0.765];
+}
+
+function buildM4A1SModel(g) {
+    const BODY = 0x3f454e, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x8a94a1, SUPP = 0x1b1e23, LENS = 0x9bdcff;
+
+    // Receiver + flache Rail (M4A1-S statt Tragebügel)
+    box(g, 0.07, 0.06, 0.20, BODY, 0, 0.005, 0.02);
+    box(g, 0.07, 0.055, 0.27, BODY, 0, 0.06, -0.02);
+    box(g, 0.072, 0.016, 0.29, MID, 0, 0.093, -0.02);
+    row(7, (i) => box(g, 0.074, 0.006, 0.02, DARK, 0, 0.103, -0.14 + i * 0.045, { edge: null }));
+
+    // schlanker runder Handschutz
+    cyl(g, 0.035, 0.26, BODY, 0, 0.055, -0.30, 'z', { seg: 16 });
+    box(g, 0.02, 0.01, 0.24, MID, 0, 0.09, -0.30, { edge: null });
+    row(4, (i) => box(g, 0.05, 0.008, 0.015, DARK, 0, 0.06, -0.38 + i * 0.05, { edge: null }));
+    cyl(g, 0.013, 0.20, STEEL, 0, 0.055, -0.47, 'z', { seg: 14 });
+
+    // Schalldämpfer + Ringe + Leuchtpunkt
+    cyl(g, 0.031, 0.30, SUPP, 0, 0.055, -0.66, 'z', { seg: 18 });
+    row(4, (i) => torus(g, 0.031, 0.0025, MID, 0, 0.055, -0.55 - i * 0.06, { seg: 18 }));
+    neon(g, 0.006, 0.006, 0.006, LENS, 0, 0.07, -0.805);
+
+    // Visier + Korn
+    box(g, 0.036, 0.016, 0.018, DARK, 0, 0.105, 0.07);
+    box(g, 0.012, 0.026, 0.014, DARK, 0, 0.09, -0.44, { edge: null });
+
+    // Magazin/Griff/Schaft
+    box(g, 0.048, 0.15, 0.07, MID, 0, -0.1, 0.0, { rx: 0.06 });
+    row(3, (i) => box(g, 0.05, 0.005, 0.07, DARK, 0, -0.045 - i * 0.045, 0.0, { rx: 0.06, edge: null }));
+    box(g, 0.05, 0.13, 0.07, BODY, 0, -0.075, 0.10, { rx: 0.28 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.06, DARK, 0, -0.04 - i * 0.028, 0.085 + i * 0.007, { rx: 0.28, edge: null }));
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.04, 0.025);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.02, 0.015, { edge: null });
+
+    // Pufferrohr + Schaft
+    cyl(g, 0.015, 0.12, MID, 0, 0.06, 0.24, 'z', { seg: 12 });
+    box(g, 0.052, 0.085, 0.15, BODY, 0, 0.035, 0.35);
+    box(g, 0.058, 0.1, 0.022, DARK, 0, 0.03, 0.42);
+
+    // Ladegriff + Auswurf
+    box(g, 0.04, 0.018, 0.02, DARK, 0, 0.075, 0.13);
+    box(g, 0.004, 0.03, 0.07, DARK, 0.036, 0.06, -0.02, { edge: null });
+    return [0, 0.055, -0.83];
+}
+
+function buildGalilModel(g) {
+    const BODY = 0x23262a, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x87919e, POLY = 0x3b3f47;
+
+    // kantiges Gehäuse + Staubdeckel
+    box(g, 0.078, 0.10, 0.34, BODY, 0, 0.02, -0.01);
+    box(g, 0.07, 0.026, 0.30, MID, 0, 0.088, -0.01);
+    row(4, (i) => box(g, 0.072, 0.006, 0.02, DARK, 0, 0.104, -0.12 + i * 0.06, { edge: null }));
+    box(g, 0.012, 0.012, 0.05, MID, 0.045, 0.06, 0.10);                              // Sicherung
+
+    // Polymer-Handschutz + Lauf + Gasblock + Korn
+    box(g, 0.07, 0.075, 0.20, POLY, 0, 0.025, -0.30);
+    row(5, (i) => box(g, 0.072, 0.008, 0.015, DARK, 0, 0.073, -0.365 + i * 0.033, { edge: null }));
+    cyl(g, 0.014, 0.30, STEEL, 0, 0.055, -0.56, 'z', { seg: 14 });
+    box(g, 0.032, 0.06, 0.04, MID, 0, 0.085, -0.46);
+    box(g, 0.024, 0.05, 0.026, DARK, 0, 0.12, -0.43);
+    neon(g, 0.008, 0.008, 0.006, 0xffa53a, 0, 0.145, -0.43);
+    box(g, 0.05, 0.016, 0.03, DARK, 0, 0.11, -0.03);                                 // Kimme
+
+    // gebogenes Magazin + Griff + Abzug
+    box(g, 0.05, 0.15, 0.075, DARK, 0, -0.09, -0.02, { rx: 0.03 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.075, MID, 0, -0.045 - i * 0.045, -0.02, { rx: 0.03, edge: null }));
+    box(g, 0.052, 0.135, 0.07, POLY, 0, -0.08, 0.09, { rx: 0.3 });
+    row(3, (i) => box(g, 0.054, 0.005, 0.06, MID, 0, -0.045 - i * 0.028, 0.075 + i * 0.008, { rx: 0.3, edge: null }));
+    box(g, 0.02, 0.01, 0.07, DARK, 0, -0.05, 0.02);
+    box(g, 0.012, 0.032, 0.012, MID, 0, -0.028, 0.01, { edge: null });
+
+    // Klappschaft (Rohrrahmen) + Gelenk + Wangenauflage
+    box(g, 0.012, 0.012, 0.26, MID, 0.03, 0.045, 0.24, { edge: null });
+    box(g, 0.012, 0.012, 0.26, MID, -0.03, 0.045, 0.24, { edge: null });
+    box(g, 0.062, 0.10, 0.02, DARK, 0, 0.03, 0.38);
+    box(g, 0.02, 0.04, 0.03, MID, 0.045, 0.05, 0.14);
+
+    // Auswurffenster
+    box(g, 0.004, 0.035, 0.08, DARK, 0.04, 0.055, -0.03, { edge: null });
+    return [0, 0.055, -0.725];
+}
+
+function buildAugModel(g) {
+    const BODY = 0x5c614b, DARK = 0x26281f, MID = 0x757b62, STEEL = 0x9aa084, LENS = 0x8ad9ff;
+
+    // Bullpup-Gehäuse (Magazin hinter dem Griff) + Daumenloch
+    box(g, 0.075, 0.10, 0.46, BODY, 0, 0.03, 0.02);
+    box(g, 0.06, 0.05, 0.10, MID, 0, 0.085, 0.06);
+    box(g, 0.05, 0.03, 0.07, DARK, 0, 0.02, 0.26);                                    // Magazinschacht hinten
+
+    // Lauf + Mündungsfeuerdämpfer
+    cyl(g, 0.015, 0.28, STEEL, 0, 0.05, -0.35, 'z', { seg: 14 });
+    cyl(g, 0.023, 0.08, DARK, 0, 0.05, -0.50, 'z', { seg: 14 });
+    row(3, (i) => box(g, 0.03, 0.006, 0.012, MID, 0, 0.062, -0.49 + i * 0.016, { edge: null }));
+
+    // Integriertes ZFR (Markenzeichen der AUG)
+    box(g, 0.045, 0.035, 0.30, DARK, 0, 0.12, -0.02);
+    cyl(g, 0.034, 0.22, DARK, 0, 0.155, -0.06, 'z', { seg: 16 });
+    cyl(g, 0.038, 0.03, MID, 0, 0.155, -0.17, 'z', { seg: 16 });
+    markAccent(cyl(g, 0.03, 0.005, LENS, 0, 0.155, -0.19, 'z', { seg: 16 }), LENS);
+    box(g, 0.02, 0.03, 0.06, MID, 0, 0.14, 0.11);                                       // Okular
+
+    // Tragebügel über dem ZFR + Korn
+    box(g, 0.01, 0.03, 0.02, MID, 0.03, 0.16, 0.09);
+    box(g, 0.01, 0.03, 0.02, MID, -0.03, 0.16, 0.09);
+    box(g, 0.032, 0.02, 0.02, DARK, 0, 0.135, -0.40);
+
+    // vertikaler Vordergriff + Abzug + Griffmulde
+    box(g, 0.036, 0.13, 0.05, DARK, 0, -0.04, -0.29);
+    row(3, (i) => box(g, 0.038, 0.006, 0.045, MID, 0, -0.075 - i * 0.024, -0.29, { edge: null }));
+    box(g, 0.05, 0.12, 0.07, DARK, 0, -0.07, 0.11, { rx: 0.2 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.06, MID, 0, -0.04 - i * 0.026, 0.095 + i * 0.007, { rx: 0.2, edge: null }));
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.045, 0.03);
+    box(g, 0.012, 0.03, 0.012, MID, 0, -0.025, 0.02, { edge: null });
+
+    // Ladehebel (links) + Auswurf
+    cyl(g, 0.012, 0.10, MID, -0.04, 0.07, -0.08, 'z', { seg: 10 });
+    box(g, 0.004, 0.035, 0.08, DARK, 0.037, 0.06, -0.06, { edge: null });
+    return [0, 0.05, -0.565];
+}
+
+function buildSg553Model(g) {
+    const BODY = 0x24272b, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x8a94a1, LENS = 0x9bdcff;
+
+    // Gehäuse + Schienen
+    box(g, 0.072, 0.09, 0.30, BODY, 0, 0.025, 0.0);
+    box(g, 0.066, 0.02, 0.32, MID, 0, 0.09, 0.0);
+    row(5, (i) => box(g, 0.068, 0.006, 0.018, DARK, 0, 0.102, -0.10 + i * 0.05, { edge: null }));
+
+    // Zielfernrohr + Linsen
+    box(g, 0.03, 0.04, 0.22, MID, 0, 0.125, -0.02);
+    cyl(g, 0.032, 0.24, DARK, 0, 0.16, -0.05, 'z', { seg: 16 });
+    cyl(g, 0.036, 0.03, MID, 0, 0.16, -0.17, 'z', { seg: 16 });
+    markAccent(cyl(g, 0.03, 0.005, LENS, 0, 0.16, -0.19, 'z', { seg: 16 }), LENS);
+    cyl(g, 0.022, 0.04, DARK, 0, 0.16, 0.10, 'z', { seg: 14 });
+    box(g, 0.02, 0.04, 0.03, MID, 0.035, 0.16, 0.02);                                    // Montage
+
+    // Handschutz + Lauf + MFD
+    box(g, 0.07, 0.075, 0.22, BODY, 0, 0.03, -0.30);
+    row(4, (i) => box(g, 0.072, 0.008, 0.018, DARK, 0, 0.07, -0.37 + i * 0.045, { edge: null }));
+    cyl(g, 0.014, 0.22, STEEL, 0, 0.05, -0.50, 'z', { seg: 14 });
+    cyl(g, 0.02, 0.06, DARK, 0, 0.05, -0.62, 'z', { seg: 14 });
+    box(g, 0.032, 0.018, 0.02, DARK, 0, 0.078, -0.44);                                    // Korn
+
+    // gebogenes Magazin + Griff + Abzug
+    box(g, 0.05, 0.15, 0.075, DARK, 0, -0.09, -0.02, { rx: 0.05 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.075, MID, 0, -0.045 - i * 0.045, -0.02, { rx: 0.05, edge: null }));
+    box(g, 0.052, 0.13, 0.07, BODY, 0, -0.08, 0.10, { rx: 0.3 });
+    row(3, (i) => box(g, 0.054, 0.005, 0.06, MID, 0, -0.045 - i * 0.028, 0.085 + i * 0.008, { rx: 0.3, edge: null }));
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.05, 0.03);
+    box(g, 0.012, 0.03, 0.012, MID, 0, -0.028, 0.02, { edge: null });
+
+    // Klappschaft
+    box(g, 0.012, 0.012, 0.26, MID, 0.032, 0.045, 0.24, { edge: null });
+    box(g, 0.012, 0.012, 0.26, MID, -0.032, 0.045, 0.24, { edge: null });
+    box(g, 0.06, 0.1, 0.022, DARK, 0, 0.03, 0.38);
+    box(g, 0.02, 0.04, 0.03, MID, 0.046, 0.05, 0.14);
+
+    // Ladehebel + Auswurf
+    box(g, 0.02, 0.02, 0.06, MID, 0.04, 0.07, 0.02);
+    box(g, 0.004, 0.035, 0.07, DARK, 0.037, 0.06, -0.04, { edge: null });
+    return [0, 0.05, -0.665];
+}
+
+function buildMac10Model(g) {
+    const BODY = 0x3a3f47, DARK = 0x1c1f24, MID = 0x5b626d, STEEL = 0x87919e;
+
+    // kantiges Blechgehäuse + Deckel
+    box(g, 0.078, 0.105, 0.25, BODY, 0, 0.015, 0.0);
+    box(g, 0.08, 0.016, 0.20, MID, 0, 0.075, 0.0);
+    row(4, (i) => box(g, 0.06, 0.006, 0.018, DARK, 0, 0.086, -0.06 + i * 0.04, { edge: null }));
+    box(g, 0.05, 0.012, 0.06, DARK, 0, 0.09, 0.08);                                        // Ladegriff auf dem Deckel
+
+    // kurzer Lauf mit Gewinde
+    cyl(g, 0.017, 0.12, STEEL, 0, 0.045, -0.18, 'z', { seg: 14 });
+    cyl(g, 0.021, 0.035, DARK, 0, 0.045, -0.255, 'z', { seg: 14 });
+    row(3, (i) => torus(g, 0.021, 0.003, MID, 0, 0.045, -0.25 + i * 0.011, { seg: 14 }));
+
+    // Korn mit Schutzohren
+    box(g, 0.03, 0.045, 0.016, DARK, 0, 0.075, -0.205);
+    box(g, 0.038, 0.012, 0.016, DARK, 0, 0.092, -0.205, { edge: null });
+    neon(g, 0.006, 0.006, 0.006, 0xffa53a, 0, 0.098, -0.205);
+
+    // Draht-Schulterstütze, eingeschoben
+    box(g, 0.01, 0.01, 0.30, MID, 0.026, 0.045, 0.28, { edge: null });
+    box(g, 0.01, 0.01, 0.30, MID, -0.026, 0.045, 0.28, { edge: null });
+    box(g, 0.058, 0.075, 0.02, DARK, 0, 0.03, 0.44);
+    box(g, 0.012, 0.02, 0.04, MID, 0.036, 0.03, 0.16);
+
+    // Griff mit langem Magazin
+    box(g, 0.05, 0.16, 0.07, DARK, 0, -0.09, 0.07, { rx: 0.12 });
+    box(g, 0.046, 0.13, 0.062, MID, 0, -0.17, 0.075, { rx: 0.12 });
+    box(g, 0.05, 0.02, 0.07, DARK, 0, -0.245, 0.08, { rx: 0.12 });
+    row(4, (i) => box(g, 0.042, 0.02, 0.006, STEEL, 0, -0.15 - i * 0.022, 0.11, { rx: 0.12, edge: null }));
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.05, 0.02);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.03, 0.01, { edge: null });
+
+    // Auswurf + Sicherung
+    box(g, 0.004, 0.04, 0.08, DARK, 0.04, 0.045, -0.02, { edge: null });
+    box(g, 0.014, 0.025, 0.03, MID, -0.038, 0.02, 0.06);
+    return [0, 0.045, -0.29];
+}
+
+function buildMp9Model(g) {
+    const BODY = 0x3b3f47, DARK = 0x1c1f24, MID = 0x5b626d, STEEL = 0x59616c, LENS = 0x8affb0;
+
+    // Polymer-Korpus + Top-Rail
+    box(g, 0.072, 0.095, 0.26, BODY, 0, 0.015, 0.0);
+    box(g, 0.06, 0.02, 0.24, MID, 0, 0.075, 0.0);
+    row(5, (i) => box(g, 0.062, 0.005, 0.018, DARK, 0, 0.088, -0.08 + i * 0.04, { edge: null }));
+
+    // kurzer Lauf + Mündung
+    cyl(g, 0.014, 0.10, STEEL, 0, 0.04, -0.18, 'z', { seg: 14 });
+    cyl(g, 0.018, 0.025, DARK, 0, 0.04, -0.24, 'z', { seg: 14 });
+    box(g, 0.026, 0.05, 0.02, DARK, 0, 0.07, -0.20);
+    neon(g, 0.006, 0.006, 0.006, LENS, 0, 0.09, -0.20);
+
+    // Klappschaft + Gelenk
+    box(g, 0.01, 0.01, 0.22, MID, 0.03, 0.03, 0.25, { edge: null });
+    box(g, 0.01, 0.01, 0.22, MID, -0.03, 0.03, 0.25, { edge: null });
+    box(g, 0.055, 0.08, 0.02, DARK, 0, 0.02, 0.36);
+    box(g, 0.016, 0.035, 0.04, MID, 0.038, 0.035, 0.14);
+
+    // Magazin im Griff + Grundplatte
+    box(g, 0.048, 0.17, 0.07, DARK, 0, -0.095, 0.06, { rx: 0.12 });
+    row(4, (i) => box(g, 0.05, 0.006, 0.062, MID, 0, -0.04 - i * 0.04, 0.045, { rx: 0.12, edge: null }));
+    box(g, 0.052, 0.016, 0.072, MID, 0, -0.185, 0.07, { rx: 0.12 });
+
+    // Abzug + Bügel + Auswurf
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.05, 0.0);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.03, -0.005, { edge: null });
+    box(g, 0.004, 0.035, 0.07, DARK, 0.037, 0.05, -0.04, { edge: null });
+
+    // Ladehebel hinten
+    box(g, 0.03, 0.016, 0.02, MID, 0, 0.06, 0.14);
+    return [0, 0.04, -0.265];
+}
+
+function buildP90Model(g) {
+    const BODY = 0x3b3f47, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x87919e, MAG = 0x6b727d, LENS = 0x9bdcff;
+
+    // kompaktes Bullpup-Gehäuse + Daumenloch
+    box(g, 0.085, 0.10, 0.42, BODY, 0, 0.025, 0.03);
+    box(g, 0.07, 0.04, 0.10, MID, 0, 0.085, 0.05);
+    torus(g, 0.05, 0.012, MID, 0, -0.005, 0.23, { rx: Math.PI / 2, seg: 20 });          // Daumenloch-Andeutung
+
+    // horizontales 50-Schuss-Magazin OBEN (P90-Merkmal)
+    box(g, 0.11, 0.045, 0.26, MAG, 0, 0.095, 0.0);
+    row(7, (i) => box(g, 0.112, 0.006, 0.016, DARK, 0, 0.12, -0.09 + i * 0.03, { edge: null }));
+    box(g, 0.03, 0.02, 0.03, MID, 0.06, 0.095, 0.14);
+
+    // Mündung + Lauf
+    cyl(g, 0.022, 0.10, STEEL, 0, 0.04, -0.40, 'z', { seg: 14 });
+    cyl(g, 0.03, 0.03, DARK, 0, 0.04, -0.455, 'z', { seg: 14 });
+    box(g, 0.026, 0.04, 0.02, DARK, 0, 0.075, -0.37);
+
+    // Ringvisier oben + Korn
+    torus(g, 0.028, 0.006, DARK, 0, 0.12, -0.26, { seg: 18 });
+    box(g, 0.03, 0.03, 0.02, MID, 0, 0.14, -0.20);
+    neon(g, 0.006, 0.006, 0.006, LENS, 0.03, 0.115, -0.26);
+
+    // Griff + Abzug + Bügel
+    box(g, 0.05, 0.14, 0.075, DARK, 0, -0.085, 0.07, { rx: 0.18 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.065, MID, 0, -0.045 - i * 0.03, 0.055 + i * 0.006, { rx: 0.18, edge: null }));
+    box(g, 0.018, 0.008, 0.08, DARK, 0, -0.055, -0.02);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.035, -0.03, { edge: null });
+
+    // Auswurf unten + Ladegriff
+    box(g, 0.004, 0.04, 0.08, DARK, 0.043, 0.025, -0.05, { edge: null });
+    box(g, 0.04, 0.02, 0.03, MID, -0.045, 0.07, 0.04);
+    return [0, 0.04, -0.48];
+}
+
+function buildXm1014Model(g) {
+    const BODY = 0x3f454e, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x5e6671;
+
+    // Gehäuse
+    box(g, 0.078, 0.10, 0.32, BODY, 0, 0.025, 0.0);
+    box(g, 0.07, 0.02, 0.30, MID, 0, 0.088, 0.0);
+
+    // Lauf + Rohrmagazin + Hitzeblech
+    cyl(g, 0.021, 0.50, STEEL, 0, 0.068, -0.44, 'z', { seg: 16 });
+    cyl(g, 0.022, 0.46, DARK, 0, 0.02, -0.40, 'z', { seg: 16 });
+    row(5, (i) => box(g, 0.046, 0.008, 0.014, DARK, 0, 0.091, -0.60 + i * 0.045, { edge: null }));
+    box(g, 0.03, 0.025, 0.03, DARK, 0, 0.098, -0.66);                                    // Korn
+    neon(g, 0.008, 0.008, 0.006, 0xff7a00, 0, 0.114, -0.66);
+    cyl(g, 0.026, 0.035, DARK, 0, 0.068, -0.705, 'z', { seg: 16 });                        // Mündung
+
+    // Vorderschaft mit Riffeln + Griff + Schaft
+    box(g, 0.07, 0.07, 0.18, MID, 0, 0.02, -0.28);
+    row(4, (i) => box(g, 0.072, 0.008, 0.012, DARK, 0, 0.06, -0.35 + i * 0.038, { edge: null }));
+    box(g, 0.052, 0.135, 0.07, DARK, 0, -0.07, 0.10, { rx: 0.25 });
+    box(g, 0.06, 0.11, 0.30, BODY, 0, 0.01, 0.28, { rx: -0.03 });
+    box(g, 0.062, 0.03, 0.16, MID, 0, 0.075, 0.24);
+    box(g, 0.064, 0.12, 0.025, DARK, 0, 0.0, 0.44);
+    row(4, (i) => box(g, 0.004, 0.005, 0.24, MID, 0.031, 0.035 + i * 0.018, 0.25, { edge: null }));
+
+    // Abzug + Bügel, Auswurf, Sicherung
+    box(g, 0.02, 0.008, 0.07, BODY, 0, -0.048, 0.04);
+    box(g, 0.014, 0.035, 0.012, DARK, 0, -0.03, 0.02, { edge: null });
+    box(g, 0.004, 0.035, 0.08, DARK, 0.041, 0.06, -0.02, { edge: null });
+    box(g, 0.02, 0.018, 0.03, MID, 0.043, 0.06, 0.06);
+    return [0, 0.068, -0.73];
+}
+
+function buildSsg08Model(g) {
+    const BODY = 0x3f454e, DARK = 0x1c1f24, MID = 0x616a76, STEEL = 0x8a94a1, LENS = 0x8ad9ff;
+
+    // schlankes Gehäuse + Magazin + Verschluss
+    box(g, 0.062, 0.075, 0.30, BODY, 0, 0.03, 0.0);
+    box(g, 0.05, 0.10, 0.07, DARK, 0, -0.055, 0.04);
+    box(g, 0.02, 0.02, 0.06, DARK, 0.038, 0.05, 0.02);
+    cyl(g, 0.012, 0.06, STEEL, 0.06, 0.04, 0.05, 'x');                                    // Kammerstängel
+    cyl(g, 0.016, 0.03, MID, 0.09, 0.04, 0.05, 'x');
+
+    // langer Lauf + Mündungsbremse
+    cyl(g, 0.015, 0.62, STEEL, 0, 0.06, -0.53, 'z', { seg: 16 });
+    cyl(g, 0.022, 0.09, DARK, 0, 0.06, -0.89, 'z', { seg: 16 });
+    row(3, (i) => box(g, 0.03, 0.008, 0.012, MID, 0, 0.075, -0.87 + i * 0.02, { edge: null }));
+    box(g, 0.03, 0.04, 0.02, DARK, 0, 0.075, -0.43);                                        // Korn
+
+    // ZFR mit Ringen + Linsen
+    box(g, 0.028, 0.04, 0.24, MID, 0, 0.12, -0.02);
+    cyl(g, 0.03, 0.26, DARK, 0, 0.155, -0.05, 'z', { seg: 16 });
+    cyl(g, 0.034, 0.03, MID, 0, 0.155, -0.18, 'z', { seg: 16 });
+    markAccent(cyl(g, 0.028, 0.005, LENS, 0, 0.155, -0.195, 'z', { seg: 16 }), LENS);
+    cyl(g, 0.02, 0.04, DARK, 0, 0.155, 0.10, 'z', { seg: 14 });
+
+    // Daumenloch-Schaft + verstellbare Wangenauflage
+    box(g, 0.055, 0.14, 0.16, BODY, 0, -0.02, 0.22, { rx: -0.05 });
+    box(g, 0.052, 0.06, 0.22, BODY, 0, -0.075, 0.38, { rx: 0.18 });
+    box(g, 0.052, 0.06, 0.02, DARK, 0, -0.1, 0.49);
+    box(g, 0.056, 0.03, 0.12, MID, 0, 0.075, 0.26);
+
+    // Griff + Abzug
+    box(g, 0.05, 0.12, 0.07, DARK, 0, -0.075, 0.10, { rx: 0.25 });
+    row(3, (i) => box(g, 0.052, 0.005, 0.06, MID, 0, -0.04 - i * 0.026, 0.09 + i * 0.007, { rx: 0.25, edge: null }));
+    box(g, 0.018, 0.008, 0.07, DARK, 0, -0.05, 0.02);
+    box(g, 0.012, 0.03, 0.01, MID, 0, -0.03, 0.01, { edge: null });
+
+    // Zweibein eingeklappt
+    box(g, 0.01, 0.01, 0.22, MID, 0.033, -0.01, -0.60, { rx: 0.05, edge: null });
+    box(g, 0.01, 0.01, 0.22, MID, -0.033, -0.01, -0.60, { rx: 0.05, edge: null });
+    return [0, 0.06, -0.96];
+}
 // ---------- Messer: 6 Typen (Auswahl im Inventar). Spitze zeigt nach vorn (-z), Griff liegt um z = 0 ----------
 // Klingen sind jetzt echte Profile (THREE.Shape -> ExtrudeGeometry) statt Boxen: so gibt es echte Krümmung, Bauch, Spitzen und Löcher.
 // Profil-Koordinaten: x = Länge nach vorn, y = oben. Mit ry = +PI/2 wird x zu -z (nach vorn), die Dicke läuft entlang x.
@@ -601,8 +1073,9 @@ function buildKnifeModel(g) { return KNIFE_TYPES[knifeVariant].build(g); }
 // color      = Neon-Farbe für Tracer, Einschlagsfunken, Bullet Holes, Mündungsfeuer
 // kick/kickRot = Rückstoß (Rückwärtsversatz / Hochschlag in rad); holeSize = Größe des Einschussloches
 export const WEAPON_CONFIGS = [
+    // Reihenfolge 0..6 bleibt fest (Skins/Spielstände in data/progress.json hängen an den Indizes!), Messer = 6.
     {
-        name: 'AK-47', price: 2700, damage: 36, fireCooldown: 0.1, automatic: true, armorPen: 0.775,
+        name: 'AK-47', price: 2700, team: 'T', cat: 'rifle', damage: 36, fireCooldown: 0.1, automatic: true, armorPen: 0.775,
         magSize: 30, reserveAmmo: Infinity, reloadDuration: 2500, infiniteAmmo: false,
         color: 0xffa53a, tracerWidth: 0.03, tracerLife: 0.09, holeSize: 0.28,
         kick: 0.07, kickRot: 0.065,
@@ -610,7 +1083,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildAK47Model
     },
     {
-        name: 'Desert Eagle', price: 700, damage: 53, fireCooldown: 0.225, sidearm: true, armorPen: 0.938,
+        name: 'Desert Eagle', price: 700, team: 'both', cat: 'pistol', damage: 53, fireCooldown: 0.225, sidearm: true, armorPen: 0.938,
         magSize: 7, reserveAmmo: Infinity, reloadDuration: 2200, infiniteAmmo: false,
         color: 0xffd27a, tracerWidth: 0.03, tracerLife: 0.1, holeSize: 0.28,
         kick: 0.16, kickRot: 0.24,
@@ -618,7 +1091,7 @@ export const WEAPON_CONFIGS = [
         buildModel: buildDesertEagleModel
     },
     {
-        name: 'AWP', price: 4750, damage: 115, fireCooldown: 1.46, longGun: true, armorPen: 0.975,
+        name: 'AWP', price: 4750, team: 'both', cat: 'rifle', damage: 115, fireCooldown: 1.46, longGun: true, armorPen: 0.975,
         magSize: 5, reserveAmmo: Infinity, reloadDuration: 3700, infiniteAmmo: false,
         color: 0x9be9ff, tracerWidth: 0.06, tracerLife: 0.28, holeSize: 0.46,
         kick: 0.2, kickRot: 0.22,
@@ -626,40 +1099,145 @@ export const WEAPON_CONFIGS = [
         buildModel: buildAWPModel
     },
     {
-        name: 'SMG', price: 1250, damage: 11, fireCooldown: 0.055, automatic: true, armorPen: 0.6,
-        magSize: 40, reserveAmmo: Infinity, reloadDuration: 1600, infiniteAmmo: false,
-        color: 0x39ff14, tracerWidth: 0.022, tracerLife: 0.07, holeSize: 0.2,
+        name: 'MP5-SD', price: 1500, team: 'both', cat: 'smg', damage: 27, fireCooldown: 0.075, automatic: true, armorPen: 0.62,
+        magSize: 30, reserveAmmo: Infinity, reloadDuration: 2300, infiniteAmmo: false,
+        color: 0x00f0ff, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
         kick: 0.035, kickRot: 0.035,
         aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 11, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
-        buildModel: buildSmgModel
+        buildModel: buildMp5Model
     },
     {
-        name: 'Shotgun', price: 1050, damage: 12, pellets: 8, spread: 0.05, fireCooldown: 0.85, longGun: true, armorPen: 0.5,
-        magSize: 6, reserveAmmo: Infinity, reloadDuration: 2300, infiniteAmmo: false,
+        name: 'Nova', price: 1050, team: 'CT', cat: 'shotgun', damage: 13, pellets: 8, spread: 0.055, fireCooldown: 0.88, longGun: true, armorPen: 0.5,
+        magSize: 8, reserveAmmo: Infinity, reloadDuration: 2600, infiniteAmmo: false,
         color: 0xff7a00, tracerWidth: 0.02, tracerLife: 0.08, holeSize: 0.16,
         kick: 0.16, kickRot: 0.14,
         aimFov: 65, aimPos: [0, -0.13, -0.38], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.50, unlockLevel: 1,
-        buildModel: buildShotgunModel
+        buildModel: buildNovaModel
     },
     {
-        name: 'Revolver', price: 700, damage: 55, fireCooldown: 0.5, sidearm: true, armorPen: 0.938,
-        magSize: 6, reserveAmmo: Infinity, reloadDuration: 2100, infiniteAmmo: false,
+        name: 'R8 Revolver', price: 600, team: 'both', cat: 'pistol', damage: 55, fireCooldown: 0.5, sidearm: true, armorPen: 0.938,
+        magSize: 8, reserveAmmo: Infinity, reloadDuration: 2100, infiniteAmmo: false,
         color: 0xff3355, tracerWidth: 0.045, tracerLife: 0.16, holeSize: 0.3,
         kick: 0.12, kickRot: 0.15,
         aimFov: 50, aimPos: [0, -0.098, -0.36], aimSpeed: 10, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.38, unlockLevel: 1,
-        buildModel: buildRevolverModel
+        buildModel: buildR8Model
     },
     {
         // Nahkampf: man startet jede Runde nur damit (Slot 3). melee = Reichweite in Metern, kein Magazin, kein Zielen
-        name: 'Knife', price: 0, damage: 40, fireCooldown: 0.55, melee: 2.7, armorPen: 0,
+        name: 'Knife', price: 0, team: 'both', cat: 'knife', damage: 40, fireCooldown: 0.55, melee: 2.7, armorPen: 0,
         magSize: 1, reserveAmmo: Infinity, reloadDuration: 1000, infiniteAmmo: true,
         color: 0xffffff, tracerWidth: 0.01, tracerLife: 0.05, holeSize: 0.1,
         kick: -0.22, kickRot: -0.95, recoilDecay: 5.5,
         aimFov: 75, aimPos: [0.12, -0.2, -0.45], aimSpeed: 12, aimMoveFactor: 1, scopeOverlay: false, drawTime: 0.28, unlockLevel: 1,
         buildModel: buildKnifeModel
+    },
+    {
+        name: 'Glock-18', price: 200, team: 'T', cat: 'pistol', damage: 30, fireCooldown: 0.15, sidearm: true, armorPen: 0.47,
+        magSize: 20, reserveAmmo: Infinity, reloadDuration: 2000, infiniteAmmo: false,
+        color: 0xffd24a, tracerWidth: 0.026, tracerLife: 0.1, holeSize: 0.24,
+        kick: 0.06, kickRot: 0.06,
+        aimFov: 60, aimPos: [0, -0.105, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.30, unlockLevel: 1,
+        buildModel: buildGlockModel
+    },
+    {
+        name: 'USP-S', price: 200, team: 'CT', cat: 'pistol', damage: 35, fireCooldown: 0.17, sidearm: true, armorPen: 0.505,
+        magSize: 12, reserveAmmo: Infinity, reloadDuration: 2100, infiniteAmmo: false,
+        color: 0x8ae6ff, tracerWidth: 0.026, tracerLife: 0.1, holeSize: 0.24,
+        kick: 0.07, kickRot: 0.07,
+        aimFov: 58, aimPos: [0, -0.108, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        buildModel: buildUspModel
+    },
+    {
+        name: 'P250', price: 300, team: 'both', cat: 'pistol', damage: 38, fireCooldown: 0.12, sidearm: true, armorPen: 0.64,
+        magSize: 13, reserveAmmo: Infinity, reloadDuration: 2200, infiniteAmmo: false,
+        color: 0x7affd4, tracerWidth: 0.026, tracerLife: 0.1, holeSize: 0.24,
+        kick: 0.08, kickRot: 0.08,
+        aimFov: 58, aimPos: [0, -0.11, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        buildModel: buildP250Model
+    },
+    {
+        name: 'M4A4', price: 3100, team: 'CT', cat: 'rifle', damage: 33, fireCooldown: 0.09, automatic: true, armorPen: 0.70,
+        magSize: 30, reserveAmmo: Infinity, reloadDuration: 3000, infiniteAmmo: false,
+        color: 0x7fd9ff, tracerWidth: 0.028, tracerLife: 0.1, holeSize: 0.28,
+        kick: 0.065, kickRot: 0.06,
+        aimFov: 60, aimPos: [0, -0.172, -0.30], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.45, unlockLevel: 1,
+        buildModel: buildM4A4Model
+    },
+    {
+        name: 'M4A1-S', price: 2900, team: 'CT', cat: 'rifle', damage: 38, fireCooldown: 0.1, automatic: true, armorPen: 0.70,
+        magSize: 20, reserveAmmo: Infinity, reloadDuration: 3000, infiniteAmmo: false,
+        color: 0x9bdcff, tracerWidth: 0.024, tracerLife: 0.1, holeSize: 0.26,
+        kick: 0.05, kickRot: 0.05,
+        aimFov: 60, aimPos: [0, -0.172, -0.30], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.45, unlockLevel: 1,
+        buildModel: buildM4A1SModel
+    },
+    {
+        name: 'Galil AR', price: 1800, team: 'T', cat: 'rifle', damage: 30, fireCooldown: 0.09, automatic: true, armorPen: 0.775,
+        magSize: 35, reserveAmmo: Infinity, reloadDuration: 2800, infiniteAmmo: false,
+        color: 0xffa53a, tracerWidth: 0.03, tracerLife: 0.1, holeSize: 0.28,
+        kick: 0.065, kickRot: 0.06,
+        aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 10, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.42, unlockLevel: 1,
+        buildModel: buildGalilModel
+    },
+    {
+        name: 'AUG', price: 3300, team: 'CT', cat: 'rifle', damage: 28, fireCooldown: 0.09, automatic: true, armorPen: 0.90,
+        magSize: 30, reserveAmmo: Infinity, reloadDuration: 3000, infiniteAmmo: false,
+        color: 0x8ad9ff, tracerWidth: 0.028, tracerLife: 0.1, holeSize: 0.28,
+        kick: 0.06, kickRot: 0.05,
+        aimFov: 20, aimPos: [0, -0.15, -0.40], aimSpeed: 8, aimMoveFactor: 0.6, scopeOverlay: true, drawTime: 0.45, unlockLevel: 1,
+        buildModel: buildAugModel
+    },
+    {
+        name: 'SG 553', price: 3000, team: 'T', cat: 'rifle', damage: 30, fireCooldown: 0.09, automatic: true, armorPen: 0.90,
+        magSize: 30, reserveAmmo: Infinity, reloadDuration: 3000, infiniteAmmo: false,
+        color: 0xff9a2a, tracerWidth: 0.028, tracerLife: 0.1, holeSize: 0.28,
+        kick: 0.065, kickRot: 0.055,
+        aimFov: 20, aimPos: [0, -0.15, -0.40], aimSpeed: 8, aimMoveFactor: 0.6, scopeOverlay: true, drawTime: 0.45, unlockLevel: 1,
+        buildModel: buildSg553Model
+    },
+    {
+        name: 'MAC-10', price: 1050, team: 'T', cat: 'smg', damage: 29, fireCooldown: 0.075, automatic: true, armorPen: 0.575,
+        magSize: 30, reserveAmmo: Infinity, reloadDuration: 2200, infiniteAmmo: false,
+        color: 0xff7a1a, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
+        kick: 0.035, kickRot: 0.035,
+        aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        buildModel: buildMac10Model
+    },
+    {
+        name: 'MP9', price: 1250, team: 'CT', cat: 'smg', damage: 26, fireCooldown: 0.07, automatic: true, armorPen: 0.60,
+        magSize: 30, reserveAmmo: Infinity, reloadDuration: 2200, infiniteAmmo: false,
+        color: 0x8affb0, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
+        kick: 0.03, kickRot: 0.03,
+        aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        buildModel: buildMp9Model
+    },
+    {
+        name: 'P90', price: 2350, team: 'both', cat: 'smg', damage: 26, fireCooldown: 0.07, automatic: true, armorPen: 0.69,
+        magSize: 50, reserveAmmo: Infinity, reloadDuration: 3200, infiniteAmmo: false,
+        color: 0x00f0ff, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
+        kick: 0.035, kickRot: 0.03,
+        aimFov: 60, aimPos: [0, -0.15, -0.32], aimSpeed: 11, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.4, unlockLevel: 1,
+        buildModel: buildP90Model
+    },
+    {
+        name: 'XM1014', price: 2000, team: 'both', cat: 'shotgun', damage: 13, pellets: 6, spread: 0.06, fireCooldown: 0.25, longGun: true, armorPen: 0.80,
+        magSize: 7, reserveAmmo: Infinity, reloadDuration: 3200, infiniteAmmo: false,
+        color: 0xff7a00, tracerWidth: 0.02, tracerLife: 0.08, holeSize: 0.16,
+        kick: 0.16, kickRot: 0.14,
+        aimFov: 65, aimPos: [0, -0.13, -0.38], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.50, unlockLevel: 1,
+        buildModel: buildXm1014Model
+    },
+    {
+        name: 'SSG 08', price: 1700, team: 'both', cat: 'rifle', damage: 88, fireCooldown: 1.5, longGun: true, armorPen: 0.85,
+        magSize: 10, reserveAmmo: Infinity, reloadDuration: 3000, infiniteAmmo: false,
+        color: 0x9bdcff, tracerWidth: 0.045, tracerLife: 0.2, holeSize: 0.38,
+        kick: 0.14, kickRot: 0.18,
+        aimFov: 25, aimPos: [0, -0.15, -0.40], aimSpeed: 8, aimMoveFactor: 0.6, scopeOverlay: true, drawTime: 0.60, unlockLevel: 1,
+        buildModel: buildSsg08Model
     }
 ];
-export const KNIFE_INDEX = WEAPON_CONFIGS.length - 1;
+
+export const KNIFE_INDEX = 6;   // Messer in WEAPON_CONFIGS (Reihenfolge 0..6 bleibt für Skins/Spielstände fest)
 
 // ---------- Einzelne Waffe ----------
 const BASE_POS = new THREE.Vector3(0.28, -0.27, -0.62); // CS2-Viewmodel: etwas tiefer und weiter weg
@@ -1207,7 +1785,8 @@ export class WeaponManager {
         if (!Array.isArray(pair) || pair.length !== 2) return false;
         const [ra, rb] = pair;
         const a = ra === undefined ? null : ra, b = rb === undefined ? null : rb;
-        const ok = (i) => i === null || (Number.isInteger(i) && i >= 0 && i < KNIFE_INDEX && this.weapons[i].unlocked);
+        // Messer ist keine Kaufwaffe (Index aus WEAPON_CONFIGS, nicht einfach der letzte Eintrag)
+        const ok = (i) => i === null || (Number.isInteger(i) && i >= 0 && i < WEAPON_CONFIGS.length && i !== KNIFE_INDEX && this.weapons[i].unlocked);
         if (!ok(a) || !ok(b) || (a !== null && a === b)) return false;
         this.loadout = [a, b];
         this.armed = a !== null || b !== null;

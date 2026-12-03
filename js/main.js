@@ -43,7 +43,7 @@ function statTrakGet(w) {
     return Math.max(0, Math.min(STATTRAK_MAX, Math.floor(Number(row[w]) || 0)));
 }
 function statTrakAdd(w) {
-    if (!Number.isInteger(w) || w < 0 || w >= KNIFE_INDEX) return;
+    if (!Number.isInteger(w) || w < 0 || w >= WEAPON_CONFIGS.length || w === KNIFE_INDEX) return;
     const k = statTrakKey();
     let row = statTrakDb[k];
     if (!row || typeof row !== 'object') row = statTrakDb[k] = Object.create(null);
@@ -77,6 +77,7 @@ function saveSettings() {
 let weapon;
 let colliders = [];
 let groundMeshes = []; // begehbare Flächen (Boden, Treppen, Plattformen) für den Bodenraycast
+let navMeshes = [];    // nur die Karten-Meshes für Spawn-/Wegenetz (ohne den Hilfsboden neben der Karte)
 let skyboxGroup = null; // Sternenhimmel + Planet, folgt der Kamera-Position (Skybox-Trick)
 let portalRings = []; // rotierende Neon-Ringe an den Gates
 let shootBlockers = []; // Wände/Türme/Kisten/Rampen -> blockieren Schüsse (Gates bewusst nicht)
@@ -114,17 +115,27 @@ function startBotHost() {
         eye: EYE_HEIGHT_STAND,
         collidersNear: (x, z) => collidersNear(x, z),
         groundY: (x, y, z) => {
-            if (!groundMeshes.length) return 0;
+            // Nur echte Kartenflächen (navMeshes ohne cs2-ground): sonst landen Bots auf dem Hilfsboden
+            // außerhalb der Karte, genau der ursprüngliche Spawn-Bug.
+            if (!navMeshes.length) return null;
             groundRaycaster.set(new THREE.Vector3(x, y + (colliders.groundStepUp ?? 5), z), new THREE.Vector3(0, -1, 0));
-            const h = groundRaycaster.intersectObjects(groundMeshes, false);
-            return h.length ? h[0].point.y : 0;
+            const hits = groundRaycaster.intersectObjects(navMeshes, false);
+            for (const h of hits) {
+                if (!h.face) continue;
+                _botN.copy(h.face.normal).transformDirection(h.object.matrixWorld);
+                if (_botN.y < 0.55) continue;                  // Wände/Decken sind kein Boden
+                return h.point.y;
+            }
+            return null;   // kein Boden: Bots dürfen nicht ins Nichts fallen
         },
         spawns: () => colliders.spawnPoints || [],
-        mapKey: () => (mapHandle && !mapLoading && groundMeshes.length ? mapHandle : null),
+        mapKey: () => (mapHandle && !mapLoading && navMeshes.length ? mapHandle : null),
         bounds: () => {
-            if (!groundMeshes.length) return null;
+            // Nur Karten-Meshes: der grosse Hilfsboden (cs2-ground) liegt weit neben der Karte und würde
+            // das Wegenetz und damit Basis/Bombenplätze nach draussen legen.
+            if (!navMeshes.length) return null;
             const box = new THREE.Box3();
-            for (const m of groundMeshes) box.expandByObject(m);
+            for (const m of navMeshes) box.expandByObject(m);
             if (!isFinite(box.min.x) || box.max.x - box.min.x > 3000 || box.max.z - box.min.z > 3000) return null;
             botBoundsTop = box.max.y + 2; botBoundsH = box.max.y - box.min.y + 6;
             return { minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z };
@@ -133,7 +144,7 @@ function startBotHost() {
         floorsAt: (x, z) => {
             groundRaycaster.set(new THREE.Vector3(x, botBoundsTop, z), new THREE.Vector3(0, -1, 0));
             groundRaycaster.far = botBoundsH;
-            const hits = groundRaycaster.intersectObjects(groundMeshes, false);
+            const hits = groundRaycaster.intersectObjects(navMeshes, false);
             groundRaycaster.far = Infinity;
             const ys = [];
             for (const h of hits) {
@@ -849,16 +860,29 @@ function init() {
         if (lvl !== before) lastSlotKey = '';
     });
 
+    socket.on('spawnAssigned', (p) => {
+        if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return;
+        if (isDead) return;                                     // im Tod entscheidet der Respawn
+        currentEyeHeight = EYE_HEIGHT_STAND;
+        camera.position.set(p.x, p.y, p.z);
+        feetY = p.y - currentEyeHeight;
+        velocity.set(0, 0, 0);
+        canJump = true;
+    });
+
     socket.on('currentPlayers', (players) => {
         Object.keys(players).forEach((id) => {
             if (id !== socket.id) addOtherPlayer(id, players[id], players[id].name);
         });
 
-        // Eigenen Spawnpunkt vom Server übernehmen (der wählt zufällig, weit weg von anderen Spielern)
+        // Eigenen Spawnpunkt vom Server übernehmen (er wählt zufällig, weit weg von anderen Spielern).
+        // hasSpawn=false: der Server kannte noch keinen Punkt - dann bleibt die lokale Kartenposition,
+        // bis 'spawnAssigned' kommt (sonst stand man auf 0/0/0 neben der Karte).
         const me = players[socket.id];
-        if (me) {
-            camera.position.set(me.x, me.y, me.z);
-            feetY = me.y - currentEyeHeight;
+        if (me && me.hasSpawn) {
+            // Server-Y ist die Fußposition; die Kamera sitzt EYE_HEIGHT_STAND darüber.
+            camera.position.set(me.x, me.y + currentEyeHeight, me.z);
+            feetY = me.y;
             velocity.set(0, 0, 0);
         }
     });
@@ -902,7 +926,7 @@ function init() {
         addKillFeedEntry(data.killerName, data.victimName, data.killerId === socket.id, data.victimId === socket.id);
         if (botHost && isBotId(data.victimId)) botHost.onKilled(data.victimId, data.respawnPos);
         if (data.killerId === socket.id && data.victimId !== socket.id) { sfx.playKill(); buzz([12, 40, 18]); awardXp(isBotId(data.victimId) ? Math.round(prog.XP_PER_KILL * 0.3) : prog.XP_PER_KILL, true); }
-        if (data.killerId === socket.id && data.victimId !== socket.id && Number.isInteger(data.weapon) && data.weapon >= 0 && data.weapon < KNIFE_INDEX) { statTrakAdd(data.weapon); if (buyOpen) renderBuyMenu(); }
+        if (data.killerId === socket.id && data.victimId !== socket.id && Number.isInteger(data.weapon) && data.weapon >= 0 && data.weapon < WEAPON_CONFIGS.length && data.weapon !== KNIFE_INDEX) { statTrakAdd(data.weapon); if (buyOpen) renderBuyMenu(); }
         if (data.victimId === socket.id) { sfx.playDeath(); buzz(45); }
 
         if (data.victimId === socket.id) {
@@ -913,8 +937,9 @@ function init() {
             if (modes) modes.setHold(false);
             const teamSpawn = !!(modes && modes.active && modes.layout);   // Teambasis kommt vom Server (auch auf .glb-Karten, Layout ist in Client-Koordinaten)
             if (data.respawnPos && (teamSpawn || !(mapHandle && mapHandle.entry.type === 'glb'))) {
-                camera.position.set(data.respawnPos.x, data.respawnPos.y, data.respawnPos.z);
-                feetY = data.respawnPos.y - currentEyeHeight;
+                // respawnPos ist die Fußposition (der Server speichert keine Kamerahöhe).
+                camera.position.set(data.respawnPos.x, data.respawnPos.y + currentEyeHeight, data.respawnPos.z);
+                feetY = data.respawnPos.y;
                 velocity.set(0, 0, 0);
                 canJump = true;
             } else {
@@ -1135,7 +1160,7 @@ function addOtherPlayer(id, position, name = '') {
     playerNames[id] = name || id.slice(0, 6);
     const pMesh = createPlayerMesh(id, position.skin || 0);
     playerLevels[id] = position.level || 1;
-    pMesh.position.set(position.x || 0, position.y || 2, position.z || 0);
+    pMesh.position.set(position.x || 0, Number.isFinite(position.y) ? position.y : 0, position.z || 0);
 
     // Nametag als Sprite über dem Spieler
     const tag = makeNameSprite(playerNames[id], TEAM_COLORS[playerTeams[id]] || '#00f0ff');
@@ -1425,9 +1450,13 @@ function onKeyChange(keyCode, isPressed) {
         case 70: // F = Waffe ansehen (Inspect)
             if (isPressed && !isDead && hasEntered && (controls.isLocked || touchActive) && !buyOpen) weapon.inspect();
             break;
-        case 49: case 50: case 51: case 52: case 53: case 54: // 1-6
+        case 49: case 50: case 51: case 52: case 53: case 54: case 55: case 56: case 57: // 1-9
             if (!isPressed) break;
-            if (buyOpen) { buyPick(keyCode - 49); break; }            // Kaufmenü offen: Taste = Waffe kaufen (auch im Tod)
+            if (buyOpen) {                                             // Kaufmenü offen: Taste = Waffe kaufen (auch im Tod)
+                const wi = buyKeyIndex(keyCode - 48);
+                if (wi !== null) buyPick(wi);
+                break;
+            }
             if (isDead) break;
             if (keyCode === 49) weapon.switchToSlot(0);               // 1 = Primärwaffe
             else if (keyCode === 50) weapon.switchToSlot(1);          // 2 = Sekundärwaffe
@@ -1436,7 +1465,7 @@ function onKeyChange(keyCode, isPressed) {
         case 71: // G = aktuelle Waffe ablegen (mit Bombe: Bombe ablegen)
             if (isPressed && hasEntered && !isDead && (controls.isLocked || touchActive)) dropCurrent();
             break;
-        case 55: // 7 = Weste kaufen (nur im Kaufmenü)
+        case 48: // 0 = Weste kaufen (nur im Kaufmenü)
             if (isPressed && buyOpen) buyArmor();
             break;
         case 66: // B = Kaufmenü (Waffen kaufen, ablegen, Weste) - auch im Tod für die nächste Runde
@@ -1777,7 +1806,7 @@ function refreshMenu() {
     wrap.innerHTML = views.map(([k, t]) => `<button class="mm-view${k === mmView ? ' active' : ''}" data-v="${k}">${esc(t)}</button>`).join('');
     wrap.querySelectorAll('.mm-view').forEach(b => b.addEventListener('click', () => { mmView = b.dataset.v; refreshMenu(); }));
 
-    const target = mmView === 'char' ? 'char' : mmView === 'k' ? WEAPON_CONFIGS.length - 1 : lo[mmView === 'w0' ? 0 : 1];
+    const target = mmView === 'char' ? 'char' : mmView === 'k' ? KNIFE_INDEX : lo[mmView === 'w0' ? 0 : 1];
     const skinId = target === 'char' ? prog.getSkinId() : prog.getWeaponSkin(target);
     const sk = SKINS[skinId], r = rarityOf(sk);
     document.getElementById('mm-stage-info').innerHTML =
@@ -1839,14 +1868,13 @@ function renderWeaponSlots() {
     const label = (w) => (w === null || w === undefined || !WEAPON_CONFIGS[w] ? null : WEAPON_CONFIGS[w].name);
     el.innerHTML = slot(1, weapon.loadout[0], label(weapon.loadout[0])) +
         slot(2, weapon.loadout[1], label(weapon.loadout[1])) +
-        slot(3, WEAPON_CONFIGS.length - 1, 'Messer') + (weapon.armed ? '' : '<div class="wslot buyhint"><b>B</b>WAFFEN</div>');
+        slot(3, KNIFE_INDEX, 'Messer') + (weapon.armed ? '' : '<div class="wslot buyhint"><b>B</b>WAFFEN</div>');
 }
 
 // ================= Kaufmenü (Taste B) wie in CS2 =================
 // Man startet nur mit dem Messer. Kaufen, Ablegen (G) und Aufheben laufen über den Server: er kennt Geld, Kaufzone,
 // Kaufzeit und die zwei Waffen-Slots. Im Bomben-/Rettungsmodus kostet jede Waffe Geld (Preise aus js/weapon.js),
 // im Deathmatch ist das Kaufen gratis, damit man dort ohne Geld spielen kann.
-const BUY_WEAPONS = [0, 1, 2, 3, 4, 5];
 let buyOpen = false, buyState = null;
 let buyCursor = false;     // Kaufmenü hat die Maus freigegeben (Pointer Lock), damit man Karten anklicken kann
 
@@ -1870,7 +1898,7 @@ const renderAllPickers = () => refreshMenu(); // Hauptmenü-Schaufenster
 // ---------------- Waffen am Boden: ablegen (G) und aufheben (drüberlaufen) ----------------
 const weaponDropMeshes = new Map();
 function addDropMesh(d) {
-    if (!d || weaponDropMeshes.has(d.id) || !(d.w >= 0 && d.w < KNIFE_INDEX)) return;
+    if (!d || weaponDropMeshes.has(d.id) || !Number.isInteger(d.w) || !WEAPON_CONFIGS[d.w] || d.w === KNIFE_INDEX) return;
     const holder = new THREE.Group();
     holder.position.set(d.x, d.y + 0.42, d.z);
     const model = buildPreviewWeapon(d.w);
@@ -1970,14 +1998,33 @@ function updateBuyHud() {
     const a = document.getElementById('armor-val');
     if (a) a.textContent = '🛡 ' + (buyState.armor || 0) + (buyState.helmet ? '+H' : '');
 }
-// ---- Kaufmenü: 5 Kategorien (Equipment / Pistols / Mid-Tier / Rifles / Grenades) ----
-const BUY_CATS = [
+// ---- Kaufmenü: 5 Kategorien wie in CS2 (Equipment / Pistols / Mid-Tier / Rifles / Grenades) ----
+// Die Waffenliste steht in js/weapon.js (WEAPON_CONFIGS). T-Waffen kann nur das T-Team kaufen,
+// CT-Waffen nur das CT-Team; der Test-Account bekommt alles (zum Ausprobieren).
+const BUY_CAT_DEFS = [
     { name: 'EQUIPMENT', items: ['armor', 'knife'] },
-    { name: 'PISTOLS', items: [1, 5] },
-    { name: 'MID-TIER', items: [3, 4] },
-    { name: 'RIFLES', items: [0, 2] },
+    { name: 'PISTOLS', items: [7, 8, 9, 1, 5] },        // Glock-18, USP-S, P250, Desert Eagle, R8
+    { name: 'MID-TIER', items: [15, 16, 3, 17, 4, 18] }, // MAC-10, MP9, MP5-SD, P90, Nova, XM1014
+    { name: 'RIFLES', items: [0, 10, 11, 12, 13, 14, 19, 2] }, // AK-47, M4A4, M4A1-S, Galil, AUG, SG 553, SSG 08, AWP
     { name: 'GRENADES', items: ['flash', 'smoke', 'he'] }
 ];
+let buyKeys = [];   // Waffenindex je Taste 1..9 (wird bei jedem Aufbau neu belegt)
+function buyTeamOk(st, i) {
+    const c = WEAPON_CONFIGS[i];
+    if (!c) return false;
+    if (st && st.tester) return true;
+    const team = st && st.team;
+    return !team || !c.team || c.team === 'both' || c.team === team;
+}
+function buyCatsFor(st) {
+    return BUY_CAT_DEFS.map(cat => ({
+        name: cat.name,
+        items: cat.items.filter(it => typeof it !== 'number' || buyTeamOk(st, it))
+    })).filter(cat => cat.items.length);
+}
+function buyKeyIndex(n) {
+    return n >= 1 && n <= buyKeys.length ? buyKeys[n - 1] : null;
+}
 const BUY_NADES = {
     flash: { name: 'Flashbang', icon: '⚡' },
     smoke: { name: 'Smoke Grenade', icon: '💨' },
@@ -2021,12 +2068,12 @@ function buyPriceOf(st, i) {
     return st.prices && st.prices[i] !== undefined ? st.prices[i] : (c.price || 0);
 }
 
-function buyCardHTML(it, st, slots) {
+function buyCardHTML(it, st, slots, keyLabel = '') {
     if (it === 'armor') {
         const full = (st.armor || 0) >= 100 && st.helmet;
         const off = !st.canBuy || full || (st.money || 0) < (st.armorPrice || 0);
         return `<div class="buy-card${off ? ' buy-off' : ''}" data-armor="1" style="--rc:#7fb2ff">
-            <span class="buy-key">7</span><div class="buy-img buy-emoji">🛡</div>
+            <span class="buy-key">0</span><div class="buy-img buy-emoji">🛡</div>
             <div class="buy-name">Kevlar + Helm</div><small>Equipment</small>
             <div class="buy-stat">Panzerung absorbiert<br>Helm: Kopfschutz</div>
             <div class="buy-price${full ? ' owned' : ''}">${full ? 'GEKAUFT' : (st.armorPrice ? '$' + st.armorPrice : 'GRATIS')}</div></div>`;
@@ -2052,11 +2099,12 @@ function buyCardHTML(it, st, slots) {
     const dmg = c.damage * (c.pellets || 1), rpm = Math.round(60 / c.fireCooldown);
     const stc = statTrakGet(i);
     const showList = !owned && !price && c.price > 0;
+    const badge = c.team && c.team !== 'both' ? `<span style="float:right;font-size:9px;letter-spacing:.1em;padding:1px 4px;border:1px solid ${c.team === 'T' ? '#ffa93a' : '#4aa8ff'};color:${c.team === 'T' ? '#ffa93a' : '#4aa8ff'}">${c.team}</span>` : '';
     return `<div class="buy-card${off ? ' buy-off' : ''}" data-w="${i}" style="--rc:${r.color}">
-        <span class="buy-key">${i + 1}</span>
+        ${keyLabel ? `<span class="buy-key">${keyLabel}</span>` : ''}
         <span class="buy-st${stc ? '' : ' zero'}" data-st="${i}">ST™ ${stc}</span>
         <div class="buy-img" data-t="${i}:${sk.id}"></div>
-        <div class="buy-name">${esc(c.name)}</div><small>${esc(sk.name)}</small>
+        <div class="buy-name">${esc(c.name)}${badge}</div><small>${esc(sk.name)}</small>
         <div class="buy-stat">${c.pellets > 1 ? c.damage + '×' + c.pellets : dmg} DMG · ${rpm}/min · ${c.magSize}${c.price > 0 ? `<span class="buy-list"${showList ? '' : ' hidden'}>LISTENPREIS $${c.price}</span>` : ''}</div>
         <div class="buy-price${owned ? ' owned' : ''}">${owned ? 'GEKAUFT' : (price ? '$' + price : 'GRATIS')}</div></div>`;
 }
@@ -2094,13 +2142,18 @@ function renderBuyMenu() {
     el.querySelector('.buy-sub').innerHTML =
         '💵 <b style="color:#8ec63f">$' + (st.money || 0) + '</b> · 🛡 <b style="color:#7fb2ff">' + (st.armor || 0) + (st.helmet ? ' + HELM' : '') +
         '</b> · <span style="color:' + (st.canBuy ? '#8ec63f' : '#e05555') + '">' + status + '</span>';
-    // Kartenliste nur EINMAL bauen: ein BuyState-Update darf einen Klick nicht verschlucken.
+    // Kartenliste nur EINMAL pro Team/Test-Zustand bauen: ein BuyState-Update darf einen Klick nicht
+    // verschlucken. Wechselt das Team oder der Test-Zustand, wird neu gebaut (andere Waffen sichtbar).
     const cols = document.getElementById('buy-cols');
-    if (cols && cols.dataset.built !== 'v2') {
-        cols.dataset.built = 'v2';
-        cols.innerHTML = BUY_CATS.map((cat, ci) =>
+    const cats = buyCatsFor(st);
+    buyKeys = [];
+    for (const cat of cats) for (const it of cat.items) if (typeof it === 'number' && buyKeys.length < 9 && !buyKeys.includes(it)) buyKeys.push(it);
+    const buildKey = 'v3:' + (st.team || '-') + ':' + (st.tester ? 1 : 0);
+    if (cols && cols.dataset.built !== buildKey) {
+        cols.dataset.built = buildKey;
+        cols.innerHTML = cats.map((cat, ci) =>
             `<div class="buy-col"><div class="buy-col-head"><b>${['I', 'II', 'III', 'IV', 'V'][ci] || ci + 1}</b>${cat.name}</div>` +
-            cat.items.map(it => buyCardHTML(it, st, slots)).join('') + '</div>').join('');
+            cat.items.map(it => buyCardHTML(it, st, slots, typeof it === 'number' ? (buyKeys.indexOf(it) >= 0 ? String(buyKeys.indexOf(it) + 1) : '') : '')).join('') + '</div>').join('');
         cols.querySelectorAll('.buy-card').forEach(card => {
             card.addEventListener('click', () => {
                 if (card.dataset.armor) buyArmor();
@@ -2112,7 +2165,7 @@ function renderBuyMenu() {
         queueThumbs(cols);
     } else if (cols) {
         // Nur Zustand aktualisieren: ausgegraut? Preis/GEKAUFT? StatTrak? (Listener bleiben bestehen)
-        for (const i of BUY_WEAPONS) {
+        for (const i of cats.flatMap(cat => cat.items).filter(it => typeof it === 'number')) {
             const card = cols.querySelector(`.buy-card[data-w="${i}"]`);
             if (!card) continue;
             const price = buyPriceOf(st, i);
@@ -2167,7 +2220,7 @@ function closeBuyMenu() {
 }
 // Kauf läuft über den Server: er prüft Geld, Kaufzone/Zeit und die Slots.
 function buyPick(i) {
-    if (!buyOpen || !BUY_WEAPONS.includes(i)) return;
+    if (!buyOpen || !WEAPON_CONFIGS[i] || i === KNIFE_INDEX) return;
     socket.emit('buyWeapon', { w: i });
 }
 function buyArmor() {
@@ -2243,7 +2296,7 @@ function setPlayerVisible(mesh, on) {
 // ---- Inventar (CS2-Stil): Waffen/Soldat als Karten, 3D-Vorschau, unten alle eigenen Skins (Bild = Waffe MIT Skin) ----
 // Skins werden per Drag & Drop auf die passende Waffe gezogen (oder: Karte anklicken + AUSRÜSTEN). Skins gibt es aus Kisten.
 const INV_TARGETS = ['char', 0, 1, 2, 3, 4, 5, 6];
-const TARGET_DE = (t) => t === 'char' ? 'Soldat' : t === WEAPON_CONFIGS.length - 1 ? 'Messer' : WEAPON_CONFIGS[t].name;
+const TARGET_DE = (t) => t === 'char' ? 'Soldat' : t === KNIFE_INDEX ? 'Messer' : WEAPON_CONFIGS[t].name;
 let invOnly = true;       // nur Skins der gewählten Waffe zeigen (Standard; per Knopf auf alle umschaltbar)
 const STAT_MAX = {
     dmg: Math.max(...WEAPON_CONFIGS.map(c => c.damage * (c.pellets || 1))),
@@ -2853,7 +2906,7 @@ async function switchMap(id) {
     setMapStatus(`Lade ${entry.name} …`);
     // alte Karte entfernen (Speicher freigeben); bis die neue steht, gibt es keine Kollision
     if (mapHandle) { mapHandle.dispose(); mapHandle = null; }
-    colliders = []; groundMeshes = []; shootBlockers = []; skyboxGroup = null; portalRings = [];
+    colliders = []; groundMeshes = []; navMeshes = []; shootBlockers = []; skyboxGroup = null; portalRings = [];
     buildColliderGrid();
 
     let handle = null;
@@ -2870,6 +2923,7 @@ async function switchMap(id) {
         currentMapId = handle.entry.id;
         colliders = handle.colliders;
         groundMeshes = colliders.groundMeshes || [];
+        navMeshes = groundMeshes.filter(m => !m.userData.noNav);   // ohne den Hilfsboden neben der Karte
         shootBlockers = colliders.shootBlockers || [];
         skyboxGroup = colliders.skyboxGroup || null;
         portalRings = colliders.portalRings || [];
@@ -3531,7 +3585,7 @@ function animate() {
         const pos = camera.position;
         camera.getWorldDirection(_faceDir);
         const ry = Math.atan2(-_faceDir.x, -_faceDir.z); // Yaw: 0 = Blick nach -Z
-        socket.emit('playerMove', { x: pos.x, y: pos.y - 1.5, z: pos.z, ry });
+        socket.emit('playerMove', { x: pos.x, y: feetY, z: pos.z, ry });
     }
 
     updateNearestEnemyUI();

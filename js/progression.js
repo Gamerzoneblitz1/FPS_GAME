@@ -4,6 +4,7 @@
 // Ohne eingegebenen Namen (Gast) wird nichts gespeichert.
 // Hinweis: Die XP werden im Client berechnet (technisch manipulierbar) - für ein Hobby-Spiel ok.
 import { SKINS, skinFits, TARGET_CHAR, rollCrate, CRATES, CRATE_POOLS } from './skins.js';
+import { WEAPON_CONFIGS, KNIFE_INDEX } from './weapon.js';
 
 const KEY = 'nv_progress_v3';          // { "name": { xp, skin, wskins, loadout, owned, opened } }  (v3: Skins gehören zu einer Waffe, Kisten)
 const OLD_KEY = 'nv_progress_v2';
@@ -12,8 +13,8 @@ const LAST_NAME_KEY = 'nv_last_name';
 export const MAX_LEVEL = Infinity; // kein Level-Limit mehr
 export const XP_PER_KILL = 150;
 export const XP_PER_DAMAGE = 0.25; // pro Schadenspunkt, abgerundet
-export const KNIFE_TYPE_COUNT = 6; // = KNIFE_TYPES.length in weapon.js
-export const WEAPON_COUNT = 7;     // Anzahl Waffen inkl. Messer (WEAPON_CONFIGS in weapon.js)
+export const KNIFE_TYPE_COUNT = 6;                  // = KNIFE_TYPES.length in weapon.js
+export const WEAPON_COUNT = WEAPON_CONFIGS.length;   // Waffen inkl. Messer (WEAPON_CONFIGS in weapon.js)
 export const DEFAULT_LOADOUT = [0, 1];
 const MAX_XP = 200_000_000;
 
@@ -49,8 +50,9 @@ export function sanitize(s) {
     out.wskins = out.wskins.map((_, i) => (Array.isArray(s.wskins) && validSkin(s.wskins[i]) && skinFits(SKINS[s.wskins[i]], i) && has(s.wskins[i])) ? s.wskins[i] : 0);
     if (Array.isArray(s.loadout) && s.loadout.length === 2) {
         const [a, b] = s.loadout;
-        // Messer (letzter Index) ist keine Kaufwaffe
-        if (Number.isInteger(a) && Number.isInteger(b) && a !== b && a >= 0 && b >= 0 && a < WEAPON_COUNT - 1 && b < WEAPON_COUNT - 1) out.loadout = [a, b];
+        // Messer ist keine Kaufwaffe (Index aus weapon.js, nicht mehr der letzte Eintrag)
+        const ok = (v) => Number.isInteger(v) && v >= 0 && v < WEAPON_COUNT && v !== KNIFE_INDEX;
+        if (ok(a) && ok(b) && a !== b) out.loadout = [a, b];
     }
     if (Number.isInteger(s.knife) && s.knife >= 0 && s.knife < KNIFE_TYPE_COUNT) out.knife = s.knife;
     if (Number.isInteger(s.opened) && s.opened >= 0) out.opened = Math.min(s.opened, 1_000_000);

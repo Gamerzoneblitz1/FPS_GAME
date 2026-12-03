@@ -23,12 +23,14 @@ const SPEED = 4.6;
 const SIGHT = 70;
 const CELL = 6;                // Rasterabstand des Wegenetzes (Meter)
 const NAV_BUDGET_MS = 5;       // so viel Rechenzeit pro Frame darf der Netzaufbau verbrauchen
+// Bots nutzen nur Waffen, die beiden Teams zur Verfügung stehen (Index aus WEAPON_CONFIGS in weapon.js):
+// Desert Eagle, MP5-SD, R8, P90, XM1014. So trägt kein Bot eine T-/CT-Waffe der falschen Seite.
 const BOT_GUNS = [
-    { w: 0, cd: 0.22, range: 55, pellets: 1, acc: 0.55 },   // AK-47: ~45 DPS bei 100 % Trefferquote
-    { w: 1, cd: 0.9,  range: 35, pellets: 1, acc: 0.5 },    // Desert Eagle (hoher Schaden, langsamer)
-    { w: 3, cd: 0.09, range: 35, pellets: 1, acc: 0.5 },    // SMG
-    { w: 4, cd: 0.9,  range: 18, pellets: 8, acc: 0.55 },   // Shotgun
-    { w: 5, cd: 0.6,  range: 40, pellets: 1, acc: 0.6 }     // Revolver
+    { w: 1,  cd: 0.9,  range: 35, pellets: 1, acc: 0.5 },    // Desert Eagle
+    { w: 3,  cd: 0.09, range: 35, pellets: 1, acc: 0.5 },    // MP5-SD
+    { w: 5,  cd: 0.6,  range: 40, pellets: 1, acc: 0.6 },    // R8 Revolver
+    { w: 17, cd: 0.07, range: 35, pellets: 1, acc: 0.5 },    // P90
+    { w: 18, cd: 0.9,  range: 18, pellets: 6, acc: 0.55 }    // XM1014
 ];
 
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -189,28 +191,63 @@ export function createBotHost(api) {
         for (let i = 0; i < 40; i++) { const n = randomNode(); if (n && Math.hypot(n.x - x, n.z - z) <= r) return n; }
         return nearestNode(x, 0, z) || randomNode();
     }
+    // Steht der Punkt frei? (Radius um die Füße, Kopfhöhe 1.75 m). Karten haben viele dekorative Boxen -
+    // Basis, Bombenplätze und Geiseln dürfen nicht in einer Wand, Tür oder unter einer Treppe liegen.
+    function nodeClear(n, r = 0.6) {
+        const near = api.collidersNear(n.x, n.z);
+        const lo = n.y + 0.25, hi = n.y + 1.75;
+        for (const c of near) {
+            if (n.x + r > c.min.x && n.x - r < c.max.x && n.z + r > c.min.z && n.z - r < c.max.z && lo < c.max.y && hi > c.min.y) return false;
+        }
+        return true;
+    }
+    // Freie Punkte rund um die Basis (nicht in Wänden): der Server verteilt Spieler und Bots darauf,
+    // statt mit einem festen Versatz zu würfeln und dabei in einer Wand zu landen.
+    function spreadAround(base, list, count, radius) {
+        const pt = (n) => ({ x: +n.x.toFixed(2), y: +n.y.toFixed(2), z: +n.z.toFixed(2) });
+        const out = [pt(base)];
+        for (const n of list) {
+            if (out.length >= count) break;
+            const d = Math.hypot(n.x - base.x, n.z - base.z);
+            if (d < 0.9 || d > radius) continue;
+            if (out.some(o => Math.hypot(o.x - n.x, o.z - n.z) < 1.6)) continue;
+            out.push(pt(n));
+        }
+        return out;
+    }
     // Kartenvermessung für Bombplant/Rettung: T-Basis und CT-Basis weit auseinander, 2 Plätze dazwischen, 2 Geiseln bei T
     function computeLayout() {
         if (!nav.ready) return null;
+        const usable = nav.nodes.filter(n => nodeClear(n));
+        if (usable.length < 8) return null;
         let pair = null, bd = 0;
-        for (let i = 0; i < 120; i++) { const a = randomNode(), c = randomNode(); const d = Math.hypot(a.x - c.x, a.z - c.z); if (d > bd) { bd = d; pair = [a, c]; } }
+        for (let i = 0; i < 160; i++) {
+            const a = usable[Math.floor(Math.random() * usable.length)], c = usable[Math.floor(Math.random() * usable.length)];
+            const d = Math.hypot(a.x - c.x, a.z - c.z);
+            if (d > bd) { bd = d; pair = [a, c]; }
+        }
         if (!pair || bd < 30) return null;
         const [t, ct] = pair, D = bd, hyp = (a, c) => Math.hypot(a.x - c.x, a.z - c.z);
-        let cand = nav.nodes.filter(n => Math.abs(hyp(n, t) - hyp(n, ct)) <= 0.2 * D && Math.min(hyp(n, t), hyp(n, ct)) >= 0.2 * D);
-        if (cand.length < 2) cand = nav.nodes.filter(n => Math.min(hyp(n, t), hyp(n, ct)) >= 0.15 * D);
+        let cand = usable.filter(n => Math.abs(hyp(n, t) - hyp(n, ct)) <= 0.2 * D && Math.min(hyp(n, t), hyp(n, ct)) >= 0.2 * D && nodeClear(n, 1.1));
+        if (cand.length < 2) cand = usable.filter(n => Math.min(hyp(n, t), hyp(n, ct)) >= 0.15 * D && nodeClear(n, 0.9));
         if (!cand.length) return null;
         const A = cand[Math.floor(Math.random() * cand.length)];
         const far = cand.filter(n => hyp(n, A) >= 0.25 * D);
-        const B = far.length ? far[Math.floor(Math.random() * far.length)] : nav.nodes.filter(n => hyp(n, A) >= 0.2 * D && Math.min(hyp(n, t), hyp(n, ct)) >= 0.1 * D)[0];
+        const B = far.length ? far[Math.floor(Math.random() * far.length)] : usable.filter(n => hyp(n, A) >= 0.2 * D && Math.min(hyp(n, t), hyp(n, ct)) >= 0.1 * D && nodeClear(n, 0.9))[0];
         if (!B) return null;
         const hs = [];
         for (let i = 0; i < 80 && hs.length < 2; i++) {
             const n = nodeNear(t.x, t.z, 16);
-            if (n && hyp(n, t) >= 4 && hs.every(h => hyp(h, n) >= 4)) hs.push(n);
+            if (n && nodeClear(n) && hyp(n, t) >= 4 && hs.every(h => hyp(h, n) >= 4)) hs.push(n);
         }
         if (hs.length < 2) hs.push(t);
         const pt = (n) => ({ x: +n.x.toFixed(2), y: +n.y.toFixed(2), z: +n.z.toFixed(2) });
-        return { t: pt(t), ct: pt(ct), sites: [pt(A), pt(B)], hostages: hs.map(pt) };
+        const L = {
+            t: pt(t), ct: pt(ct), sites: [pt(A), pt(B)], hostages: hs.map(pt),
+            tSpawns: spreadAround(t, usable, 8, 9), ctSpawns: spreadAround(ct, usable, 8, 9)
+        };
+        console.info('[Modus-Layout]', api.mapId(), 'T', L.t, 'CT', L.ct, 'A', L.sites[0], 'B', L.sites[1]);
+        return L;
     }
 
     // Punkt, der weit weg von allen anderen (Bots, Spieler) liegt: Bestes aus mehreren Zufallskandidaten
@@ -232,6 +269,15 @@ export function createBotHost(api) {
         return best;
     }
 
+    // Nächste begehbare Fläche (Fußhöhe) an einer Stelle; null = dort ist kein Boden.
+    function snapToFloor(x, y, z) {
+        const fs = api.floorsAt(x, z);
+        if (!fs.length) return null;
+        let best = fs[0];
+        for (const f of fs) if (Math.abs(f - y) < Math.abs(best - y)) best = f;
+        return best;
+    }
+
     // ---------- Bots ----------
     function make(id) {
         const gun = BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
@@ -239,8 +285,12 @@ export function createBotHost(api) {
         const b = { id, gun, skill: rnd(0.75, 1.25), x: 0, y: 0, z: 0, ry: rnd(-3, 3), alive: false, respawnAt: 0, hp: 100, target: null, seenAt: 0, nextShot: 0,
             path: null, pi: 0, dest: null, repathAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, lx: 0, lz: 0, losAt: 0, losOk: false, aim: 0,
             mode: 'patrol', modeUntil: 0, hunt: null, hold: 0, holdWanted: false, holdSent: false, siteIdx: Math.floor(Math.random() * 2) };
-        if (known && known.alive && known.moved) { b.x = known.x; b.y = known.y; b.z = known.z; b.alive = true; b.lx = b.x; b.lz = b.z; }
-        else b.respawnAt = performance.now() + rnd(300, 2500);
+        // Server-Position nur übernehmen, wenn dort wirklich Boden ist (sonst spawnt der Bot unter der Karte).
+        if (known && known.alive && known.moved) {
+            const fy = snapToFloor(known.x, known.y, known.z);
+            if (fy !== null && Math.abs(fy - known.y) < 1.6) { b.x = known.x; b.y = fy; b.z = known.z; b.alive = true; b.lx = b.x; b.lz = b.z; }
+            else b.respawnAt = performance.now() + rnd(400, 1200);
+        } else b.respawnAt = performance.now() + rnd(300, 2500);
         return b;
     }
 
@@ -248,6 +298,11 @@ export function createBotHost(api) {
         const o = api.objective(), team = api.teamOf(b.id);
         if (!o || o.mode === 'dm' || !o.layout || !team) return null;
         const base = team === 'T' ? o.layout.t : o.layout.ct;
+        const spots = team === 'T' ? o.layout.tSpawns : o.layout.ctSpawns;
+        if (Array.isArray(spots) && spots.length) {
+            const s = spots[Math.floor(Math.random() * spots.length)];
+            if (!blockedAt(s.x, s.y, s.z)) return { x: s.x, y: s.y, z: s.z };
+        }
         for (let i = 0; i < 6; i++) {
             const x = base.x + rnd(-1.8, 1.8), z = base.z + rnd(-1.8, 1.8);
             if (!blockedAt(x, base.y, z)) return { x, y: base.y, z };
@@ -268,7 +323,9 @@ export function createBotHost(api) {
             const s = sp[Math.floor(Math.random() * sp.length)];
             p = { x: s.x, y: s.y - api.eye, z: s.z };
         }
-        b.x = p.x; b.y = p.y; b.z = p.z; b.lx = b.x; b.lz = b.z;
+        const fy = snapToFloor(p.x, p.y, p.z);
+        if (fy === null) { b.respawnAt = performance.now() + 500; return; }   // Wegenetz noch nicht bereit
+        b.x = p.x; b.y = fy; b.z = p.z; b.lx = b.x; b.lz = b.z;
         b.alive = true; b.hp = 100; b.target = null; b.path = null; b.dest = null; b.mode = 'patrol'; b.hunt = null; b.stuckT = 0; b.siteIdx = Math.floor(Math.random() * 2); b.holdWanted = false;
         b.ry = rnd(-Math.PI, Math.PI);
     }
@@ -280,6 +337,7 @@ export function createBotHost(api) {
         const sub = 2, step = speed * dt / sub;
         for (let i = 0; i < sub; i++) {
             const nx = b.x + dirX * step, nz = b.z + dirZ * step;
+            if (nav.b && (nx < nav.b.minX + 0.8 || nx > nav.b.maxX - 0.8 || nz < nav.b.minZ + 0.8 || nz > nav.b.maxZ - 0.8)) return false;   // nicht aus der Karte laufen
             if (!blockedAt(nx, b.y, nz)) { b.x = nx; b.z = nz; continue; }
             if (!blockedAt(nx, b.y, b.z)) { b.x = nx; continue; }          // an der Wand entlanggleiten
             if (!blockedAt(b.x, b.y, nz)) { b.z = nz; continue; }
@@ -289,6 +347,13 @@ export function createBotHost(api) {
     }
     function settleGround(b, dt) {
         const g = api.groundY(b.x, b.y, b.z);
+        if (g === null) {
+            // Kein Boden unter den Füßen (Kartenrand/Lücke): nicht ins Nichts fallen. Steht der Bot
+            // unter einer begehbaren Fläche, wird er auf die nächste Fläche gehoben.
+            const fy = snapToFloor(b.x, b.y, b.z);
+            if (fy !== null && b.y < fy - 0.05) b.y = fy;
+            return;
+        }
         if (g > b.y - 0.01) b.y = g;                       // Treppe/Rampe hoch: sofort
         else b.y = Math.max(g, b.y - 16 * dt);             // Gefälle/Fall: begrenzt
     }
