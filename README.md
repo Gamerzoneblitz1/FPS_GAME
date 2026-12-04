@@ -133,10 +133,10 @@ js/start-queue.js    Entscheidet, wann ein vorgemerkter Start ausgeführt wird
 js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
 js/error-box.js      Fehleranzeige: eigene Fehler mit Datei/Zeile, fremde "Script error." nur in der Konsole
 js/package.json      ESM-Marker für die Node-Tests der js/-Module
-js/weapon.js         Waffenwerte, Skin-UVs, Messer und Waffen-Manager
+js/weapon.js         Waffenwerte, Skin-UVs, Messer-Auswahl und Waffen-Manager
 js/gunparts.js       Bausteine und Vertex-Schattierung für die Waffenmodelle
 js/gunmodels.js      Sammel-Export der Waffenmodelle
-js/gunmodels/        Modelle der 19 Schusswaffen, nach Gattung getrennt
+js/gunmodels/        Modelle der 19 Schusswaffen und 6 Messer, nach Gattung getrennt
 js/skins.js          Skin-Katalog, Seltenheiten und Kisten
 js/skintex.js        Prozedurale Skin-Texturen
 js/progression.js    XP, Level, Inventar und Loadout (lokal + Server-Sync)
