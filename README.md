@@ -128,6 +128,8 @@ index.html           UI, HUD und Hauptmenü; lädt Three.js/Socket.IO aus vendor
 vendor/              Three.js r128, Postprocessing-Helfer und Socket.IO-Client
 css/cs2.css          Kaufmenü- und Interface-Styles
 js/main.js           Spielstart, Render-Loop, Kaufmenü, StatTrak, Eingaben
+js/menu.js           CS2-Menü-Shell: Startseite, Inventar, Loadout, Spielen, Store, News
+js/start-queue.js    Entscheidet, wann ein vorgemerkter Start ausgeführt wird
 js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
 js/error-box.js      Fehleranzeige: eigene Fehler mit Datei/Zeile, fremde "Script error." nur in der Konsole
 js/package.json      ESM-Marker für die Node-Tests der js/-Module
@@ -151,7 +153,7 @@ maps/                index.json, Kartenmodelle, Karten-Doku und Lizenzhinweise
 models/              Platzhalter für externe Modelle
 sw.js                Service Worker für die installierbare PWA
 manifest.json        PWA-Manifest
-test/stattrak.test.mjs  Node-Tests für StatTrak™-Speicher und Migration
+test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige und Start-Queue
 ```
 
 `node_modules/` und `data/` sind nicht Teil des Repositories.
