@@ -131,7 +131,10 @@ js/main.js           Spielstart, Render-Loop, Kaufmenü, StatTrak, Eingaben
 js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
 js/error-box.js      Fehleranzeige: eigene Fehler mit Datei/Zeile, fremde "Script error." nur in der Konsole
 js/package.json      ESM-Marker für die Node-Tests der js/-Module
-js/weapon.js         Waffenwerte und Waffenmodelle
+js/weapon.js         Waffenwerte, Skin-UVs, Messer und Waffen-Manager
+js/gunparts.js       Bausteine und Vertex-Schattierung für die Waffenmodelle
+js/gunmodels.js      Sammel-Export der Waffenmodelle
+js/gunmodels/        Modelle der 19 Schusswaffen, nach Gattung getrennt
 js/skins.js          Skin-Katalog, Seltenheiten und Kisten
 js/skintex.js        Prozedurale Skin-Texturen
 js/progression.js    XP, Level, Inventar und Loadout (lokal + Server-Sync)
