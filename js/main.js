@@ -983,6 +983,11 @@ function init() {
     // Granaten: Wurf (alle sehen den Ball), Explosion (Effekt/Blitz/Rauch für alle in der Nähe)
     socket.on('nadeThrown', onNadeThrown);
     socket.on('nadeExploded', onNadeExploded);
+    socket.on('nadeDenied', (d) => {
+        if (!d) return;
+        if (d.reason === 'bounds') showNotice('Ziel außerhalb der Karte – HE nicht geworfen');
+        else if (d.reason === 'occluders') showNotice('HE ist auf dieser Karte nicht verfügbar');
+    });
 
     socket.on('playerKilled', (data) => {
         // Kill-Feed anzeigen (für alle)

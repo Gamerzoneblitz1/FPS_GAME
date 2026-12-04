@@ -30,6 +30,8 @@ Spieler, Waffen und Bewegung bleiben unverändert – die **Karte** wird skalier
 | Export in Metern | ca. `1.2` |
 
 Zum Feintunen ohne Datei zu ändern: URL-Parameter `?mapscale=0.04`. Wenn es passt, den Wert in `index.json` eintragen.
+**Achtung:** `?mapscale` ändert nur die Client-Kollision; die HE-Occluder werden mit der Manifest-Skalierung gebaut.
+Für Mehrspieler/öffentliche Server den Parameter nicht verwenden oder die Tabellen mit der passenden Skalierung neu erzeugen.
 Unter dem Kartennamen im Menü steht die Kartengröße, die Anzahl der Kollisionsboxen und die Spawn-Quelle.
 
 ## Optionale Felder
@@ -44,6 +46,28 @@ Unter dem Kartennamen im Menü steht die Kartengröße, die Anzahl der Kollision
 Wände (steile Dreiecke) werden automatisch in Kollisionsboxen umgewandelt; Böden, Treppen und Rampen
 werden per Boden-Raycast gegen die Meshes erkannt. Die Karte wird automatisch zentriert und auf y = 0 gesetzt.
 Fällst du aus der Karte, wirst du zurückgesetzt.
+
+## Occluder für die HE-Abschirmung
+
+Der Server schirmt HE-Schaden an Wänden, Böden, Decken und schrägen Flächen ab. Dafür liegt neben jeder GLB eine Tabelle
+`maps/<id>.occluders.json` (Wandboxen, dünne Boden-/Deckenboxen und exakte Slope-Dreiecke, ohne die vier unsichtbaren
+Außengrenzen des Clients). Nach einer Kartenänderung neu erzeugen:
+
+```bash
+npm run build:occluders
+```
+
+Die Tabellen werden aus derselben GLB, Skalierung und Zentrierung wie die Client-Kollision gebaut
+und von `npm test` gegen die GLB geprüft. Horizontale Dreiecke werden als 0,5-m-XZ-Raster mit
+0,1 m Dicke zu Boden-/Deckenboxen verschmolzen; steile Dreiecke bleiben Wandboxen. Dreiecke
+zwischen `wallSlope` und `floorSlope` (Rampen und schräge Decken) werden als exakte
+Slope-Dreiecke gespeichert. Jede Tabelle enthält `formatVersion: 2`, `generatorVersion`,
+einen SHA-256-`sourceHash` aus GLB und Platzierungsparametern sowie einen `contentHash` über
+Boxen, Slopes und Metadaten. Fehlt eine gültige Tabelle, ist sie alt, passt der Quellhash nicht
+zur aktuellen GLB oder wurde der Inhalt verändert/abgeschnitten, schreibt der Server eine
+Warnung ins Log und lehnt HE-Würfe ab (fail closed), statt Schaden durch Wände zuzulassen. Ziele außerhalb der
+GLB-Box werden abgelehnt; die vier unsichtbaren Außengrenzen des Clients gehören bewusst nicht
+in die Tabelle. Die Scan-Kosten von `losBlocked` misst `npm run bench:occluders`.
 
 ## Hinweise
 

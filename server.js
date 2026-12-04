@@ -3,6 +3,7 @@ const http = require('http');
 const socketIo = require('socket.io');
 const fs = require('fs');
 const path = require('path');
+const { loadTable, resolveHeImpact, losBlocked, inMapBounds, sourceHash } = require('./server/occluders.js');
 
 const app = express();
 const server = http.createServer(app);
@@ -39,7 +40,7 @@ try {
 } catch (e) { console.warn('Emit-Schutz (broadcast) nicht aktiv:', e.message); }
 
 // Nur Spieldateien ausliefern: Quellcode, Spielstand und node_modules bleiben verborgen.
-const BLOCKED_PATH = /^\/(server\.js|package(-lock)?\.json|data\/|node_modules\/|\.env|\.git)/i;
+const BLOCKED_PATH = /^\/(server\.js|server\/|scripts\/|test\/|package(-lock)?\.json|data\/|node_modules\/|\.env|\.git)/i;
 app.use((req, res, next) => {
     // req.path ist noch kodiert ("/%73erver.js"), express.static dekodiert aber selbst.
     // Deshalb hier dekodieren, sonst laesst sich der Quellcode per Prozent-Kodierung laden.
@@ -262,6 +263,31 @@ function sanitizeNades(src) {
 }
 let nextNadeId = 1;
 const nadeTimers = new Map();   // Wurf-ID -> Zünd-Timer (nur zum Aufräumen bei Rundenwechsel)
+// HE-Abschirmung: Wand-/Boden-/Deckenboxen plus exakte Slope-Dreiecke der aktuellen Karte,
+// vorab aus der GLB erzeugt (maps/<id>.occluders.json). Fehlt sie oder passt der Quellhash
+// nicht, werden HE-Würfe abgelehnt (fail closed); der Server läuft weiter.
+let occluders = null;
+const occluderCache = new Map();
+// Optionaler Tabellenordner, u. a. für isolierte End-to-End-Tests; Standard bleibt maps/.
+const OCCLUDER_DIR = process.env.OCCLUDERS_DIR || path.join(__dirname, 'maps');
+function occludersFor(mapId) {
+    if (!occluderCache.has(mapId)) {
+        const entry = MANIFEST.maps.find(m => m.id === mapId) || currentMapEntry();
+        let expectedHash = null;
+        if (entry && entry.file) {
+            try { expectedHash = sourceHash(path.join(__dirname, entry.file), entry); }
+            catch (err) { expectedHash = null; }
+        }
+        const table = expectedHash
+            ? loadTable(path.join(OCCLUDER_DIR, mapId + '.occluders.json'), mapId, expectedHash)
+            : null;
+        if (table) console.log('HE-Abschirmung:', mapId, table.wallCount, 'Wandboxen +', table.floorCount, 'Flächenboxen +', table.slopeCount, 'Slope-Dreiecke (' + table.count + ' Boxen gesamt)');
+        else console.warn('HE-Abschirmung: keine gültige Occluder-Tabelle für', mapId, '- HE-Würfe werden abgelehnt');
+        occluderCache.set(mapId, table);
+    }
+    return occluderCache.get(mapId);
+}
+occluders = occludersFor(currentMapId);
 const HIT_WINDOW_MS = 1500;     // ein Treffer muss zu einem Schuss der letzten 1.5 s gehören
 const HIT_RADIUS = 3.5;         // Meter: so weit darf der Einschlagspunkt von der (zeitversetzt gemeldeten) Zielposition entfernt sein
 const SHOT_ORIGIN_MAX = 8;      // Meter: Mündung darf nicht weit vom gemeldeten Spieler entfernt sein
@@ -453,9 +479,11 @@ function applyDamage(victim, base, part, armorPen = 0) {
     return { damage: dealt, remaining: Math.max(0, victim.health), armor: Math.max(0, Math.round(victim.armor || 0)), armored };
 }
 
-// HE-Granate: Schaden im Umkreis. Der Server kennt nur Abstand, keine Wände (Client-Kollisionen
-// sind nicht vertrauenswürdig); eigene Granaten machen deutlich weniger Schaden (kein One-Shot).
-function nadeDamage(throwerId, at, g) {
+// HE-Granate: Schaden im Umkreis. Wände, Böden und Decken der Karte (occluders) blockieren die
+// Sichtlinie vom Explosionspunkt zur Körpermitte; Client-Kollisionen sind nicht vertrauenswürdig.
+// Eigene Granaten machen deutlich weniger Schaden (kein One-Shot).
+function nadeDamage(throwerId, at, g, dir, hitBox = -1) {
+    if (!occluders) return;   // ohne gültige Tabelle keine HE-Schäden (fail closed)
     const thrower = players[throwerId];
     for (const [id, p] of Object.entries(players)) {
         if (p.dead || p.noRespawn) continue;
@@ -463,6 +491,11 @@ function nadeDamage(throwerId, at, g) {
         if (isTeamMode() && thrower && p.team && thrower.team && p.team === thrower.team) continue;   // kein Teamschaden
         const dist = Math.hypot(p.x - at.x, (p.y + 1) - at.y, p.z - at.z);   // Körpermitte ca. 1 m über den Füßen
         if (dist > g.radius) continue;
+        // Wand zwischen Explosion und Opfer: kein Schaden. `dir` (Auge→Explosion) sagt, ob das
+        // Opfer auf der Werferseite der getroffenen Fläche steht; nur die Detonationsbox selbst
+        // wird in Explosionsnähe ignoriert, eine zweite Wand blockiert weiterhin.
+        if (losBlocked(occluders, p.x, p.y + 1, p.z, at.x, at.y, at.z,
+            dir ? dir.x : 0, dir ? dir.y : 0, dir ? dir.z : 0, 0.2, hitBox)) continue;
         const k = 1 - dist / g.radius;
         const self = id === throwerId;
         const damage = Math.max(1, Math.round(g.damage * k * k * (self ? 0.45 : 1)));
@@ -927,6 +960,7 @@ function endRound(winner, reason) {
 function startMode(mode, keepReconnect = false) {
     if (!keepReconnect) { reconnectCache.clear(); freshMatchSocket = null; pendingRestores.clear(); }   // neues Match: alte Reconnect-Stände verfallen
     currentMode = mode;
+    occluders = occludersFor(currentMapId);   // Kartenwechsel: passende Occluder-Boxen laden (Cache)
     clearDrops();                       // Positionen der alten Karte sind hier wertlos
     for (const t of nadeTimers.values()) clearTimeout(t);   // Granaten aus dem alten Match zünden nicht mehr
     nadeTimers.clear();
@@ -1439,14 +1473,34 @@ io.on('connection', (socket) => {
         if (dist < 0.5 || dist > 46) return;                                               // nicht weiter als 46 m werfen
         if (start.y < me.y - 3 || start.y > me.y + 8) return;
         if (end.y < me.y - 30 || end.y > me.y + 40) return;
+        // HE: Bahn vom SERVERSEITIG bekannten Auge zum Ziel gegen die Kartenwände prüfen und am
+        // ersten Treffer kappen. `start` kommt vom Client und ist für die Anti-Cheat-Prüfung wertlos.
+        // Für Blitz/Rauch bleibt das Ziel unverändert (deren Wirkung ist keine Server-Schadenslogik).
+        let at = end, dir = null, hitBox = -1;
+        if (type === 'he') {
+            // Fail closed: ohne gültige Occluder-Tabelle gibt es keine HE-Würfe. Sonst würde ein
+            // fehlendes Deployment-Detail die Wandabschirmung stillschweigend abschalten.
+            if (!occluders) { socket.emit('nadeDenied', { nade: type, reason: 'occluders' }); return; }
+            // Die vier unsichtbaren Außengrenzen sind keine Wände. Ziele außerhalb der GLB-Box
+            // würden an ihnen vorbei fliegen und trotzdem Spieler im Inneren treffen. Die kleine
+            // Toleranz akzeptiert den Client-Hilfsboden (bbox.min.y - 0.015).
+            if (!inMapBounds(occluders.bounds, end.x, end.y, end.z)) {
+                socket.emit('nadeDenied', { nade: type, reason: 'bounds' });
+                return;
+            }
+            const impact = resolveHeImpact(occluders, eye, end);
+            at = { x: impact.x, y: impact.y, z: impact.z };
+            dir = impact.dir;
+            hitBox = impact.index;
+        }
         me.nades[type] -= 1;
         const id = nextNadeId++;
-        io.emit('nadeThrown', { id, by: socket.id, type, start, end, fuseMs: Math.round(g.fuse * 1000) });
+        io.emit('nadeThrown', { id, by: socket.id, type, start, end: at, fuseMs: Math.round(g.fuse * 1000) });
         emitBuyState(socket.id);   // HUD zeigt den neuen Bestand sofort
         const timer = setTimeout(() => {
             nadeTimers.delete(id);
-            io.emit('nadeExploded', { id, by: socket.id, type, x: end.x, y: end.y, z: end.z });
-            if (type === 'he') nadeDamage(socket.id, end, g);   // zündet auch, wenn der Werfer die Verbindung verliert
+            io.emit('nadeExploded', { id, by: socket.id, type, x: at.x, y: at.y, z: at.z });
+            if (type === 'he') nadeDamage(socket.id, at, g, dir, hitBox);   // zündet auch, wenn der Werfer die Verbindung verliert
         }, Math.round(g.fuse * 1000));
         nadeTimers.set(id, timer);
     });
