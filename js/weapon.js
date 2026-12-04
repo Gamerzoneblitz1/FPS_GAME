@@ -1,4 +1,5 @@
 import { weaponSkinMaterial, shadeForColor, scrollSkinTextures } from './skintex.js';
+import { buildWeaponHands, buildViewHands } from './hands.js';
 import {
     buildAK47Model, buildDesertEagleModel, buildAWPModel, buildMp5Model, buildNovaModel, buildR8Model,
     buildGlockModel, buildUspModel, buildP250Model, buildM4A4Model, buildM4A1SModel, buildGalilModel,
@@ -281,7 +282,10 @@ function sampleKeys(keys, p) {
 }
 
 export class Weapon {
-    constructor(camera, scene, config, onAmmoChange = null) {
+    constructor(camera, scene, config, onAmmoChange = null, index = WEAPON_CONFIGS.indexOf(config)) {
+        if (!Number.isInteger(index) || index < 0 || index >= WEAPON_CONFIGS.length) {
+            throw new Error(`Weapon: ungültiger Waffenindex (${index})`);
+        }
         this.camera = camera;
         this.scene = scene;
         this.onAmmoChange = onAmmoChange; // callback(this) - bei jeder Munitions-/Reload-Änderung
@@ -373,6 +377,12 @@ export class Weapon {
                 this.bodyMeshes.push(o);
             }
         });
+
+        // Hände in der Ego-Ansicht: erst NACH dem Sammeln der Skin-Meshes anhängen, damit Handschuhe und
+        // Ärmel nie ein Skin-Muster bekommen. Sie hängen an der Waffe und machen jede Bewegung mit
+        // (Ziehen, Rückstoß, Nachladen, Zielen, Ducken, Inspect).
+        this.handsGroup = buildViewHands(index, !!config.melee);
+        this.weaponGroup.add(this.handsGroup);
 
         this.camera.add(this.weaponGroup);
         this._notifyAmmoChange();
@@ -623,7 +633,8 @@ export class Weapon {
         this._crouchPrev = cr;
         this._crouchVel += (cvRaw - this._crouchVel) * Math.min(1, delta * 14);
         this._slideBlend += (vs.slide - this._slideBlend) * Math.min(1, delta * 9);
-        const cw = 1 - 0.7 * e, sl = this._slideBlend * cw;
+        const cw = 1 - 0.7 * e;                 // Ducken: beim Zielen gedämpft
+        const sl = this._slideBlend * (1 - e);   // Sliden: beim Zielen aus, sonst kippt die Waffe samt Händen aus dem Bild
         const cY = -0.035 * cr * cw + this._crouchVel * 0.012 * cw - 0.02 * sl;
         const cX = -0.025 * cr * cw * side - 0.05 * sl * side;
         const cRX = this._crouchVel * 0.03 * cw + 0.05 * cr * cw;
@@ -732,7 +743,7 @@ export class WeaponManager {
         this.armed = false;    // false = nur das Messer
         this._ready = false; // Ammo-Callback darf während des Aufbaus (this.weapons existiert noch nicht) nicht feuern
         this.weapons = WEAPON_CONFIGS.map(
-            config => new Weapon(camera, scene, config, (w) => this._handleWeaponAmmoChange(w))
+            (config, i) => new Weapon(camera, scene, config, (w) => this._handleWeaponAmmoChange(w), i)
         );
         this._ready = true;
         this._aimWanted = false;
@@ -866,7 +877,7 @@ export class WeaponManager {
 
 // ---------- Vorschau-Modell fürs Inventar ----------
 // Baut ein eigenständiges Waffenmodell (ohne Kamera/Munition) und kann einen Skin darauf anwenden - genau wie Weapon.setSkin.
-export function buildPreviewWeapon(index) {
+export function buildPreviewWeapon(index, { hands = false } = {}) {
     const cfg = WEAPON_CONFIGS[index];
     const group = new THREE.Group();
     cfg.buildModel(group);
@@ -879,6 +890,7 @@ export function buildPreviewWeapon(index) {
             bodyMeshes.push(o);
         }
     });
+    if (hands) group.add(buildWeaponHands(index, index === KNIFE_INDEX));
     const recolor = (hexOrNull) => { for (const m of accentMeshes) m.material.color.setHex(hexOrNull ?? m.userData.accent); };
     return {
         group,

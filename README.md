@@ -9,8 +9,8 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 ## Was drin ist
 
 - **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades; die Granaten sind derzeit Platzhalter), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
-- **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden.
-- **Skins, Kisten und Inventar**: Jede der **20 Waffen** hat eigene Skin-Serien (auch die neuen Waffen ab Index 7); Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden. Das Inventar hat eine **3D-Inspect-Ansicht** (ziehen = drehen).
+- **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden. In der Ego-Ansicht wird jede Waffe sichtbar von behandschuhten Händen mit Unterarmen gehalten (reine Optik – Werte, Mündung und Rückstoß bleiben unverändert).
+- **Skins, Kisten und Inventar**: Jede der **20 Waffen** hat eigene Skin-Serien (auch die neuen Waffen ab Index 7); Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden. Das Inventar hat eine **3D-Inspect-Ansicht** (ziehen = drehen), in der die Waffe in behandschuhten Händen mit einzeln gegliederten Fingern und hellen Fingerspitzen liegt; an der Stützhand ist der Daumen sichtbar, beim Messer und Karambit bleibt der Fingerring frei.
 - **StatTrak™-Varianten**: Jeder Waffen- und Messer-Skin existiert zusätzlich als StatTrak™-Variante (gleiche Optik, eigener Gegenstand). Jede Kiste hat **10 % Chance** auf die StatTrak™-Variante. Der Kills-Zähler gehört zur jeweiligen StatTrak™-Variante (auch Messer), wird im Skin-Detail angezeigt und bleibt kosmetisch/lokal pro Spielername (nicht server-synchronisiert). Alte pro-Waffe-Zähler werden einmalig auf alle StatTrak™-Varianten dieser Waffe übertragen, weil der alte Stand die Variante nicht kannte.
 - **Sechs Messertypen** (Kampfmesser, Bajonett, Karambit, Butterfly, Dolch, Machete): im Loadout und im Skin-Detail wählbar, für alle Messer-Skins gemeinsam.
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
@@ -133,8 +133,10 @@ js/start-queue.js    Entscheidet, wann ein vorgemerkter Start ausgeführt wird
 js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
 js/error-box.js      Fehleranzeige: eigene Fehler mit Datei/Zeile, fremde "Script error." nur in der Konsole
 js/package.json      ESM-Marker für die Node-Tests der js/-Module
-js/weapon.js         Waffenwerte, Skin-UVs, Messer-Auswahl und Waffen-Manager
-js/gunparts.js       Bausteine und Vertex-Schattierung für die Waffenmodelle
+js/weapon.js          Waffenwerte, Skin-UVs, Messer-Auswahl und Waffen-Manager
+js/hands.js           Handschuhe und Unterarme für Ego-Ansicht und Inventar-Inspect
+js/framing.js         Kamera-Fit und Zentrierung für die 3D-Vorschau (Körper und Hände)
+js/gunparts.js        Bausteine und Vertex-Schattierung für die Waffenmodelle
 js/gunmodels.js      Sammel-Export der Waffenmodelle
 js/gunmodels/        Modelle der 19 Schusswaffen und 6 Messer, nach Gattung getrennt
 js/skins.js          Skin-Katalog, Seltenheiten und Kisten
@@ -162,7 +164,7 @@ test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige und Sta
 
 - Es gibt **keinen Bundler und keinen Build-Schritt**. Der Client besteht aus nativen ES-Modulen; Änderungen an `js/` oder `css/` sind nach einem Reload aktiv.
 - Three.js (r128) und der Socket.IO-Client liegen unter `vendor/` und werden vom Express-Server ausgeliefert; das Spiel lädt keine Skripte von Fremd-Hosts.
-- **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration und die Fehleranzeige aus `index.html` mit dem eingebauten Node-Testrunner.
+- **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration, die Fehleranzeige aus `index.html`, die Start-Queue sowie Hände, Viewmodels, Vorschau-Fit und Figuren-Pose mit dem eingebauten Node-Testrunner.
 - Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
 
 ## Credits und Lizenzen

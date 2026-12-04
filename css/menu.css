@@ -1163,8 +1163,8 @@
 .cs2-modal.show { display: flex; }
 .cs2-modal-box {
     position: relative;
-    width: min(740px, 92vw);
-    min-height: 330px;
+    width: min(900px, 94vw);
+    min-height: 380px;
     max-height: calc(100vh - 32px);
     overflow-y: auto;
     display: grid;
@@ -1173,11 +1173,12 @@
     background: linear-gradient(180deg, rgba(22, 27, 34, 0.98), rgba(9, 12, 16, 0.99));
     border: 1px solid rgba(255, 255, 255, 0.18);
     box-shadow: 0 26px 70px rgba(0, 0, 0, 0.6);
-    overflow: hidden;
+    overflow-y: auto;
+    overflow-x: hidden;
 }
 .cs2-modal-art {
     position: relative;
-    min-height: 300px;
+    min-height: 380px;
     background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.09), transparent 62%), rgba(7, 9, 12, 0.5);
     border-right: 1px solid rgba(255, 255, 255, 0.08);
 }
@@ -1431,8 +1432,14 @@
     .cs2-clear { grid-column: 1 / -1; }
     .cs2-map-card { min-width: 76vw; }
     .cs2-store-grid { grid-template-columns: 1fr; }
-    .cs2-modal-box { grid-template-columns: 1fr; }
-    .cs2-modal-art { min-height: 200px; border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+    .cs2-modal { padding: 12px; align-items: flex-start; }
+    .cs2-modal-box { grid-template-columns: 1fr; max-height: none; }
+    .cs2-modal-art { min-height: 230px; border-right: 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
     .cs2-modal-info { padding: 18px 16px; }
     .cs2-modal-info h3 { font-size: 20px; }
+}
+@media (max-height: 520px) {
+    .cs2-modal-box { min-height: 0; }
+    .cs2-modal-art { min-height: 168px; }
+    .cs2-modal-info { padding: 12px 14px; }
 }

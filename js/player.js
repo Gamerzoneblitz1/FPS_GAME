@@ -167,6 +167,25 @@ export function setPlayerFacing(mesh, yaw) {
     mesh.userData.hasNetYaw = true;
 }
 
+// Setzt eine Figur in die ruhende Frontalansicht (z. B. für die 3D-Vorschau). Blickrichtung und
+// Bewegungszustand gehören hierher, damit die Vorschau keine Animationsfelder selbst schreibt.
+export function resetPlayerIdle(mesh) {
+    if (!mesh || !mesh.userData) return;
+    const u = mesh.userData;
+    u.yaw = 0;
+    u.targetYaw = 0;
+    u.hasNetYaw = false;
+    u.blend = 0;
+    u.lastMove = 0;
+    u.phase = 0;
+    u.lx = mesh.position.x;
+    u.lz = mesh.position.z;
+    if (u.parts && u.parts.body) {
+        u.parts.body.rotation.y = 0;
+        u.parts.body.position.y = 0;
+    }
+}
+
 function angleDiff(a, b) {
     let d = (a - b) % (Math.PI * 2);
     if (d > Math.PI) d -= Math.PI * 2;

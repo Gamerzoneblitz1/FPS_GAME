@@ -5,16 +5,17 @@
 import { buildPreviewWeapon, getKnifeVariant, KNIFE_INDEX } from './weapon.js';
 // Messer gibt es in mehreren Typen: Cache-Schlüssel enthält den gewählten Typ
 const wkey = (target) => target === KNIFE_INDEX ? target + '.' + getKnifeVariant() : target;
-import { createPlayerMesh, applySkin, updatePlayerAnimations } from './player.js';
+import { createPlayerMesh, applySkin, updatePlayerAnimations, resetPlayerIdle } from './player.js';
 import { SKINS } from './skins.js';
 import { scrollSkinTextures } from './skintex.js';
+import { WEAPON_PITCH, centerObject, fitDistance } from './framing.js';
 
 export function createPreview(canvas) {
     let renderer = null, scene = null, camera = null, failed = false;
     let pivot = null;                 // dreht sich; enthält das aktuell gezeigte Objekt
     const weapons = new Map();        // Waffenindex -> { group, setSkin, ... } (einmal gebaut, dann wiederverwendet)
     let charMesh = null;
-    let current = null;               // { kind: 'weapon'|'char', obj }
+    let current = null;               // { kind: 'weapon'|'char', wrap, half }
     let yaw = Math.PI / 2, dragging = false, lastX = 0, lastT = 0, rafId = 0, hue = 0;
     let autoRotate = true;            // Menü-Figuren stehen still, Waffen drehen sich wie bisher
 
@@ -52,30 +53,22 @@ export function createPreview(canvas) {
         }
     }
 
-    // Kamera so setzen, dass das Objekt (Seitenansicht) das Bild gut füllt
+    // Der Fit kommt aus framing.js: Modell-Box inklusive Händen, exakter Kameraabstand für die
+    // aktuelle Drehung und Perspektive. Ein Fit für alle Waffen, ohne Sonderfälle.
     function frame() {
         if (!current || !renderer) return;
-        const box = new THREE.Box3().setFromObject(current.obj);
-        const size = box.getSize(new THREE.Vector3());
-        const tanV = Math.tan(camera.fov * Math.PI / 360), tanH = tanV * camera.aspect;
-        const wide = Math.max(size.x, size.z);               // größte Ausdehnung beim Drehen (Breite)
-        const d = Math.max((wide / 2 * 1.25) / tanH, (size.y / 2 * 1.35) / tanV, 0.3) + wide * 0.35;
+        const pitch = current.kind === 'weapon' ? WEAPON_PITCH : 0;
+        const d = fitDistance(current.half, pivot.rotation.y, pitch, camera.fov, camera.aspect);
         camera.position.set(0, 0, d);
         camera.lookAt(0, 0, 0);
     }
 
     function setObject(obj, kind) {
         if (current) pivot.remove(current.wrap);
-        // Mittelpunkt in den Ursprung legen, damit die Drehung um die Mitte geht
-        obj.position.set(0, 0, 0);
-        obj.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(obj);
-        const c = box.getCenter(new THREE.Vector3());
         const wrap = new THREE.Group();
-        obj.position.sub(c);
-        wrap.add(obj);
+        const half = centerObject(obj, wrap);
         pivot.add(wrap);
-        current = { kind, obj: wrap, wrap };
+        current = { kind, wrap, half };
         frame();
     }
 
@@ -86,22 +79,24 @@ export function createPreview(canvas) {
         if (target === 'char') {
             if (!charMesh) charMesh = createPlayerMesh('preview', skinId);
             else applySkin(charMesh, skinId);
-            if (!current || current.kind !== 'char') {
-                charMesh.rotation.set(0, Math.PI, 0);          // Soldat schaut sonst nach -Z (von hinten gesehen)
-                setObject(charMesh, 'char');
-                yaw = 0;                                       // Vorderseite zur Kamera
-            }
-            current.skinId = skinId;
+            // Bei jedem Öffnen neu ausrichten; setObject zentriert über den Wrap, damit die
+            // Idle-Animation den Versatz nicht als Laufbewegung deutet und den Rücken zeigt.
+            charMesh.rotation.set(0, Math.PI, 0);              // Soldat schaut sonst nach -Z
+            resetPlayerIdle(charMesh);
+            yaw = 0;
+            pivot.rotation.set(0, 0, 0);
+            if (!current || current.kind !== 'char') setObject(charMesh, 'char');
         } else {
             const wk = wkey(target);
             let w = weapons.get(wk);
-            if (!w) { w = buildPreviewWeapon(target); weapons.set(wk, w); }
+            if (!w) { w = buildPreviewWeapon(target, { hands: true }); weapons.set(wk, w); }
             w.setSkin(skin);
             if (!current || current.kind !== 'weapon' || current.weaponKey !== wk) {
-                const wasWeapon = current && current.kind === 'weapon';
+                // Jede neue Waffe (und jeder Messertyp) startet in der Seitenansicht, Mündung nach links.
+                yaw = Math.PI / 2;
+                pivot.rotation.set(WEAPON_PITCH, yaw, 0);
                 setObject(w.group, 'weapon');
-                current.weaponIndex = target; current.weaponKey = wk;
-                if (!wasWeapon) yaw = Math.PI / 2;             // Seitenansicht, Mündung nach links
+                current.weaponKey = wk;
             }
             current.w = w;
         }
@@ -116,7 +111,8 @@ export function createPreview(canvas) {
         lastT = now;
         resize();
         if (!dragging && autoRotate) yaw += dt * 0.45;
-        pivot.rotation.set(current.kind === 'weapon' ? 0.12 : 0, yaw, 0);
+        pivot.rotation.set(current.kind === 'weapon' ? WEAPON_PITCH : 0, yaw, 0);
+        frame();
         scrollSkinTextures(dt);                                   // bewegte Muster (Hyper, Plasma ...)
         if (current.kind === 'weapon' && current.w && current.w.rainbow) {
             hue = (hue + dt * 0.35) % 1;
@@ -141,6 +137,8 @@ export function createPreview(canvas) {
 export function createThumbMaker(W = 320, H = 200) {
     let renderer = null, scene = null, camera = null, pivot = null, failed = false, charMesh = null;
     const weapons = new Map(), cache = new Map();
+    // Feste 3/4-Komposition der Vorschaubilder (nur Thumbnails; die Inspect-Ansicht dreht frei).
+    const THUMB_PITCH = 0.14, THUMB_YAW = Math.PI / 2 + 0.3;
     // StatTrak™ teilt das Vorschaubild mit dem normalen Skin (gleiche Optik, gleiches Modell).
     const skinKey = (skin) => (skin && (skin.stOf || skin.id)) || 0;
 
@@ -177,20 +175,16 @@ export function createThumbMaker(W = 320, H = 200) {
             if (!w) { w = buildPreviewWeapon(target); weapons.set(wk, w); }
             w.setSkin(skin);
             if (skin.rainbow) w.setAccent(new THREE.Color().setHSL(0.55, 1, 0.55).getHex());
-            obj = w.group; yaw = Math.PI / 2 + 0.3;
+            obj = w.group; yaw = THUMB_YAW;
         }
-        obj.position.set(0, 0, 0);
-        obj.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(obj);
-        const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
         const wrap = new THREE.Group();
-        obj.position.sub(c);
-        wrap.add(obj);
+        const half = centerObject(obj, wrap);
         pivot.add(wrap);
-        pivot.rotation.set(target === 'char' ? 0 : 0.14, yaw, 0);
-        const tanV = Math.tan(camera.fov * Math.PI / 360), tanH = tanV * camera.aspect;
-        const wide = Math.max(size.x, size.z);
-        const d = Math.max((wide / 2 * 1.2) / tanH, (size.y / 2 * 1.35) / tanV, 0.3) + wide * 0.35;
+        const pitch = target === 'char' ? 0 : THUMB_PITCH;
+        pivot.rotation.set(pitch, yaw, 0);
+        // Thumbnails nutzen denselben Fit wie die Inspect-Ansicht, aber mit größerem Rand und
+        // fester 3/4-Drehung (keine Interaktion); der Soldat bekommt einen etwas engeren Rand.
+        const d = fitDistance(half, yaw, pitch, camera.fov, camera.aspect, target === 'char' ? 1.0 : 1.2);
         camera.position.set(0, 0, d);
         camera.lookAt(0, 0, 0);
         renderer.render(scene, camera);
