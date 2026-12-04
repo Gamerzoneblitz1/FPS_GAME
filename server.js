@@ -263,7 +263,7 @@ function sanitizeNades(src) {
 }
 let nextNadeId = 1;
 const nadeTimers = new Map();   // Wurf-ID -> Zünd-Timer (nur zum Aufräumen bei Rundenwechsel)
-// HE-Abschirmung: Wand-/Boden-/Deckenboxen plus exakte Slope-Dreiecke der aktuellen Karte,
+// HE-Abschirmung: Wandboxen plus exakte Flächen- und Slope-Dreiecke der aktuellen Karte,
 // vorab aus der GLB erzeugt (maps/<id>.occluders.json). Fehlt sie oder passt der Quellhash
 // nicht, werden HE-Würfe abgelehnt (fail closed); der Server läuft weiter.
 let occluders = null;
@@ -281,7 +281,7 @@ function occludersFor(mapId) {
         const table = expectedHash
             ? loadTable(path.join(OCCLUDER_DIR, mapId + '.occluders.json'), mapId, expectedHash)
             : null;
-        if (table) console.log('HE-Abschirmung:', mapId, table.wallCount, 'Wandboxen +', table.floorCount, 'Flächenboxen +', table.slopeCount, 'Slope-Dreiecke (' + table.count + ' Boxen gesamt)');
+        if (table) console.log('HE-Abschirmung:', mapId, table.wallCount, 'Wandboxen +', table.floorCount, 'Flächen-Dreiecke +', table.slopeCount, 'Slope-Dreiecke');
         else console.warn('HE-Abschirmung: keine gültige Occluder-Tabelle für', mapId, '- HE-Würfe werden abgelehnt');
         occluderCache.set(mapId, table);
     }
@@ -492,8 +492,9 @@ function nadeDamage(throwerId, at, g, dir, hitBox = -1) {
         const dist = Math.hypot(p.x - at.x, (p.y + 1) - at.y, p.z - at.z);   // Körpermitte ca. 1 m über den Füßen
         if (dist > g.radius) continue;
         // Wand zwischen Explosion und Opfer: kein Schaden. `dir` (Auge→Explosion) sagt, ob das
-        // Opfer auf der Werferseite der getroffenen Fläche steht; nur die Detonationsbox selbst
-        // wird in Explosionsnähe ignoriert, eine zweite Wand blockiert weiterhin.
+        // Opfer auf der Werferseite der getroffenen Fläche steht; der Detonations-Occluder und
+        // angrenzende Flächen am selben Punkt werden in Explosionsnähe ignoriert, eine zweite
+        // Wand blockiert weiterhin.
         if (losBlocked(occluders, p.x, p.y + 1, p.z, at.x, at.y, at.z,
             dir ? dir.x : 0, dir ? dir.y : 0, dir ? dir.z : 0, 0.2, hitBox)) continue;
         const k = 1 - dist / g.radius;

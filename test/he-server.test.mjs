@@ -3,7 +3,7 @@
 // - Wurf durch eine Wand wird geklemmt, Opfer dahinter bleibt unverletzt
 // - Opfer vor der Wand nimmt Schaden
 // - HE an einer echten Rampe/schrägen Decke trifft nur die Detonationsseite
-// - HE über/unter einer echten 0,1-m-Platte trifft nur die Detonationsseite
+// - HE über/unter einer echten horizontalen GLB-Fläche trifft nur die Detonationsseite
 // - fehlende/veraltete Occluder-Tabellen und ein falscher Quellhash lehnen HE-Würfe fail-closed ab
 // - Client-Hilfsboden y=-0.015 wird akzeptiert, ein Ziel außerhalb der Kartenbox abgelehnt.
 import test from 'node:test';
@@ -143,14 +143,16 @@ function connect(port) {
 
 function findTestPlate(table) {
     assert.ok(Number.isInteger(table.wallCount) && table.floorCount > 0, 'kombinierte Tabelle mit Flächen fehlt');
-    for (let i = table.wallCount; i < table.count; i++) {
-        const x = (table.boxes[i * 6] + table.boxes[i * 6 + 3]) / 2;
-        const z = (table.boxes[i * 6 + 2] + table.boxes[i * 6 + 5]) / 2;
-        const top = table.boxes[i * 6 + 4], bottom = table.boxes[i * 6 + 1];
-        // Freie senkrechte Bahnen ober- und unterhalb der Platte; keine zweite Box im Weg.
-        const topClear = !losBlocked(table, x, top + 2, z, x, top + 0.001, z, 0, -1, 0, 0.2, i);
-        const bottomClear = !losBlocked(table, x, bottom - 2, z, x, bottom - 0.001, z, 0, 1, 0, 0.2, i);
-        if (topClear && bottomClear) return { x, z, top, bottom, index: i };
+    for (let j = 0; j < table.floorCount; j++) {
+        const o = j * 9;
+        const x = (table.floors[o] + table.floors[o + 3] + table.floors[o + 6]) / 3;
+        const z = (table.floors[o + 2] + table.floors[o + 5] + table.floors[o + 8]) / 3;
+        const y = (table.floors[o + 1] + table.floors[o + 4] + table.floors[o + 7]) / 3;
+        const index = table.count + j;
+        // Freie senkrechte Bahnen ober- und unterhalb der echten Fläche; keine Wand im Weg.
+        const topClear = !losBlocked(table, x, y + 2, z, x, y + 0.001, z, 0, -1, 0, 0.2, index);
+        const bottomClear = !losBlocked(table, x, y - 2, z, x, y - 0.001, z, 0, 1, 0, 0.2, index);
+        if (topClear && bottomClear) return { x, z, top: y, bottom: y, index };
     }
     return null;
 }
@@ -159,7 +161,7 @@ async function runPlateTest(t, mapId, direction) {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
     const table = loadTable(path.join(ROOT, 'maps', mapId + '.occluders.json'), mapId);
     const plate = findTestPlate(table);
-    assert.ok(plate, 'keine freie 0,1-m-Testfläche in ' + mapId);
+    assert.ok(plate, 'keine freie horizontale Testfläche in ' + mapId);
 
     const srv = await startServer(mapId);
     t.after(() => stopServer(srv));
@@ -280,7 +282,7 @@ function findTestSlope(table, normalYSign = 0) {
             if (!inMapBounds(table.bounds, front.x, front.y, front.z)
                 || !inMapBounds(table.bounds, back.x, back.y, back.z)) continue;
             const impact = resolveHeImpact(table, front, back);
-            if (!impact.hit || impact.index !== table.count + j) continue;
+            if (!impact.hit || impact.index !== table.count + table.floorCount + j) continue;
             if (Math.hypot(impact.x - px, impact.y - py, impact.z - pz) > 0.2) continue;
             const dir = impact.dir;
             const frontOpen = !losBlocked(table, front.x, front.y, front.z, impact.x, impact.y, impact.z,
@@ -387,10 +389,10 @@ test('HE-Abschirmung: echter Server kappt Wurf, schützt Opfer dahinter und trif
 });
 
 for (const mapId of ['mirage-cs2', 'italy']) {
-    test(`HE-Abschirmung über einer 0,1-m-Platte (${mapId}): Detonationsseite trifft, Unterseite bleibt frei`, async (t) => {
+    test(`HE-Abschirmung über einer echten horizontalen Fläche (${mapId}): Detonationsseite trifft, Unterseite bleibt frei`, async (t) => {
         await runPlateTest(t, mapId, 'above');
     });
-    test(`HE-Abschirmung unter einer 0,1-m-Platte (${mapId}): Unterseite trifft, Oberseite bleibt frei`, async (t) => {
+    test(`HE-Abschirmung unter einer echten horizontalen Fläche (${mapId}): Unterseite trifft, Oberseite bleibt frei`, async (t) => {
         await runPlateTest(t, mapId, 'below');
     });
 }
@@ -415,7 +417,7 @@ test('HE wird bei veralteter reiner Wandtabelle fail-closed abgelehnt', async ()
         // Echte Wandtabelle aus der Zeit vor den Flächenmetadaten nachbauen.
         const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'utf8'));
         const stale = { ...current, boxes: current.boxes.slice(0, current.wallCount), count: current.wallCount };
-        for (const key of ['wallCount', 'floorCount', 'floorThickness', 'floorVoxel', 'floorSlope']) delete stale[key];
+        for (const key of ['wallCount', 'floorCount', 'floors', 'floorSlope']) delete stale[key];
         fs.writeFileSync(path.join(dir, 'mirage-cs2.occluders.json'), JSON.stringify(stale));
 
         const srv = await startServer('mirage-cs2', { OCCLUDERS_DIR: dir });
@@ -475,7 +477,7 @@ test('HE-Randprüfung: Client-Boden akzeptiert, Ziel außerhalb der Kartenbox ab
         c.send('selectMap', { id: 'italy', mode: 'dm' });
         assert.ok(await c.waitFor('mapChanged', 2500), 'Kartenwechsel bestätigt');
         await sleep(150);
-        assert.match(srv.log(), /HE-Abschirmung: italy 2635 Wandboxen \+ 2398 Flächenboxen \+ 4041 Slope-Dreiecke/, 'Italy-Occluder nach Kartenwechsel geladen');
+        assert.match(srv.log(), /HE-Abschirmung: italy 2635 Wandboxen \+ 6532 Flächen-Dreiecke \+ 4033 Slope-Dreiecke/, 'Italy-Occluder nach Kartenwechsel geladen');
     } finally {
         c.close();
     }

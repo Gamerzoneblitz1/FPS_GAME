@@ -2,18 +2,19 @@
 // Aufruf: npm run bench:occluders
 //
 // Gemessen wird eine Sichtlinie oberhalb der Kartenbox: Sie trifft keinen Occluder, läuft aber
-// durch die komplette Boxliste. Zusätzlich wird derselbe Strahl ohne die globale
-// Slope-Broad-Phase gemessen ("Slope-Scan"): So werden alle Slope-AABBs geprüft, obwohl der
-// Strahl oberhalb der Karte verläuft. Der echte Slope-Trefferpfad wird separat in der
-// Server-E2E-Suite an echten Rampen beider Karten geprüft.
+// durch die komplette Boxliste. Der Flächen-Exact-Scan nutzt einen senkrechten Strahl durch
+// eine reine Flächentabelle ohne Broad-Phase, damit alle Dreiecke den echten Schnittpfad
+// durchlaufen. Der Slope-Scan prüft ohne globale Abkürzung alle Slope-AABBs; der echte
+// Slope-Trefferpfad wird separat in der Server-E2E-Suite an echten Rampen beider Karten geprüft.
 //
 // Damit einzelne Scheduling-Spikes auf CI-Runnern das Gate nicht flakig machen, werden
 // standardmäßig drei Runden gemessen und der Median der Runden-p95-Werte geprüft. Eine echte
 // Regression erhöht alle Runden; ein einzelner Ausreißer kippt das Gate nicht.
-// Overrides: BENCH_ROUNDS, BENCH_ITERATIONS, BENCH_MAX_P95_MS, BENCH_SLOPE_MAX_P95_MS,
-// BENCH_SLOPE_EXACT_MAX_P95_MS.
+// Overrides: BENCH_ROUNDS, BENCH_ITERATIONS, BENCH_MAX_P95_MS, BENCH_FLOOR_EXACT_MAX_P95_MS,
+// BENCH_SLOPE_MAX_P95_MS, BENCH_SLOPE_EXACT_MAX_P95_MS.
 // Default-Budgets (Median-p95, ca. 2–8x Reserve gegenüber den lokalen Messwerten):
-// Italy 0,30 ms, Mirage-CS2 0,75 ms; Slope-Scan Italy 0,60 ms, Mirage-CS2 1,20 ms;
+// Italy 0,30 ms, Mirage-CS2 0,75 ms; Flächen-Exact-Scan Italy 1,00 ms, Mirage-CS2 4,00 ms;
+// Slope-Scan Italy 0,60 ms, Mirage-CS2 1,20 ms;
 // Slope-Exact-Scan (alle Dreiecke) Italy 0,50 ms, Mirage-CS2 4,00 ms.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,10 +29,12 @@ const ROUNDS = Math.max(1, Math.floor(Number(process.env.BENCH_ROUNDS) || 3));
 const ITERATIONS = Math.max(100, Math.floor(Number(process.env.BENCH_ITERATIONS) || 1200));
 const WARMUP = Math.min(200, Math.floor(ITERATIONS / 5));
 const P95_BUDGET_MS = { 'italy': 0.30, 'mirage-cs2': 0.75 };
+const FLOOR_EXACT_P95_BUDGET_MS = { 'italy': 1.00, 'mirage-cs2': 4.00 };
 const SLOPE_P95_BUDGET_MS = { 'italy': 0.60, 'mirage-cs2': 1.20 };
 const SLOPE_EXACT_P95_BUDGET_MS = { 'italy': 0.50, 'mirage-cs2': 4.00 };
 const DEFAULT_P95_MS = 1;
 const GLOBAL_MAX_P95_MS = Number(process.env.BENCH_MAX_P95_MS);
+const GLOBAL_FLOOR_EXACT_MAX_P95_MS = Number(process.env.BENCH_FLOOR_EXACT_MAX_P95_MS);
 const GLOBAL_SLOPE_MAX_P95_MS = Number(process.env.BENCH_SLOPE_MAX_P95_MS);
 const GLOBAL_SLOPE_EXACT_MAX_P95_MS = Number(process.env.BENCH_SLOPE_EXACT_MAX_P95_MS);
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
@@ -100,9 +103,32 @@ for (const entry of manifest.maps || []) {
     const primary = benchRay(table, ax, ay, az, bx, by, bz);
     if (primary.p95 > maxP95Ms) failed = true;
     console.log(
-        `${entry.id}: ${table.count} Boxen (${table.wallCount} Wand + ${table.floorCount} Fläche) + ${table.slopeCount} Slope-Dreiecke, ` +
+        `${entry.id}: ${table.count} Wandboxen + ${table.floorCount} Flächen-Dreiecke + ${table.slopeCount} Slope-Dreiecke, ` +
         format('Box-Scan', primary, maxP95Ms)
     );
+
+    // Senkrechter Strahl durch eine reine Flächentabelle ohne Broad-Phase: Alle
+    // Flächen-Dreiecke laufen durch den echten Schnittpfad (det/u/v/t), nicht nur durch
+    // die Broad-Phase. Der Strahl liegt außerhalb aller Flächen und trifft keinen Occluder.
+    if (table.floorCount) {
+        const floorBudget = Math.max(0.01, GLOBAL_FLOOR_EXACT_MAX_P95_MS || FLOOR_EXACT_P95_BUDGET_MS[entry.id] || DEFAULT_P95_MS);
+        const floorTable = {
+            ...table,
+            count: 0,
+            wallCount: 0,
+            boxes: new Float64Array(0),
+            floorBounds: null,
+            floorWorld: null,
+            slopeCount: 0,
+            slopes: new Float64Array(0),
+            slopeBounds: null,
+            slopeWorld: null
+        };
+        const fx = b.min[0] - 5, fz = b.min[2] - 5;
+        const floor = benchRay(floorTable, fx, b.max[1] + 5, fz, fx, b.min[1] - 5, fz);
+        if (floor.p95 > floorBudget) failed = true;
+        console.log(`  ↳ ${format('Flächen-Exact-Scan (senkrecht, alle Dreiecke)', floor, floorBudget)}`);
+    }
 
     // Derselbe Strahl ohne globale Slope-Bounds: Er durchläuft alle Slope-AABBs und deren
     // Broad-Phase, trifft aber weiterhin keinen Occluder. Das ist der Slope-Scan-Stresstest.

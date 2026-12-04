@@ -1,10 +1,11 @@
 'use strict';
 // occluders.js — serverseitige Occluder für die HE-Granate.
 //
-// Die Tabelle enthält Wandboxen (0,5-m-Voxel, steile Dreiecke), dünne
-// Boden-/Deckenboxen (0,5-m-XZ-Raster, 0,1 m Dicke, horizontale Dreiecke) und
-// exakte Slope-Dreiecke für Rampen/schräge Decken. Alle werden aus derselben .glb
-// gebaut wie die Client-Kollision in js/glbmap.js (gleiche Skalierung/Zentrierung).
+// Die Tabelle enthält Wandboxen (0,5-m-Voxel, steile Dreiecke) sowie exakte
+// Boden-/Decken- und Slope-Dreiecke (horizontale Flächen bzw. Rampen/schräge
+// Decken). Alle werden aus derselben .glb gebaut wie die Client-Kollision in
+// js/glbmap.js (gleiche Skalierung/Zentrierung). Exakte Flächen-Dreiecke statt
+// eines 0,5-m-Rasters verhindern, dass leere Zellen als Boden blockieren.
 // Der Client fügt danach noch vier unsichtbare Außengrenzen hinzu; die gehören NICHT hierher.
 //
 // Erzeugung (einmalig, nicht im laufenden Spiel): scripts/build-occluders.mjs
@@ -13,8 +14,8 @@
 const fs = require('fs');
 const crypto = require('crypto');
 
-const FORMAT_VERSION = 2;
-const GENERATOR_VERSION = 'occluders-2';
+const FORMAT_VERSION = 3;
+const GENERATOR_VERSION = 'occluders-3';
 
 /**
  * Einzige Normalisierung der Parameter, die Boxen, Slope-Dreiecke und den
@@ -30,9 +31,7 @@ function normalizeOccluderConfig(entry = {}) {
         voxel: Math.max(0.25, Number(entry.voxel) || 0.5),
         wallSlope: Number(entry.wallSlope) || 0.7,
         stepHeight: entry.stepHeight === undefined ? 0.5 : Number(entry.stepHeight),
-        floorSlope: Math.max(0, Math.min(1, Number(entry.floorSlope) || 0.98)),
-        floorThickness: Math.max(0.01, Number(entry.floorThickness) || 0.1),
-        floorVoxel: Math.max(0.1, Number(entry.floorVoxel) || 0.5)
+        floorSlope: Math.max(0, Math.min(1, Number(entry.floorSlope) || 0.98))
     };
 }
 
@@ -68,8 +67,6 @@ function contentHash(raw) {
         wallSlope: raw.wallSlope,
         stepHeight: raw.stepHeight,
         floorSlope: raw.floorSlope,
-        floorThickness: raw.floorThickness,
-        floorVoxel: raw.floorVoxel,
         wallCount: raw.wallCount,
         floorCount: raw.floorCount,
         slopeCount: raw.slopeCount,
@@ -77,6 +74,7 @@ function contentHash(raw) {
         size: raw.size ?? null,
         bounds: raw.bounds ?? null,
         boxes: raw.boxes,
+        floors: raw.floors,
         slopes: raw.slopes
     }));
     return h.digest('hex');
@@ -290,75 +288,10 @@ function mergeVoxels(voxels, ox, oy, oz, size, DX, DY) {
     return boxes;
 }
 
-/** Baut aus horizontalen Dreiecken dünne Boden-/Deckenboxen (eine Y-Schicht je 0,1 m). */
-function buildFloorBoxesFromTriangles(tris, thickness, cell) {
-    if (!tris.length) return [];
-    let minx = Infinity, minz = Infinity, maxx = -Infinity, maxz = -Infinity;
-    for (const t of tris) {
-        const x0 = Math.min(t[0], t[3], t[6]), x1 = Math.max(t[0], t[3], t[6]);
-        const z0 = Math.min(t[2], t[5], t[8]), z1 = Math.max(t[2], t[5], t[8]);
-        if (x0 < minx) minx = x0; if (x1 > maxx) maxx = x1;
-        if (z0 < minz) minz = z0; if (z1 > maxz) maxz = z1;
-    }
-    const ox = minx - cell, oz = minz - cell;
-    const layers = new Map();       // iy -> iz -> Set(ix)
-    const step = cell * 0.5;
-    for (const t of tris) {
-        const e1 = Math.hypot(t[3] - t[0], t[4] - t[1], t[5] - t[2]);
-        const e2 = Math.hypot(t[6] - t[0], t[7] - t[1], t[8] - t[2]);
-        const e3 = Math.hypot(t[3] - t[6], t[4] - t[7], t[5] - t[8]);
-        const n = Math.min(400, Math.max(1, Math.ceil(Math.max(e1, e2, e3) / step)));
-        for (let s = 0; s <= n; s++) for (let u = 0; u <= n - s; u++) {
-            const fs = s / n, ft = u / n;
-            const x = t[0] + (t[3] - t[0]) * fs + (t[6] - t[0]) * ft;
-            const y = t[1] + (t[4] - t[1]) * fs + (t[7] - t[1]) * ft;
-            const z = t[2] + (t[5] - t[2]) * fs + (t[8] - t[2]) * ft;
-            const ix = Math.floor((x - ox) / cell), iz = Math.floor((z - oz) / cell);
-            const iy = Math.floor((y + 1e-6) / thickness);
-            let layer = layers.get(iy);
-            if (!layer) { layer = new Map(); layers.set(iy, layer); }
-            let xs = layer.get(iz);
-            if (!xs) { xs = new Set(); layer.set(iz, xs); }
-            xs.add(ix);
-        }
-    }
-    const boxes = [];
-    for (const [iy, layer] of layers) {
-        const rects = [];
-        for (const [iz, xs] of layer) {
-            const arr = [...xs].sort((a, b) => a - b);
-            let x0 = arr[0], prev = arr[0];
-            for (let i = 1; i <= arr.length; i++) {
-                if (i === arr.length || arr[i] !== prev + 1) {
-                    rects.push({ x0, x1: prev, z: iz });
-                    if (i < arr.length) x0 = arr[i];
-                }
-                if (i < arr.length) prev = arr[i];
-            }
-        }
-        rects.sort((a, b) => a.x0 - b.x0 || a.x1 - b.x1 || a.z - b.z);
-        let cur = null;
-        const flush = () => {
-            if (!cur) return;
-            boxes.push([
-                ox + cur.x0 * cell, iy * thickness - thickness / 2, oz + cur.z0 * cell,
-                ox + (cur.x1 + 1) * cell, iy * thickness + thickness / 2, oz + (cur.z1 + 1) * cell
-            ]);
-            cur = null;
-        };
-        for (const r of rects) {
-            if (cur && r.x0 === cur.x0 && r.x1 === cur.x1 && r.z === cur.z1 + 1) cur.z1 = r.z;
-            else { flush(); cur = { x0: r.x0, x1: r.x1, z0: r.z, z1: r.z }; }
-        }
-        flush();
-    }
-    return boxes;
-}
-
 /**
  * Baut die Boxliste aus einer .glb. Ohne options.floors nur Wände; mit floors:true
- * kommen dünne Boden-/Deckenboxen dazu. options.slopes (öffentlicher Einstieg:
- * buildOccluderBoxes) sammelt zusätzlich Rampen/schräge Decken als exakte Dreiecke.
+ * kommen exakte horizontale Boden-/Decken-Dreiecke dazu. options.slopes (öffentlicher
+ * Einstieg: buildOccluderBoxes) sammelt zusätzlich Rampen/schräge Decken als Dreiecke.
  */
 function buildWallBoxes(file, entry, options = {}) {
     const { json, bin } = readGlb(file);
@@ -371,8 +304,6 @@ function buildWallBoxes(file, entry, options = {}) {
     const includeFloors = !!(options && options.floors);
     const includeSlopes = !!(options && options.slopes);
     const floorSlope = config.floorSlope;
-    const floorThickness = config.floorThickness;
-    const floorVoxel = config.floorVoxel;
     let floorTris = null;
     let slopeTris = null;
 
@@ -407,16 +338,21 @@ function buildWallBoxes(file, entry, options = {}) {
                 const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
                 const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
                 if (len < 1e-9) continue;
+                const longest = Math.max(Math.hypot(e1x, e1y, e1z), Math.hypot(e2x, e2y, e2z),
+                    Math.hypot(bx - cx, by - cy, bz - cz));
+                // Sehr schmale Splitter (Höhe < 1 mm) haben keine verlässliche Normale, können
+                // eine HE-Welle nicht sinnvoll trennen und würden als exaktes Flächen-/Slope-
+                // Dreieck nur Rundungsrauschen abbilden.
+                const degenerate = len < longest * 1e-3;
                 const slopeRatio = Math.abs(ny) / len;
-                if (floorTris && slopeRatio >= floorSlope) {
+                if (floorTris && slopeRatio >= floorSlope && !degenerate) {
                     floorTris.push([ax, ay, az, bx, by, bz, cx, cy, cz]);
                 }
-                if (slopeTris && slopeRatio > wallNy && slopeRatio < floorSlope) {
+                if (slopeTris && slopeRatio > wallNy && slopeRatio < floorSlope && !degenerate) {
                     slopeTris.push([ax, ay, az, bx, by, bz, cx, cy, cz]);
                 }
                 if (slopeRatio > wallNy) continue;                         // Boden/Dach/Slope
                 if (stepH > 0 && Math.max(ay, by, cy) - Math.min(ay, by, cy) <= stepH) continue;   // Stufe/Kante
-                const longest = Math.max(Math.hypot(e1x, e1y, e1z), Math.hypot(e2x, e2y, e2z), Math.hypot(bx - cx, by - cy, bz - cz));
                 const steps = Math.min(400, Math.max(1, Math.ceil(longest / step)));
                 for (let s = 0; s <= steps; s++) for (let t = 0; t <= steps - s; t++) {
                     const fs = s / steps, ft = t / steps;
@@ -431,17 +367,16 @@ function buildWallBoxes(file, entry, options = {}) {
         break;
     }
     const wallBoxes = boxes;
-    const floorBoxes = includeFloors ? buildFloorBoxesFromTriangles(floorTris, floorThickness, floorVoxel) : [];
+    const floors = floorTris || [];
     const slopes = slopeTris || [];
-    const allBoxes = includeFloors ? wallBoxes.concat(floorBoxes) : wallBoxes;
     return {
-        boxes: allBoxes,
+        boxes: wallBoxes,
         wallBoxes,
-        floorBoxes,
+        floors,
         slopes,
-        count: allBoxes.length,
+        count: wallBoxes.length,
         wallCount: wallBoxes.length,
-        floorCount: floorBoxes.length,
+        floorCount: floors.length,
         slopeCount: slopes.length,
         formatVersion: FORMAT_VERSION,
         generatorVersion: GENERATOR_VERSION,
@@ -453,23 +388,48 @@ function buildWallBoxes(file, entry, options = {}) {
         voxel: voxelSize,
         wallSlope: wallNy,
         stepHeight: stepH,
-        floorSlope,
-        floorThickness,
-        floorVoxel
+        floorSlope
     };
 }
 
-/** Baut die kombinierte Tabelle aus Wand- und dünnen Boden-/Deckenboxen. */
+/** Baut die kombinierte Tabelle aus Wandboxen sowie Flächen- und Slope-Dreiecken. */
 function buildOccluderBoxes(file, entry) {
     return buildWallBoxes(file, entry, { floors: true, slopes: true });
 }
 
 // ---------- Tabelle laden (nur Laufzeit) ----------
+function parseTriangles(list, label) {
+    const count = list.length;
+    const coords = new Float64Array(count * 9);
+    const bounds = new Float64Array(count * 6);
+    const world = count ? [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] : null;
+    for (let i = 0; i < count; i++) {
+        const s = list[i];
+        if (!Array.isArray(s) || s.length !== 9) throw new Error(label + '-Dreieck ' + i + ' ist ungültig');
+        for (let k = 0; k < 9; k++) {
+            const v = s[k];
+            if (typeof v !== 'number' || !Number.isFinite(v)) {
+                throw new Error(label + '-Dreieck ' + i + ' enthält keine endliche Zahl');
+            }
+            coords[i * 9 + k] = v;
+        }
+        for (let k = 0; k < 3; k++) {
+            const a = coords[i * 9 + k], b = coords[i * 9 + 3 + k], c = coords[i * 9 + 6 + k];
+            const mn = Math.min(a, b, c), mx = Math.max(a, b, c);
+            bounds[i * 6 + k] = mn;
+            bounds[i * 6 + 3 + k] = mx;
+            if (mn < world[k]) world[k] = mn;
+            if (mx > world[3 + k]) world[3 + k] = mx;
+        }
+    }
+    return { coords, bounds, world };
+}
+
 function loadTable(file, expectedMap, expectedSourceHash = null) {
     try {
         const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
         // Eine leere Tabelle ist für eine GLB-Karte ungültig: sie würde die Abschirmung öffnen.
-        if (!raw || !Array.isArray(raw.boxes) || !Number.isInteger(raw.count) || raw.count < 1 || raw.count !== raw.boxes.length) return null;
+        if (!raw || !Array.isArray(raw.boxes) || !Number.isInteger(raw.count) || raw.count < 0 || raw.count !== raw.boxes.length) return null;
         // Eine Tabelle ohne (oder mit falschem) Kartennamen ist nicht vertrauenswürdig; sonst könnte
         // eine falsche Datei die Abschirmung einer anderen Karte still ersetzen.
         if (expectedMap && raw.map !== expectedMap) return null;
@@ -482,62 +442,51 @@ function loadTable(file, expectedMap, expectedSourceHash = null) {
         if (typeof raw.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(raw.contentHash)) return null;
         if (expectedSourceHash !== null && expectedSourceHash !== undefined && raw.sourceHash !== expectedSourceHash) return null;
         if (contentHash(raw) !== raw.contentHash) return null;
-        // Die kombinierte Aufteilung ist Pflicht; Wand- und Flächenboxen ergeben count.
-        if (!Number.isInteger(raw.wallCount) || !Number.isInteger(raw.floorCount)
-            || raw.wallCount < 0 || raw.floorCount < 0 || raw.wallCount + raw.floorCount !== raw.count) return null;
-        // Slope-Occluder sind exakte Dreiecke, keine Boxen. slopeCount ist separat.
+        // Wandboxen sind die einzigen Boxen; Flächen und Slopes sind exakte Dreiecke.
+        if (!Number.isInteger(raw.wallCount) || raw.wallCount !== raw.count) return null;
+        if (!Number.isInteger(raw.floorCount) || raw.floorCount < 0
+            || !Array.isArray(raw.floors) || raw.floors.length !== raw.floorCount) return null;
         if (!Number.isInteger(raw.slopeCount) || raw.slopeCount < 0
             || !Array.isArray(raw.slopes) || raw.slopes.length !== raw.slopeCount) return null;
-        const floorThickness = Number(raw.floorThickness);
-        const floorVoxel = Number(raw.floorVoxel);
-        const floorSlope = Number(raw.floorSlope);
-        if (!Number.isFinite(floorThickness) || floorThickness <= 0
-            || !Number.isFinite(floorVoxel) || floorVoxel <= 0
-            || !Number.isFinite(floorSlope) || floorSlope < 0 || floorSlope > 1) return null;
+        if (raw.count + raw.floorCount + raw.slopeCount < 1) return null;
+        const floorSlope = raw.floorSlope;
+        if (typeof floorSlope !== 'number' || !Number.isFinite(floorSlope) || floorSlope < 0 || floorSlope > 1) return null;
         const boxes = new Float64Array(raw.count * 6);
         for (let i = 0; i < raw.count; i++) {
             const b = raw.boxes[i];
             if (!Array.isArray(b) || b.length !== 6) return null;
             for (let k = 0; k < 6; k++) {
-                const v = Number(b[k]);
-                if (!Number.isFinite(v)) return null;
+                const v = b[k];
+                if (typeof v !== 'number' || !Number.isFinite(v)) return null;
                 boxes[i * 6 + k] = v;
             }
             if (boxes[i * 6] > boxes[i * 6 + 3] || boxes[i * 6 + 1] > boxes[i * 6 + 4] || boxes[i * 6 + 2] > boxes[i * 6 + 5]) return null;
         }
-        const slopes = new Float64Array(raw.slopeCount * 9);
-        const slopeBounds = new Float64Array(raw.slopeCount * 6);
-        const slopeWorld = raw.slopeCount ? [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] : null;
-        for (let i = 0; i < raw.slopeCount; i++) {
-            const s = raw.slopes[i];
-            if (!Array.isArray(s) || s.length !== 9) return null;
-            for (let k = 0; k < 9; k++) {
-                const v = Number(s[k]);
-                if (!Number.isFinite(v)) return null;
-                slopes[i * 9 + k] = v;
-            }
-            for (let k = 0; k < 3; k++) {
-                const a = slopes[i * 9 + k], b = slopes[i * 9 + 3 + k], c = slopes[i * 9 + 6 + k];
-                const mn = Math.min(a, b, c), mx = Math.max(a, b, c);
-                slopeBounds[i * 6 + k] = mn;
-                slopeBounds[i * 6 + 3 + k] = mx;
-                if (mn < slopeWorld[k]) slopeWorld[k] = mn;
-                if (mx > slopeWorld[3 + k]) slopeWorld[3 + k] = mx;
-            }
-        }
+        const floorData = parseTriangles(raw.floors, 'Flächen');
+        const slopeData = parseTriangles(raw.slopes, 'Slope');
         let bounds = null;
-        if (Array.isArray(raw.bounds?.min) && Array.isArray(raw.bounds?.max)) {
-            const min = raw.bounds.min.map(Number), max = raw.bounds.max.map(Number);
-            if (min.length === 3 && max.length === 3 && [...min, ...max].every(Number.isFinite)
-                && min.every((v, k) => v <= max[k])) bounds = { min, max };
+        if (raw.bounds !== undefined) {
+            const bmin = raw.bounds && raw.bounds.min, bmax = raw.bounds && raw.bounds.max;
+            if (!Array.isArray(bmin) || !Array.isArray(bmax) || bmin.length !== 3 || bmax.length !== 3
+                || ![...bmin, ...bmax].every(v => typeof v === 'number' && Number.isFinite(v))
+                || !bmin.every((v, k) => v <= bmax[k])) return null;
+            bounds = { min: [...bmin], max: [...bmax] };
         }
-        if (!bounds && raw.count) {
-            // Tabellen ohne Randangabe: aus den Boxen ableiten (alte Test-Fixtures).
+        if (!bounds) {
+            // Tabellen ohne Randangabe: aus Boxen und Dreiecken ableiten (Test-Fixtures).
             const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
             for (let i = 0; i < raw.count; i++) for (let k = 0; k < 3; k++) {
                 min[k] = Math.min(min[k], boxes[i * 6 + k]);
                 max[k] = Math.max(max[k], boxes[i * 6 + 3 + k]);
             }
+            for (const data of [floorData, slopeData]) {
+                if (!data.world) continue;
+                for (let k = 0; k < 3; k++) {
+                    min[k] = Math.min(min[k], data.world[k]);
+                    max[k] = Math.max(max[k], data.world[3 + k]);
+                }
+            }
+            if (![...min, ...max].every(Number.isFinite)) return null;
             bounds = { min, max };
         }
         if (!bounds) return null;   // ohne Kartenrand keine sichere Randprüfung
@@ -549,13 +498,14 @@ function loadTable(file, expectedMap, expectedSourceHash = null) {
             contentHash: raw.contentHash,
             wallCount: raw.wallCount,
             floorCount: raw.floorCount,
-            floorThickness,
-            floorVoxel,
+            floors: floorData.coords,
+            floorBounds: floorData.bounds,
+            floorWorld: floorData.world,
             floorSlope,
             slopeCount: raw.slopeCount,
-            slopes,
-            slopeBounds,
-            slopeWorld
+            slopes: slopeData.coords,
+            slopeBounds: slopeData.bounds,
+            slopeWorld: slopeData.world
         };
     } catch (err) {
         return null;
@@ -586,16 +536,15 @@ function segmentBoxT(table, i, ax, ay, az, bx, by, bz) {
     return t0;
 }
 
-/** Broad-Phase: Segment gegen die AABB eines Slope-Dreiecks. */
-function segmentSlopeBoundsT(table, j, ax, ay, az, bx, by, bz) {
-    const b = table.slopeBounds;
-    if (!b) return 0;                         // synthetische Testtabelle ohne Bounds
+/** Broad-Phase: Segment gegen die AABB eines Dreiecks. */
+function segmentBoundsT(bounds, j, ax, ay, az, bx, by, bz) {
+    if (!bounds) return 0;                     // synthetische Testtabelle ohne Bounds
     let t0 = 0, t1 = 1;
     const dx = bx - ax, dy = by - ay, dz = bz - az;
     for (let k = 0; k < 3; k++) {
         const o = k === 0 ? ax : k === 1 ? ay : az;
         const d = k === 0 ? dx : k === 1 ? dy : dz;
-        const mn = b[j * 6 + k], mx = b[j * 6 + 3 + k];
+        const mn = bounds[j * 6 + k], mx = bounds[j * 6 + 3 + k];
         if (Math.abs(d) < 1e-9) {
             if (o < mn || o > mx) return -1;
         } else {
@@ -608,10 +557,15 @@ function segmentSlopeBoundsT(table, j, ax, ay, az, bx, by, bz) {
     }
     return t0;
 }
+function segmentSlopeBoundsT(table, j, ax, ay, az, bx, by, bz) {
+    return segmentBoundsT(table.slopeBounds, j, ax, ay, az, bx, by, bz);
+}
+function segmentFloorBoundsT(table, j, ax, ay, az, bx, by, bz) {
+    return segmentBoundsT(table.floorBounds, j, ax, ay, az, bx, by, bz);
+}
 
-/** Globaler Slope-Bereich: spart den kompletten Slope-Scan bei Strahlen außerhalb. */
-function segmentSlopeWorldT(table, ax, ay, az, bx, by, bz) {
-    const b = table.slopeWorld;
+/** Globaler Bereich einer Dreiecksliste: spart den Scan bei Strahlen außerhalb. */
+function segmentTriangleWorldT(b, ax, ay, az, bx, by, bz) {
     if (!b) return 0;
     let t0 = 0, t1 = 1;
     const dx = bx - ax, dy = by - ay, dz = bz - az;
@@ -631,15 +585,20 @@ function segmentSlopeWorldT(table, ax, ay, az, bx, by, bz) {
     }
     return t0;
 }
+function segmentSlopeWorldT(table, ax, ay, az, bx, by, bz) {
+    return segmentTriangleWorldT(table.slopeWorld, ax, ay, az, bx, by, bz);
+}
+function segmentFloorWorldT(table, ax, ay, az, bx, by, bz) {
+    return segmentTriangleWorldT(table.floorWorld, ax, ay, az, bx, by, bz);
+}
 
-/** Eintritts-t eines Segments in Slope-Dreieck j (0..1), oder -1. */
-function segmentTriangleT(table, j, ax, ay, az, bx, by, bz) {
-    const s = table.slopes;
-    if (!s || j < 0 || j >= table.slopeCount) return -1;
+/** Eintritts-t eines Segments in ein Dreieck einer 9er-Liste (0..1), oder -1. */
+function segmentTriangleDataT(tris, j, ax, ay, az, bx, by, bz) {
+    if (!tris) return -1;
     const o = j * 9;
-    const ax0 = s[o], ay0 = s[o + 1], az0 = s[o + 2];
-    const bx0 = s[o + 3], by0 = s[o + 4], bz0 = s[o + 5];
-    const cx0 = s[o + 6], cy0 = s[o + 7], cz0 = s[o + 8];
+    const ax0 = tris[o], ay0 = tris[o + 1], az0 = tris[o + 2];
+    const bx0 = tris[o + 3], by0 = tris[o + 4], bz0 = tris[o + 5];
+    const cx0 = tris[o + 6], cy0 = tris[o + 7], cz0 = tris[o + 8];
     const e1x = bx0 - ax0, e1y = by0 - ay0, e1z = bz0 - az0;
     const e2x = cx0 - ax0, e2y = cy0 - ay0, e2z = cz0 - az0;
     const dx = bx - ax, dy = by - ay, dz = bz - az;
@@ -656,20 +615,37 @@ function segmentTriangleT(table, j, ax, ay, az, bx, by, bz) {
     const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
     return t >= -1e-9 && t <= 1 + 1e-9 ? Math.max(0, t) : -1;
 }
+function segmentTriangleT(table, j, ax, ay, az, bx, by, bz) {
+    if (!table || j < 0 || j >= table.slopeCount) return -1;
+    return segmentTriangleDataT(table.slopes, j, ax, ay, az, bx, by, bz);
+}
+function segmentFloorTriangleT(table, j, ax, ay, az, bx, by, bz) {
+    if (!table || j < 0 || j >= table.floorCount) return -1;
+    return segmentTriangleDataT(table.floors, j, ax, ay, az, bx, by, bz);
+}
 
 /** Erster Wandtreffer auf a→b: {t (0..1), index} oder {-1, -1}. */
 function firstHitBox(table, ax, ay, az, bx, by, bz) {
-    if (!table || (!table.count && !table.slopeCount)) return { t: -1, index: -1 };
+    if (!table || (!table.count && !table.floorCount && !table.slopeCount)) return { t: -1, index: -1 };
     let best = Infinity, bestI = -1;
     for (let i = 0; i < table.count; i++) {
         const t = segmentBoxT(table, i, ax, ay, az, bx, by, bz);
         if (t >= 0 && t < best) { best = t; bestI = i; }
     }
+    // Flächen- und Slope-Dreiecke folgen als eigene Indexbereiche nach den Wandboxen.
+    if (table.floorCount && segmentFloorWorldT(table, ax, ay, az, bx, by, bz) >= 0) {
+        for (let j = 0; j < table.floorCount; j++) {
+            if (segmentFloorBoundsT(table, j, ax, ay, az, bx, by, bz) < 0) continue;
+            const t = segmentFloorTriangleT(table, j, ax, ay, az, bx, by, bz);
+            if (t >= 0 && t < best) { best = t; bestI = table.count + j; }
+        }
+    }
     if (table.slopeCount && segmentSlopeWorldT(table, ax, ay, az, bx, by, bz) >= 0) {
+        const base = table.count + (table.floorCount || 0);
         for (let j = 0; j < table.slopeCount; j++) {
             if (segmentSlopeBoundsT(table, j, ax, ay, az, bx, by, bz) < 0) continue;
             const t = segmentTriangleT(table, j, ax, ay, az, bx, by, bz);
-            if (t >= 0 && t < best) { best = t; bestI = table.count + j; }
+            if (t >= 0 && t < best) { best = t; bestI = base + j; }
         }
     }
     return best === Infinity ? { t: -1, index: -1 } : { t: best, index: bestI };
@@ -711,26 +687,65 @@ function resolveHeImpact(table, eye, target) {
  * die eigene Seite nicht. Alles andere blockiert.
  */
 function losBlocked(table, ax, ay, az, bx, by, bz, dx, dy, dz, near = 0.2, ignoreBox = -1) {
-    if (!table || (!table.count && !table.slopeCount)) return false;
+    if (!table || (!table.count && !table.floorCount && !table.slopeCount)) return false;
     const len = Math.hypot(bx - ax, by - ay, bz - az);
     if (len < 1e-6) return false;
     const side = Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 1e-9
         && ((ax - bx) * dx + (ay - by) * dy + (az - bz) * dz) <= 0;
+    // Benachbarte Dreiecke teilen sich an Fugen eine Kante. Detoniert die Granate genau
+    // darauf, meldet der erste Treffer nur eines der Dreiecke; die Sichtlinie darf dann nicht
+    // am zweiten, flächengleichen Nachbarn hängen bleiben. Das gilt auch am Wand/Boden-Knoten,
+    // wenn die Wandbox den Treffer gewinnt. Dafür merken wir uns den Detonationspunkt des
+    // ignorierbaren Occluders und überspringen nahe Flächen-/Slope-Treffer am selben Punkt.
+    let ignoredPoint = null;
+    if (side && ignoreBox >= 0) {
+        const floorBase = table.count;
+        const slopeBase = floorBase + (table.floorCount || 0);
+        let tIgn = -1;
+        if (ignoreBox < floorBase) {
+            tIgn = segmentBoxT(table, ignoreBox, ax, ay, az, bx, by, bz);
+        } else if (ignoreBox >= floorBase && ignoreBox < slopeBase) {
+            tIgn = segmentFloorTriangleT(table, ignoreBox - floorBase, ax, ay, az, bx, by, bz);
+        } else if (ignoreBox >= slopeBase && ignoreBox < slopeBase + (table.slopeCount || 0)) {
+            tIgn = segmentTriangleT(table, ignoreBox - slopeBase, ax, ay, az, bx, by, bz);
+        }
+        if (tIgn >= 0) ignoredPoint = [
+            ax + (bx - ax) * tIgn, ay + (by - ay) * tIgn, az + (bz - az) * tIgn
+        ];
+    }
+    const nearHit = (t) => side && (1 - t) * len <= near;
+    const samePoint = (t) => ignoredPoint !== null
+        && Math.hypot(ax + (bx - ax) * t - ignoredPoint[0], ay + (by - ay) * t - ignoredPoint[1],
+            az + (bz - az) * t - ignoredPoint[2]) <= 1e-4;
     for (let i = 0; i < table.count; i++) {
         const t = segmentBoxT(table, i, ax, ay, az, bx, by, bz);
         if (t < 0) continue;
         // Nur der Occluder, an dem die Granate detoniert ist, wird in Explosionsnähe ignoriert -
-        // eine zweite Wand in der Ecke blockiert weiterhin.
-        if (i === ignoreBox && side && (1 - t) * len <= near) continue;
+        // eine zweite Wand in der Ecke blockiert weiterhin. Flächen am selben Punkt werden
+        // weiter unten über ignoredPoint abgedeckt.
+        if (i === ignoreBox && nearHit(t)) continue;
         return true;
     }
+    if (table.floorCount && segmentFloorWorldT(table, ax, ay, az, bx, by, bz) >= 0) {
+        for (let j = 0; j < table.floorCount; j++) {
+            if (segmentFloorBoundsT(table, j, ax, ay, az, bx, by, bz) < 0) continue;
+            const t = segmentFloorTriangleT(table, j, ax, ay, az, bx, by, bz);
+            if (t < 0) continue;
+            const index = table.count + j;
+            if (index === ignoreBox && nearHit(t)) continue;
+            if (nearHit(t) && samePoint(t)) continue;
+            return true;
+        }
+    }
     if (table.slopeCount && segmentSlopeWorldT(table, ax, ay, az, bx, by, bz) >= 0) {
+        const base = table.count + (table.floorCount || 0);
         for (let j = 0; j < table.slopeCount; j++) {
             if (segmentSlopeBoundsT(table, j, ax, ay, az, bx, by, bz) < 0) continue;
             const t = segmentTriangleT(table, j, ax, ay, az, bx, by, bz);
             if (t < 0) continue;
-            const index = table.count + j;
-            if (index === ignoreBox && side && (1 - t) * len <= near) continue;
+            const index = base + j;
+            if (index === ignoreBox && nearHit(t)) continue;
+            if (nearHit(t) && samePoint(t)) continue;
             return true;
         }
     }
@@ -738,7 +753,7 @@ function losBlocked(table, ax, ay, az, bx, by, bz, dx, dy, dz, near = 0.2, ignor
 }
 
 module.exports = {
-    buildWallBoxes, buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT,
+    buildWallBoxes, buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT, segmentFloorTriangleT,
     firstHit, clampToFirstHit, resolveHeImpact, losBlocked, inMapBounds,
     sourceHash, contentHash, FORMAT_VERSION, GENERATOR_VERSION
 };

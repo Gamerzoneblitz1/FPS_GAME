@@ -50,7 +50,7 @@ Fällst du aus der Karte, wirst du zurückgesetzt.
 ## Occluder für die HE-Abschirmung
 
 Der Server schirmt HE-Schaden an Wänden, Böden, Decken und schrägen Flächen ab. Dafür liegt neben jeder GLB eine Tabelle
-`maps/<id>.occluders.json` (Wandboxen, dünne Boden-/Deckenboxen und exakte Slope-Dreiecke, ohne die vier unsichtbaren
+`maps/<id>.occluders.json` (Wandboxen sowie exakte Flächen- und Slope-Dreiecke, ohne die vier unsichtbaren
 Außengrenzen des Clients). Nach einer Kartenänderung neu erzeugen:
 
 ```bash
@@ -58,12 +58,13 @@ npm run build:occluders
 ```
 
 Die Tabellen werden aus derselben GLB, Skalierung und Zentrierung wie die Client-Kollision gebaut
-und von `npm test` gegen die GLB geprüft. Horizontale Dreiecke werden als 0,5-m-XZ-Raster mit
-0,1 m Dicke zu Boden-/Deckenboxen verschmolzen; steile Dreiecke bleiben Wandboxen. Dreiecke
-zwischen `wallSlope` und `floorSlope` (Rampen und schräge Decken) werden als exakte
-Slope-Dreiecke gespeichert. Jede Tabelle enthält `formatVersion: 2`, `generatorVersion`,
-einen SHA-256-`sourceHash` aus GLB und Platzierungsparametern sowie einen `contentHash` über
-Boxen, Slopes und Metadaten. Fehlt eine gültige Tabelle, ist sie alt, passt der Quellhash nicht
+und von `npm test` gegen die GLB geprüft. Steile Dreiecke bleiben Wandboxen. Horizontale Dreiecke
+werden als exakte Boden-/Decken-Dreiecke gespeichert, statt als grobes 0,5-m-Raster ganze Zellen
+zu belegen; dadurch blockieren Lücken und Kanten keine HE-Strahlen mehr. Dreiecke zwischen
+`wallSlope` und `floorSlope` (Rampen und schräge Decken) werden als exakte Slope-Dreiecke
+gespeichert. Jede Tabelle enthält `formatVersion: 3`, `generatorVersion`, einen
+SHA-256-`sourceHash` aus GLB und Platzierungsparametern sowie einen `contentHash` über Boxen,
+Flächen, Slopes und Metadaten. Fehlt eine gültige Tabelle, ist sie alt, passt der Quellhash nicht
 zur aktuellen GLB oder wurde der Inhalt verändert/abgeschnitten, schreibt der Server eine
 Warnung ins Log und lehnt HE-Würfe ab (fail closed), statt Schaden durch Wände zuzulassen. Ziele außerhalb der
 GLB-Box werden abgelehnt; die vier unsichtbaren Außengrenzen des Clients gehören bewusst nicht
@@ -71,7 +72,7 @@ in die Tabelle. Die Scan-Kosten von `losBlocked` misst `npm run bench:occluders`
 
 ## Hinweise
 
-- Sehr große Karten (> ~1 Mio. Dreiecke) laden langsam; vorher in Blender dezimieren oder Draco-komprimieren.
+- Sehr große Karten (> ~1 Mio. Dreiecke) laden langsam; vorher in Blender dezimieren. Die Occluder-Erzeugung unterstützt kein Draco-komprimiertes GLB.
 - Der Bloom-Effekt kann helle Tageslicht-Karten überstrahlen.
 - Die alte `js/map.js` kann gelöscht werden (liegt jetzt als `maps/neon-vault.js`).
 - Lokal testen: `npm start` und `http://localhost:3000` öffnen. Die Seite verbindet sich automatisch mit ihrem eigenen Origin; die feste Render-URL wird nur beim Öffnen als `file://` benutzt.

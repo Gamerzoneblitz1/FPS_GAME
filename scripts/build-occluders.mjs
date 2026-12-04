@@ -1,8 +1,8 @@
 // build-occluders.mjs — erzeugt maps/<id>.occluders.json aus den GLB-Karten.
 // Aufruf: npm run build:occluders
 //
-// Die Tabelle enthält Wandboxen, dünne Boden-/Deckenboxen und exakte Slope-Dreiecke
-// (keine vier Außengrenzen). Format v2 trägt Quellhash und Generatorversion.
+// Die Tabelle enthält Wandboxen sowie exakte Flächen- und Slope-Dreiecke
+// (keine vier Außengrenzen). Format v3 trägt Quellhash und Generatorversion.
 // server.js lädt sie beim Start/Kartenwechsel; das Spiel selbst parst keine GLB.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -32,8 +32,6 @@ for (const entry of manifest.maps || []) {
         wallSlope: data.wallSlope,
         stepHeight: data.stepHeight,
         floorSlope: data.floorSlope,
-        floorThickness: data.floorThickness,
-        floorVoxel: data.floorVoxel,
         wallCount: data.wallCount,
         floorCount: data.floorCount,
         slopeCount: data.slopeCount,
@@ -44,12 +42,13 @@ for (const entry of manifest.maps || []) {
         },
         count: boxes.length,
         boxes,
+        floors: data.floors.map(s => s.map(v => Math.round(v * 1000) / 1000)),
         slopes: data.slopes.map(s => s.map(v => Math.round(v * 1000) / 1000))
     };
     payload.contentHash = contentHash(payload);
     fs.writeFileSync(outFile, JSON.stringify(payload));
     built++;
-    console.log(`${entry.id}: ${data.wallCount} Wandboxen + ${data.floorCount} Flächenboxen + ${data.slopeCount} Slope-Dreiecke (${boxes.length} Boxen gesamt), ${Math.round(fs.statSync(outFile).size / 1024)} KB, ${Date.now() - t0} ms -> ${path.relative(ROOT, outFile)}`);
+    console.log(`${entry.id}: ${data.wallCount} Wandboxen + ${data.floorCount} Flächen-Dreiecke + ${data.slopeCount} Slope-Dreiecke (${boxes.length} Wandboxen), ${Math.round(fs.statSync(outFile).size / 1024)} KB, ${Date.now() - t0} ms -> ${path.relative(ROOT, outFile)}`);
 }
 if (!built) {
     console.error('Keine GLB-Karten in maps/index.json gefunden.');

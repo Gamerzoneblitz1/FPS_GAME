@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT, firstHit, clampToFirstHit, resolveHeImpact, losBlocked, inMapBounds, sourceHash, contentHash, GENERATOR_VERSION } = require('../server/occluders.js');
+const { buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT, segmentFloorTriangleT, firstHit, clampToFirstHit, resolveHeImpact, losBlocked, inMapBounds, sourceHash, contentHash, GENERATOR_VERSION } = require('../server/occluders.js');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function table(boxes) {
@@ -21,6 +21,11 @@ function withSlopes(base, slopes) {
     const flat = new Float64Array(slopes.length * 9);
     slopes.forEach((s, i) => { for (let k = 0; k < 9; k++) flat[i * 9 + k] = s[k]; });
     return { ...base, slopeCount: slopes.length, slopes: flat };
+}
+function withFloors(base, floors) {
+    const flat = new Float64Array(floors.length * 9);
+    floors.forEach((s, i) => { for (let k = 0; k < 9; k++) flat[i * 9 + k] = s[k]; });
+    return { ...base, floorCount: floors.length, floors: flat };
 }
 
 test('Segment gegen Box: Eintritt, Treffer und Fehlschlag', () => {
@@ -71,6 +76,78 @@ test('Dreiecks-Occluder blockiert, wird als Index nach den Boxen erkannt und bei
         'Detonations-Slope wird in Explosionsnähe ignoriert');
 });
 
+test('Flächen-Dreiecke blockieren exakt und folgen als Index nach den Wandboxen', () => {
+    const floor = withFloors(table([[5, -1, -1, 6, 1, 1]]), [[0, 0, 0, 0, 0, 2, 2, 0, 0]]);
+    assert.equal(segmentFloorTriangleT(floor, 0, 0.5, 1, 0.5, 0.5, -1, 0.5), 0.5);
+    assert.equal(losBlocked(floor, 0.5, 1, 0.5, 0.5, -1, 0.5, 0, -1, 0), true, 'Fläche blockiert die Sichtlinie');
+    const hit = resolveHeImpact(floor, { x: 0.5, y: 1, z: 0.5 }, { x: 0.5, y: -1, z: 0.5 });
+    assert.equal(hit.hit, true);
+    assert.equal(hit.index, 1, 'Flächen-Index folgt nach den Wandboxen');
+    assert.ok(Math.abs(hit.y) < 1e-9, 'Kappung liegt am Flächen-Dreieck');
+});
+
+test('angrenzende coplanare Flächen blockieren die Detonationsseite an der gemeinsamen Kante nicht', () => {
+    const floorTris = [
+        [0, 0, 0, 2, 0, 0, 0, 0, 2],
+        [2, 0, 0, 2, 0, 2, 0, 0, 2]
+    ];
+    const t = withFloors(table([[20, -1, -1, 21, 1, 1]]), floorTris);
+    // Explosion exakt auf der gemeinsamen Diagonale, Opfer darüber; der Strahl endet im
+    // Detonationspunkt und trifft beide Dreiecke. Das ignorierte Dreieck allein reicht nicht.
+    assert.equal(losBlocked(t, 1, 1, 1, 1, 0, 1, 0, -1, 0, 0.2, 1), false, 'Kante mit erster Fläche als Detonationsfläche');
+    assert.equal(losBlocked(t, 1, 1, 1, 1, 0, 1, 0, -1, 0, 0.2, 2), false, 'Kante mit zweiter Fläche als Detonationsfläche');
+    assert.equal(losBlocked(t, 1, 1, 1, 1, 0, 1, 0, -1, 0), true, 'ohne Detonationsfläche blockiert die Fläche');
+
+    // Eine echte zweite Fläche 0,1 m über der Detonation bleibt eine Abschirmung.
+    const withCeiling = withFloors(table([[20, -1, -1, 21, 1, 1]]), [
+        ...floorTris,
+        [0.5, 0.1, 0.5, 1.5, 0.1, 0.5, 1, 0.1, 1.5]
+    ]);
+    assert.equal(losBlocked(withCeiling, 1, 1, 1, 1, 0, 1, 0, -1, 0, 0.2, 1), true,
+        'eine andere nahe Fläche wird nicht mit ignoriert');
+
+    // Wandbox und Fläche treffen sich am selben Knoten; die Box gewinnt den ersten Treffer.
+    const corner = withFloors(table([[-1, -1, -1, 1, 0, 1]]), [[-1, 0, -1, 1, 0, -1, 0, 0, 1]]);
+    const impact = resolveHeImpact(corner, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 });
+    assert.equal(impact.index, 0, 'Wandbox gewinnt am gemeinsamen Knoten');
+    assert.equal(losBlocked(corner, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0.2, impact.index), false,
+        'Bodenfläche am Wandknoten blockiert die Detonationsseite nicht');
+});
+
+test('echte Floor-Dreiecke sind geladen und schneidbar', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
+    for (const entry of manifest.maps) {
+        if (entry.type !== 'glb') continue;
+        const t = loadTable(path.join(ROOT, 'maps', entry.id + '.occluders.json'), entry.id);
+        assert.ok(t && t.floorCount > 0, 'Flächen-Dreiecke fehlen: ' + entry.id);
+        const s = t.floors;
+        const ax = s[0], ay = s[1], az = s[2];
+        const bx = s[3], by = s[4], bz = s[5];
+        const cx = s[6], cy = s[7], cz = s[8];
+        const ux = bx - ax, uy = by - ay, uz = bz - az;
+        const vx = cx - ax, vy = cy - ay, vz = cz - az;
+        const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const nl = Math.hypot(nx, ny, nz);
+        assert.ok(nl > 1e-9, 'Flächen-Dreieck ist degeneriert: ' + entry.id);
+        const px = (ax + bx + cx) / 3, py = (ay + by + cy) / 3, pz = (az + bz + cz) / 3;
+        const tHit = segmentFloorTriangleT(t, 0,
+            px + nx / nl * 2, py + ny / nl * 2, pz + nz / nl * 2,
+            px - nx / nl * 2, py - ny / nl * 2, pz - nz / nl * 2);
+        assert.ok(tHit >= 0, 'echtes Flächen-Dreieck wird nicht geschnitten: ' + entry.id);
+        // Splitter mit praktisch verschwindender Höhe haben keine stabile Normale und
+        // würden die zentrale Senkrechte nur scheinbar verfehlen.
+        for (let i = 0; i < t.floorCount; i++) {
+            const o = i * 9;
+            const ux = t.floors[o + 3] - t.floors[o], uy = t.floors[o + 4] - t.floors[o + 1], uz = t.floors[o + 5] - t.floors[o + 2];
+            const vx = t.floors[o + 6] - t.floors[o], vy = t.floors[o + 7] - t.floors[o + 1], vz = t.floors[o + 8] - t.floors[o + 2];
+            const wx = t.floors[o + 6] - t.floors[o + 3], wy = t.floors[o + 7] - t.floors[o + 4], wz = t.floors[o + 8] - t.floors[o + 5];
+            const cross = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+            const longest = Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(wx, wy, wz));
+            assert.ok(cross > longest * 1e-4, `${entry.id}: degeneriertes Flächen-Dreieck ${i}`);
+        }
+    }
+});
+
 test('echte Slope-Dreiecke sind geladen und schneidbar', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     for (const entry of manifest.maps) {
@@ -108,9 +185,7 @@ test('sourceHash reagiert auf jede platzierungsrelevante Einstellung', () => {
         voxel: 0.6,
         wallSlope: 0.6,
         stepHeight: 0.4,
-        floorSlope: 0.9,
-        floorThickness: 0.2,
-        floorVoxel: 0.6
+        floorSlope: 0.9
     };
     for (const [key, value] of Object.entries(variants)) {
         assert.notEqual(sourceHash(file, { ...entry, [key]: value }), base, 'Hash ignoriert ' + key);
@@ -135,8 +210,8 @@ test('Slope-Klassifikation nutzt wallSlope/floorSlope und enthält echte Rampen-
     }
     // Mit floorSlope == wallSlope gibt es keinen Zwischenbereich mehr.
     const noSlopes = buildOccluderBoxes(file, { ...entry, floorSlope: wallNy });
-    assert.equal(noSlopes.slopeCount, 0, 'keine Slope-Dreiecke bei leerem Zwischenbereich');
-    assert.ok(noSlopes.count > 0, 'Wand-/Flächenboxen bleiben erhalten');
+        assert.equal(noSlopes.slopeCount, 0, 'keine Slope-Dreiecke bei leerem Zwischenbereich');
+        assert.ok(noSlopes.count > 0, 'Wandboxen bleiben erhalten');
 });
 
 test('Sichtlinie: Wand am Explosionspunkt blockiert nur die Rückseite', () => {
@@ -158,30 +233,32 @@ test('Sichtlinie ohne Wurfrichtung blockiert jede Wand (konservativer Fallback)'
     assert.equal(losBlocked(WALL, -1, 1, 0, 0, 0, 0, 0, 0, 0, 0.2, 0), true);
 });
 
-test('echte 0,1-m-Fläche der kombinierten Tabelle trennt beide Seiten', () => {
+test('echte Flächen-Dreiecke trennen beide Seiten', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;
         const t = loadTable(path.join(ROOT, 'maps', entry.id + '.occluders.json'), entry.id);
         assert.ok(t, 'Tabelle fehlt: ' + entry.id);
         let checked = 0;
-        // Die ersten Flächenboxen reichen: mindestens eine freie Platte pro Karte.
-        for (let i = t.wallCount; i < Math.min(t.count, t.wallCount + 80) && !checked; i++) {
-            const x = (t.boxes[i * 6] + t.boxes[i * 6 + 3]) / 2;
-            const z = (t.boxes[i * 6 + 2] + t.boxes[i * 6 + 5]) / 2;
-            const top = t.boxes[i * 6 + 4], bottom = t.boxes[i * 6 + 1];
-            const te = top + 0.001, be = bottom - 0.001;
-            const topFree = !losBlocked(t, x, top + 1, z, x, te, z, 0, -1, 0, 0.2, i);
-            const belowBlocked = losBlocked(t, x, bottom - 1, z, x, te, z, 0, -1, 0, 0.2, i);
-            const bottomFree = !losBlocked(t, x, bottom - 1, z, x, be, z, 0, 1, 0, 0.2, i);
-            const aboveBlocked = losBlocked(t, x, top + 1, z, x, be, z, 0, 1, 0, 0.2, i);
+        // Ein freies Dreieck pro Karte genügt als Platten-/Deckennachweis; weitere
+        // Flächen werden vom Sweep unten geprüft.
+        for (let j = 0; j < t.floorCount && !checked; j++) {
+            const o = j * 9;
+            const x = (t.floors[o] + t.floors[o + 3] + t.floors[o + 6]) / 3;
+            const z = (t.floors[o + 2] + t.floors[o + 5] + t.floors[o + 8]) / 3;
+            const y = (t.floors[o + 1] + t.floors[o + 4] + t.floors[o + 7]) / 3;
+            const index = t.count + j;
+            const topFree = !losBlocked(t, x, y + 1, z, x, y + 0.001, z, 0, -1, 0, 0.2, index);
+            const belowBlocked = losBlocked(t, x, y - 1, z, x, y + 0.001, z, 0, -1, 0, 0.2, index);
+            const bottomFree = !losBlocked(t, x, y - 1, z, x, y - 0.001, z, 0, 1, 0, 0.2, index);
+            const aboveBlocked = losBlocked(t, x, y + 1, z, x, y - 0.001, z, 0, 1, 0, 0.2, index);
             if (topFree && belowBlocked && bottomFree && aboveBlocked) checked = 1;
         }
-        assert.equal(checked, 1, 'keine freie 0,1-m-Fläche in den ersten 80 Boxen: ' + entry.id);
+        assert.equal(checked, 1, 'keine freie echte Fläche: ' + entry.id);
     }
 });
 
-test('Flächen-Sweep: repräsentative echte Platten trennen beide Seiten', () => {
+test('Flächen-Sweep: repräsentative echte Dreiecke trennen beide Seiten', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;
@@ -189,19 +266,21 @@ test('Flächen-Sweep: repräsentative echte Platten trennen beide Seiten', () =>
         assert.ok(t, 'Tabelle fehlt: ' + entry.id);
         const stride = Math.max(1, Math.floor(t.floorCount / 160));
         let clean = 0;
-        for (let i = t.wallCount; i < t.count; i += stride) {
-            const x = (t.boxes[i * 6] + t.boxes[i * 6 + 3]) / 2;
-            const z = (t.boxes[i * 6 + 2] + t.boxes[i * 6 + 5]) / 2;
-            const top = t.boxes[i * 6 + 4], bottom = t.boxes[i * 6 + 1];
-            if (losBlocked(t, x, top + 2, z, x, top + 0.001, z, 0, -1, 0, 0.2, i)) continue;
-            if (losBlocked(t, x, bottom - 2, z, x, bottom - 0.001, z, 0, 1, 0, 0.2, i)) continue;
+        for (let j = 0; j < t.floorCount; j += stride) {
+            const o = j * 9;
+            const x = (t.floors[o] + t.floors[o + 3] + t.floors[o + 6]) / 3;
+            const z = (t.floors[o + 2] + t.floors[o + 5] + t.floors[o + 8]) / 3;
+            const y = (t.floors[o + 1] + t.floors[o + 4] + t.floors[o + 7]) / 3;
+            const index = t.count + j;
+            if (losBlocked(t, x, y + 2, z, x, y + 0.001, z, 0, -1, 0, 0.2, index)) continue;
+            if (losBlocked(t, x, y - 2, z, x, y - 0.001, z, 0, 1, 0, 0.2, index)) continue;
             clean++;
-            const topFree = !losBlocked(t, x, top + 1, z, x, top + 0.001, z, 0, -1, 0, 0.2, i);
-            const belowBlocked = losBlocked(t, x, bottom - 1, z, x, top + 0.001, z, 0, -1, 0, 0.2, i);
-            const bottomFree = !losBlocked(t, x, bottom - 1, z, x, bottom - 0.001, z, 0, 1, 0, 0.2, i);
-            const aboveBlocked = losBlocked(t, x, top + 1, z, x, bottom - 0.001, z, 0, 1, 0, 0.2, i);
+            const topFree = !losBlocked(t, x, y + 1, z, x, y + 0.001, z, 0, -1, 0, 0.2, index);
+            const belowBlocked = losBlocked(t, x, y - 1, z, x, y + 0.001, z, 0, -1, 0, 0.2, index);
+            const bottomFree = !losBlocked(t, x, y - 1, z, x, y - 0.001, z, 0, 1, 0, 0.2, index);
+            const aboveBlocked = losBlocked(t, x, y + 1, z, x, y - 0.001, z, 0, 1, 0, 0.2, index);
             assert.ok(topFree && belowBlocked && bottomFree && aboveBlocked,
-                `${entry.id} Fläche ${i} trennt die Seiten nicht korrekt`);
+                `${entry.id} Fläche ${j} trennt die Seiten nicht korrekt`);
         }
         assert.ok(clean >= 8, `zu wenige freie Flächen im Sweep: ${entry.id} (${clean})`);
     }
@@ -222,11 +301,62 @@ test('dünne Platte schirmt HE über und unter der Fläche ab', () => {
     assert.ok(Math.abs(hit.y - 0.05) < 1e-9, 'Detonation liegt an der Plattenoberseite');
 });
 
+test('Regression: freie Bodenflächen werden nicht durch das grobe Flächenraster blockiert', () => {
+    // Die zwei historischen Diagnosepunkte lagen in leeren Zellen der früheren
+    // 0,5-m-Flächenboxen. Der HE-Strahl darf dort keine Fläche treffen.
+    const cases = [
+        { map: 'italy', x: -51.226333, z: 9.702667, top: 20.75, torso: 20.15 },
+        { map: 'mirage-cs2', x: -77.515667, z: -31.137667, top: 6.95, torso: 6.35 }
+    ];
+    for (const c of cases) {
+        const t = loadTable(path.join(ROOT, 'maps', c.map + '.occluders.json'), c.map);
+        assert.ok(t, 'Tabelle fehlt: ' + c.map);
+        assert.equal(
+            losBlocked(t, c.x, c.torso, c.z, c.x, c.top, c.z, 0, -1, 0, 0.2, -1),
+            false,
+            `${c.map}: freier Bodenpunkt (${c.x}, ${c.z}) wird blockiert`
+        );
+    }
+
+    // Breite Stichprobe aus den alten Flächenboxen: Jeder Punkt lag in einer Box, die
+    // exakte Tabelle hat dort aber kein Dreieck. Die 24 Punkte wurden gegen die alten
+    // v2-Tabellen erzeugt und decken beide Karten und mehrere Höhen ab.
+    const rasterCases = {
+        italy: [
+            [-24.893, -39.714, 4.65, 3.55], [19.857, -11.214, 4.65, 3.55],
+            [52.607, -70.714, 9.45, 8.35], [50.857, -76.214, 10.15, 9.05],
+            [36.857, 24.786, 9.25, 8.15], [-19.643, -101.214, 9.75, 8.65],
+            [-3.643, -93.214, 9.75, 8.65], [-3.643, -92.214, 9.75, 8.65],
+            [-3.643, -84.714, 9.75, 8.65], [-3.393, -83.714, 9.75, 8.65],
+            [-3.643, -119.214, 19.75, 18.65], [-0.643, -119.214, 19.75, 18.65]
+        ],
+        'mirage-cs2': [
+            [-77.349, -30.971, 7.45, 6.35], [-77.349, -34.471, 7.65, 6.55],
+            [46.651, 46.529, 7.65, 6.55], [-77.349, -36.471, 7.75, 6.65],
+            [14.901, 32.529, 7.85, 6.75], [21.651, 0.029, 7.85, 6.75],
+            [21.651, 1.529, 7.85, 6.75], [-77.349, -77.471, 8.65, 7.55],
+            [-77.349, -81.471, 8.55, 7.45], [-40.599, 1.029, 8.55, 7.45],
+            [-77.349, -85.971, 8.45, 7.35], [-77.349, -69.971, 8.45, 7.35]
+        ]
+    };
+    for (const [map, points] of Object.entries(rasterCases)) {
+        const t = loadTable(path.join(ROOT, 'maps', map + '.occluders.json'), map);
+        assert.ok(t, 'Tabelle fehlt: ' + map);
+        for (const [x, z, from, to] of points) {
+            assert.equal(
+                losBlocked(t, x, from, z, x, to, z, 0, -1, 0, 0.2, -1),
+                false,
+                `${map}: alte Flächenbox bei (${x}, ${z}) blockiert noch`
+            );
+        }
+    }
+});
+
 test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     const expected = {
-        'mirage-cs2': { wall: 7114, floor: 13192, slope: 25933, total: 20306 },
-        italy: { wall: 2635, floor: 2398, slope: 4041, total: 5033 }
+        'mirage-cs2': { wall: 7114, floor: 39123, slope: 25928, total: 7114 },
+        italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 }
     };
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;
@@ -235,19 +365,16 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
         assert.ok(t, 'Tabelle fehlt: ' + entry.id);
         // Neue GLB-Karte? Dann hier die erwarteten Wand-/Flächenzahlen ergänzen.
         assert.deepEqual({ wall: t.wallCount, floor: t.floorCount, slope: t.slopeCount, total: t.count }, expected[entry.id], 'Occluderzahlen weichen ab: ' + entry.id);
-        assert.equal(t.floorThickness, 0.1, 'Flächendicke ist 0,1 m: ' + entry.id);
-        assert.equal(t.floorVoxel, 0.5, 'Flächenraster ist 0,5 m: ' + entry.id);
-        assert.equal(t.wallCount + t.floorCount, t.count, 'Wand- und Flächenboxen ergeben die Gesamtzahl: ' + entry.id);
+        assert.equal(t.wallCount, t.count, 'count zählt nur Wandboxen: ' + entry.id);
+        assert.equal(t.floorCount * 9, t.floors.length, 'Flächen sind exakte Dreiecke: ' + entry.id);
+        assert.ok(t.floorCount > 0, 'Flächen-Dreiecke fehlen: ' + entry.id);
         assert.ok(t.slopeCount > 0, 'Slope-Occluder fehlen: ' + entry.id);
-        assert.equal(t.formatVersion, 2, 'Tabellenformat v2: ' + entry.id);
+        assert.equal(t.formatVersion, 3, 'Tabellenformat v3: ' + entry.id);
         assert.equal(t.generatorVersion, GENERATOR_VERSION, 'Generatorversion passt: ' + entry.id);
         assert.match(t.sourceHash, /^[a-f0-9]{64}$/, 'Quellhash fehlt: ' + entry.id);
         assert.equal(t.sourceHash, sourceHash(path.join(ROOT, entry.file), entry), 'Quellhash passt zur GLB: ' + entry.id);
         assert.match(t.contentHash, /^[a-f0-9]{64}$/, 'Content-Hash fehlt: ' + entry.id);
-        for (let i = t.wallCount; i < t.count; i++) {
-            const h = t.boxes[i * 6 + 4] - t.boxes[i * 6 + 1];
-            assert.ok(h > 0.099 && h < 0.101, 'Flächenbox ist 0,1 m dick: ' + entry.id + ' #' + i);
-        }
+        for (const value of t.floors) assert.ok(Number.isFinite(value), 'endliche Flächenkoordinaten in ' + entry.id);
         assert.ok(t.bounds, 'Kartenrand fehlt: ' + entry.id);
         for (const v of [...t.bounds.min, ...t.bounds.max]) assert.ok(Number.isFinite(v), 'endlicher Kartenrand: ' + entry.id);
         for (let k = 0; k < 3; k++) assert.ok(t.bounds.min[k] <= t.bounds.max[k], 'Kartenrand min <= max: ' + entry.id);
@@ -287,6 +414,12 @@ test('Occluder-Tabelle wird aus der GLB reproduziert (kein Drift)', () => {
                     `${entry.id} Box ${i} Koordinate ${k} weicht ab`);
             }
         }
+        for (let i = 0; i < built.floorCount; i++) {
+            for (let k = 0; k < 9; k++) {
+                assert.ok(Math.abs(Math.round(built.floors[i][k] * 1000) / 1000 - t.floors[i * 9 + k]) < 1e-9,
+                    `${entry.id} Fläche ${i} Koordinate ${k} weicht ab`);
+            }
+        }
         for (let i = 0; i < built.slopeCount; i++) {
             for (let k = 0; k < 9; k++) {
                 assert.ok(Math.abs(Math.round(built.slopes[i][k] * 1000) / 1000 - t.slopes[i * 9 + k]) < 1e-9,
@@ -311,13 +444,12 @@ test('loadTable lehnt fehlende, falsche und beschädigte Tabellen ab', () => {
         const payload = { map: 'x', count: 1, boxes: [[0, 0, 0, 1, 1, 1]] };
         const combined = {
             ...payload,
-            formatVersion: 2,
+            formatVersion: 3,
             generatorVersion: GENERATOR_VERSION,
             sourceHash: 'a'.repeat(64),
             wallCount: 1,
             floorCount: 0,
-            floorThickness: 0.1,
-            floorVoxel: 0.5,
+            floors: [],
             floorSlope: 0.98,
             slopeCount: 0,
             slopes: []
@@ -336,26 +468,52 @@ test('loadTable lehnt fehlende, falsche und beschädigte Tabellen ab', () => {
         assert.equal(ok.count, 1);
         assert.equal(ok.wallCount, 1);
         assert.equal(ok.floorCount, 0);
+        assert.equal(ok.floors.length, 0);
         assert.equal(ok.slopeCount, 0);
-        assert.equal(ok.floorThickness, 0.1);
+        assert.equal(ok.floorSlope, 0.98);
         assert.match(ok.sourceHash, /^[a-f0-9]{64}$/);
         assert.deepEqual(ok.bounds, { min: [0, 0, 0], max: [1, 1, 1] }, 'Rand aus Boxen abgeleitet');
         fs.writeFileSync(file, JSON.stringify(combined));
         assert.ok(loadTable(file, 'x', 'a'.repeat(64)), 'passender Quellhash wird akzeptiert');
         assert.equal(loadTable(file, 'x', 'b'.repeat(64)), null, 'falscher Quellhash wird abgelehnt');
-        fs.writeFileSync(file, JSON.stringify(withHash({ wallCount: 0, floorCount: 1 })));
-        assert.ok(loadTable(file, 'x'), 'kombinierte Metadaten passen zur Gesamtzahl');
-        fs.writeFileSync(file, JSON.stringify({ ...combined, wallCount: 1, floorCount: 1 }));
-        assert.equal(loadTable(file, 'x'), null, 'Wand-/Flächenzahl passt nicht zur Gesamtzahl');
-        fs.writeFileSync(file, JSON.stringify({ ...combined, floorThickness: 0 }));
-        assert.equal(loadTable(file, 'x'), null, 'ungültige Flächendicke');
-        fs.writeFileSync(file, JSON.stringify({ ...combined, slopeCount: 1, slopes: [] }));
+        const withFloor = withHash({ floorCount: 1, floors: [[0, 0, 0, 0, 0, 1, 1, 0, 0]] });
+        fs.writeFileSync(file, JSON.stringify(withFloor));
+        const floorOk = loadTable(file, 'x');
+        assert.ok(floorOk, 'Tabelle mit gültigem Flächen-Dreieck wird akzeptiert');
+        assert.equal(floorOk.floorCount, 1);
+        assert.equal(floorOk.floors.length, 9);
+        assert.equal(floorOk.count, 1, 'Flächen zählen nicht als Boxen');
+        fs.writeFileSync(file, JSON.stringify(withHash({ wallCount: 0, count: 0, boxes: [], floorCount: 1, floors: [[0, 0, 0, 0, 0, 1, 1, 0, 0]] })));
+        assert.ok(loadTable(file, 'x'), 'flächen-only-Tabelle mit abgeleitetem Rand wird akzeptiert');
+        fs.writeFileSync(file, JSON.stringify(withHash({ wallCount: 0, floorCount: 1, floors: withFloor.floors })));
+        assert.equal(loadTable(file, 'x'), null, 'wallCount muss count entsprechen (mit gültigem Hash)');
+        fs.writeFileSync(file, JSON.stringify(withHash({ floorCount: 2, floors: [] })));
+        assert.equal(loadTable(file, 'x'), null, 'Flächenzahl und Dreiecksliste müssen zusammenpassen');
+        fs.writeFileSync(file, JSON.stringify(withHash({ floorCount: 1, floors: [[0, 0, 0, 0, 0, 1, 1, 0]] })));
+        assert.equal(loadTable(file, 'x'), null, 'unvollständiges Flächen-Dreieck');
+        fs.writeFileSync(file, JSON.stringify(withHash({ floorCount: 1, floors: [[0, 0, 0, 0, 0, 1, 1, 0, null]] })));
+        assert.equal(loadTable(file, 'x'), null, 'nicht-numerische Flächenkoordinate');
+        fs.writeFileSync(file, JSON.stringify(withHash({ floorCount: 1, floors: [['0', 0, 0, 0, 0, 1, 1, 0, 0]] })));
+        assert.equal(loadTable(file, 'x'), null, 'Flächenkoordinate als String');
+        fs.writeFileSync(file, JSON.stringify(withHash({ boxes: [[0, 0, 0, 1, 1, null]] })));
+        assert.equal(loadTable(file, 'x'), null, 'Boxkoordinate null');
+        fs.writeFileSync(file, JSON.stringify(withHash({ boxes: [[0, 0, 0, 1, 1, '1']] })));
+        assert.equal(loadTable(file, 'x'), null, 'Boxkoordinate als String');
+        fs.writeFileSync(file, JSON.stringify(withHash({ bounds: { min: ['0', 0, 0], max: [1, 1, 1] } })));
+        assert.equal(loadTable(file, 'x'), null, 'Randkoordinate als String');
+        fs.writeFileSync(file, JSON.stringify(withHash({ floorSlope: '0.98' })));
+        assert.equal(loadTable(file, 'x'), null, 'floorSlope als String');
+        fs.writeFileSync(file, JSON.stringify(withHash({ floorSlope: 2 })));
+        assert.equal(loadTable(file, 'x'), null, 'ungültige floorSlope');
+        fs.writeFileSync(file, JSON.stringify(withHash({ slopeCount: 1, slopes: [] })));
         assert.equal(loadTable(file, 'x'), null, 'Slope-Zahl passt nicht');
         const withSlope = withHash({ slopeCount: 1, slopes: [[0, 0, 0, 0, 1, 0, 0, 0, 1]] });
         fs.writeFileSync(file, JSON.stringify(withSlope));
         assert.ok(loadTable(file, 'x'), 'Tabelle mit gültigem Slope-Content-Hash wird akzeptiert');
         fs.writeFileSync(file, JSON.stringify({ ...withSlope, slopeCount: 0, slopes: [] }));
         assert.equal(loadTable(file, 'x'), null, 'abgeschnittene Slopes mit altem Content-Hash werden abgelehnt');
+        fs.writeFileSync(file, JSON.stringify(withHash({ slopeCount: 1, slopes: [] })));
+        assert.equal(loadTable(file, 'x'), null, 'Slope-Zahl und Liste müssen zusammenpassen');
         fs.writeFileSync(file, JSON.stringify({ ...combined, formatVersion: 1 }));
         assert.equal(loadTable(file, 'x'), null, 'falsche Formatversion');
         fs.writeFileSync(file, JSON.stringify({ ...combined, generatorVersion: 'occluders-1' }));
@@ -367,13 +525,13 @@ test('loadTable lehnt fehlende, falsche und beschädigte Tabellen ab', () => {
         assert.equal(loadTable(path.join(dir, 'fehlt.json'), 'x'), null, 'fehlende Datei');
         fs.writeFileSync(file, '{ kaputt');
         assert.equal(loadTable(file, 'x'), null, 'kaputtes JSON');
-        fs.writeFileSync(file, JSON.stringify({ ...combined, count: 2 }));
+        fs.writeFileSync(file, JSON.stringify(withHash({ count: 2 })));
         assert.equal(loadTable(file, 'x'), null, 'count passt nicht');
         fs.writeFileSync(file, JSON.stringify({ map: 'x', count: 0, boxes: [] }));
         assert.equal(loadTable(file, 'x'), null, 'leere Tabelle');
-        fs.writeFileSync(file, JSON.stringify({ ...combined, boxes: [[0, 0, 0, 1, 1]] }));
+        fs.writeFileSync(file, JSON.stringify(withHash({ boxes: [[0, 0, 0, 1, 1]] })));
         assert.equal(loadTable(file, 'x'), null, 'falsche Boxlänge');
-        fs.writeFileSync(file, JSON.stringify({ ...combined, boxes: [[2, 0, 0, 1, 1, 1]] }));
+        fs.writeFileSync(file, JSON.stringify(withHash({ boxes: [[2, 0, 0, 1, 1, 1]] })));
         assert.equal(loadTable(file, 'x'), null, 'min > max');
         fs.writeFileSync(file, JSON.stringify({ ...combined, map: undefined }));
         assert.equal(loadTable(file, 'x'), null, 'Kartenname fehlt');
