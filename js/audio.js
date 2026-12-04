@@ -259,6 +259,34 @@ export function playHeal() {
     });
 }
 
+// Granaten: Wurf, Explosion, Rauch und Blitz
+// strength = 0..1 (Lautstärke nach Entfernung zum Hörer)
+export function playNadeThrow() {
+    if (!ready()) return;
+    noise(master, ctx.currentTime, { f0: 700, f1: 1800, q: 0.8, dur: 0.18, gain: 0.18, attack: 0.02 });
+}
+
+export function playExplosion(strength = 1) {
+    if (!ready()) return;
+    const t = ctx.currentTime, v = Math.max(0.15, Math.min(1, strength));
+    noise(master, t, { filter: 'lowpass', f0: 900, f1: 180, dur: 0.9, gain: 0.9 * v, attack: 0.005 });
+    tone(master, t, { f0: 95, f1: 25, dur: 1.1, gain: 1.0 * v });
+    tone(master, t, { type: 'sawtooth', f0: 220, f1: 40, dur: 0.6, gain: 0.28 * v });
+    noise(master, t + 0.05, { f0: 2400, q: 0.7, dur: 0.5, gain: 0.22 * v, attack: 0.02 }); // Splitter
+}
+
+export function playSmoke() {
+    if (!ready()) return;
+    noise(master, ctx.currentTime, { filter: 'highpass', f0: 1400, f1: 2600, dur: 1.6, gain: 0.16, attack: 0.2 });
+}
+
+export function playFlashBang() {
+    if (!ready()) return;
+    const t = ctx.currentTime;
+    tone(master, t, { type: 'sine', f0: 5200, f1: 3600, dur: 0.8, gain: 0.18 });
+    noise(master, t, { filter: 'highpass', f0: 5000, dur: 0.35, gain: 0.2 });
+}
+
 // Level-Up: aufsteigender Dur-Akkord mit Glanz
 export function playLevelUp() {
     if (!ready()) return;

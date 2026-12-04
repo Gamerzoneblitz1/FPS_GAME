@@ -8,13 +8,14 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 
 ## Was drin ist
 
-- **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades; die Granaten sind derzeit Platzhalter), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
+- **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
 - **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden. In der Ego-Ansicht wird jede Waffe sichtbar von behandschuhten Händen mit Unterarmen gehalten (reine Optik – Werte, Mündung und Rückstoß bleiben unverändert).
 - **Skins, Kisten und Inventar**: Jede der **20 Waffen** hat eigene Skin-Serien (auch die neuen Waffen ab Index 7); Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden. Das Inventar hat eine **3D-Inspect-Ansicht** (ziehen = drehen), in der die Waffe in behandschuhten Händen mit einzeln gegliederten Fingern und hellen Fingerspitzen liegt; an der Stützhand ist der Daumen sichtbar, beim Messer und Karambit bleibt der Fingerring frei.
 - **StatTrak™-Varianten**: Jeder Waffen- und Messer-Skin existiert zusätzlich als StatTrak™-Variante (gleiche Optik, eigener Gegenstand). Jede Kiste hat **10 % Chance** auf die StatTrak™-Variante. Der Kills-Zähler gehört zur jeweiligen StatTrak™-Variante (auch Messer), wird im Skin-Detail angezeigt und bleibt kosmetisch/lokal pro Spielername (nicht server-synchronisiert). Alte pro-Waffe-Zähler werden einmalig auf alle StatTrak™-Varianten dieser Waffe übertragen, weil der alte Stand die Variante nicht kannte.
 - **Sechs Messertypen** (Kampfmesser, Bajonett, Karambit, Butterfly, Dolch, Machete): im Loadout und im Skin-Detail wählbar, für alle Messer-Skins gemeinsam.
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
-- **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl.
+- **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl. **Die Bots schießen auf dich**, suchen echte Spieler auch über größere Entfernung und reagieren auf Schüsse in der Nähe (Standard: 10 Bots, `BOT_COUNT` steuert die Anzahl).
+- **Granaten**: HE-, Blend- und Rauchgranate, im Kaufmenü per Karten-Klick kaufen und im Spiel mit **4/5/6** (oder Klick auf den HUD-Slot) werfen. HE macht Schaden im Umkreis, Blitz blendet (auch die Bots), Rauch blockiert die Sicht – für Spieler und Bots. Werte, Anzahl und Wurfweite prüft der Server (wie bei den Waffen).
 - **Server-autoritative Kampf- und Wirtschaftslogik**: Der Server berechnet Schaden, Feuerrate, Magazine, Geld und Weste selbst; der Client meldet nur Absichten.
 - **Multiplayer** über Socket.IO, inklusive Reconnect-Schutz für Geld, Weste, Loadout und Punktestand.
 - **Mobil spielbar**: Touch-Steuerung, adaptive Grafikqualität und installierbare PWA.
@@ -36,7 +37,7 @@ npm start
 Danach **http://localhost:3000** öffnen, einen Spielernamen eintragen, Modus und Karte wählen und auf **SPIELEN** klicken.
 
 - Ein zweiter Browser-Tab ist ein zweiter Spieler.
-- Bots werden automatisch gestartet; der erste menschliche Spieler hostet ihre KI.
+- Bots werden automatisch gestartet (Standard: 10); der erste menschliche Spieler hostet ihre KI. Die Bots greifen dich an, sobald sie dich sehen oder hören.
 - Anderer Port: `PORT=4000 npm start`.
 
 ## Steuerung
@@ -51,6 +52,7 @@ Danach **http://localhost:3000** öffnen, einen Spielernamen eintragen, Modus un
 | Rechtsklick | Zielen |
 | `R` | Nachladen |
 | `1` / `2` / `3` | Waffe 1 / Waffe 2 / Messer |
+| `4` / `5` / `6` | Granate werfen (HE / Blitz / Rauch) |
 | `B` | Kaufmenü |
 | `G` | Waffe oder Bombe ablegen |
 | `F` | Waffe ansehen |
@@ -144,6 +146,7 @@ js/skintex.js        Prozedurale Skin-Texturen
 js/progression.js    XP, Level, Inventar und Loadout (lokal + Server-Sync)
 js/player.js         Spielerfigur, Animationen und Charakter-Skins
 js/bots.js           Bot-KI (läuft im Browser des Bot-Hosts)
+js/grenades.js       Granaten-Werte (Preis, Zündzeit, Radius, Schaden) und Wurf-Helfer
 js/modes.js          HUD und 3D-Objekte für Bombplant/Rettungsmission
 js/maps.js           Kartenliste und Laden der GLB-/Grid-Karten
 js/glbmap.js         GLB-Karte, Kollisionen und Spawnpunkte
@@ -155,7 +158,7 @@ maps/                index.json, Kartenmodelle, Karten-Doku und Lizenzhinweise
 models/              Platzhalter für externe Modelle
 sw.js                Service Worker für die installierbare PWA
 manifest.json        PWA-Manifest
-test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige und Start-Queue
+test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige, Start-Queue und Granaten
 ```
 
 `node_modules/` und `data/` sind nicht Teil des Repositories.
@@ -164,7 +167,7 @@ test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige und Sta
 
 - Es gibt **keinen Bundler und keinen Build-Schritt**. Der Client besteht aus nativen ES-Modulen; Änderungen an `js/` oder `css/` sind nach einem Reload aktiv.
 - Three.js (r128) und der Socket.IO-Client liegen unter `vendor/` und werden vom Express-Server ausgeliefert; das Spiel lädt keine Skripte von Fremd-Hosts.
-- **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration, die Fehleranzeige aus `index.html`, die Start-Queue sowie Hände, Viewmodels, Vorschau-Fit und Figuren-Pose mit dem eingebauten Node-Testrunner.
+- **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration, die Fehleranzeige aus `index.html`, die Start-Queue, die Granaten-Werte sowie Hände, Viewmodels, Vorschau-Fit und Figuren-Pose mit dem eingebauten Node-Testrunner.
 - Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
 
 ## Credits und Lizenzen

@@ -1,7 +1,8 @@
 import { fetchManifest, loadMap } from './maps.js';
 import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVariant, viewSettings, buildPreviewWeapon, BUY_CATEGORIES } from './weapon.js';
 import * as sfx from './audio.js';
-import { initEffects, createTracer, addBulletHole, spawnImpactSpark, updateEffects } from './effects.js';
+import { initEffects, createTracer, addBulletHole, spawnImpactSpark, spawnExplosion, spawnSmokeCloud, updateEffects } from './effects.js';
+import { GRENADES, NADE_KEYS, NADE_ICONS, MAX_THROW_DIST, emptyNades, nadeMax, nadeCanBuy, nadeThrowEnd } from './grenades.js';
 import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin } from './player.js';
 import { SKINS, RARITIES, rarityOf, skinFullName, rollCrate, CRATES, CRATE_POOLS, STATTRAK_CHANCE } from './skins.js';
 import { createStatTrak } from './stattrak.js';
@@ -162,7 +163,13 @@ function startBotHost() {
         targets: () => {
             const out = [];
             if (hasEntered && !isDead) out.push({ id: socket.id, x: camera.position.x, y: feetY, z: camera.position.z });
-            for (const id in otherPlayers) if (!isBotId(id) && otherPlayers[id].visible) { const m = otherPlayers[id]; out.push({ id, x: m.position.x, y: m.position.y, z: m.position.z }); }
+            for (const id in otherPlayers) {
+                if (isBotId(id)) continue;
+                const m = otherPlayers[id];
+                // Auch noch unsichtbare (z. B. gerade gespawnte) Menschen sind gültige Ziele; nur Tote nicht.
+                if (m.userData.dead) continue;
+                out.push({ id, x: m.position.x, y: m.position.y, z: m.position.z });
+            }
             return out;
         },
         emit: (ev, d) => socket.emit(ev, d)
@@ -764,6 +771,7 @@ function init() {
     document.addEventListener('keyup', (e) => onKeyChange(e.keyCode, false));
     document.addEventListener('mousedown', (e) => {
         if (buyOpen) return;                            // Klicks im Kaufmenü dürfen keinen Schuss auslösen (Touch!) 
+        if (e.target && e.target.closest && e.target.closest('#nade-slots')) return; // Granaten-Slot: Klick wirft, kein Schuss
         if (!controls.isLocked && !touchActive) return; // Klicks auf Menü-Buttons zählen nicht
         if (e.button === 0) {
             fireHeld = true;
@@ -949,6 +957,7 @@ function init() {
 
     socket.on('playerMoved', (data) => {
         if (otherPlayers[data.id]) {
+            otherPlayers[data.id].userData.dead = false;
             otherPlayers[data.id].position.set(data.position.x, data.position.y, data.position.z);
             if (!otherPlayers[data.id].visible) setPlayerVisible(otherPlayers[data.id], true); // nach dem Respawn wieder sichtbar
             setPlayerFacing(otherPlayers[data.id], data.position.ry); // Blickrichtung des Skins
@@ -970,6 +979,10 @@ function init() {
             updateHealthUI();
         }
     });
+
+    // Granaten: Wurf (alle sehen den Ball), Explosion (Effekt/Blitz/Rauch für alle in der Nähe)
+    socket.on('nadeThrown', onNadeThrown);
+    socket.on('nadeExploded', onNadeExploded);
 
     socket.on('playerKilled', (data) => {
         // Kill-Feed anzeigen (für alle)
@@ -998,6 +1011,7 @@ function init() {
             enterDeadState(data.killerName); // Waffenwahl + Respawn-Button
         } else if (otherPlayers[data.victimId]) {
             if (data.respawnPos) otherPlayers[data.victimId].position.set(data.respawnPos.x, data.respawnPos.y, data.respawnPos.z);
+            otherPlayers[data.victimId].userData.dead = true;    // bis zum Respawn kein Ziel für die Bots
             setPlayerVisible(otherPlayers[data.victimId], false); // wartet noch auf den Respawn (unsichtbar, nicht treffbar)
         }
     });
@@ -1017,6 +1031,7 @@ function init() {
         buyState = d;
         updateBuyHud();
         if (Array.isArray(d.slots)) applyServerLoadout(d.slots);
+        updateNadeUI();
         if (buyOpen) renderBuyMenu();
     });
     socket.on('weaponBought', (d) => {
@@ -1501,7 +1516,15 @@ function onKeyChange(keyCode, isPressed) {
         case 70: // F = Waffe ansehen (Inspect)
             if (isPressed && !isDead && hasEntered && (controls.isLocked || touchActive) && !buyOpen) weapon.inspect();
             break;
-        case 49: case 50: case 51: case 52: case 53: case 54: case 55: case 56: case 57: // 1-9
+        case 52: case 53: case 54: // 4/5/6 = im Spiel Granaten werfen; im Kaufmenü weiter Waffen kaufen
+            if (!isPressed) break;
+            if (!buyOpen) throwNade(keyCode === 52 ? 'he' : keyCode === 53 ? 'flash' : 'smoke');
+            else {
+                const wi = buyKeyIndex(keyCode - 48);
+                if (wi !== null) buyPick(wi);
+            }
+            break;
+        case 49: case 50: case 51: case 55: case 56: case 57: // 1-9 (4-6 werfen oben Granaten)
             if (!isPressed) break;
             if (buyOpen) {                                             // Kaufmenü offen: Taste = Waffe kaufen (auch im Tod)
                 const wi = buyKeyIndex(keyCode - 48);
@@ -2075,9 +2098,9 @@ function buyKeyIndex(n) {
     return n >= 1 && n <= buyKeys.length ? buyKeys[n - 1] : null;
 }
 const BUY_NADES = {
-    flash: { name: 'Flashbang', icon: '⚡' },
-    smoke: { name: 'Smoke Grenade', icon: '💨' },
-    he: { name: 'HE Grenade', icon: '💥' }
+    he: { name: GRENADES.he.name, hint: 'Schaden im Umkreis', icon: NADE_ICONS.he },
+    flash: { name: GRENADES.flash.name, hint: 'blendet Gegner', icon: NADE_ICONS.flash },
+    smoke: { name: GRENADES.smoke.name, hint: 'Sichtschutz', icon: NADE_ICONS.smoke }
 };
 let buyDeadline = 0, buyClock = 0, buyExpired = false;
 
@@ -2135,11 +2158,18 @@ function buyCardHTML(it, st, slots, keyLabel = '') {
             <div class="buy-price owned">BESITZ</div></div>`;
     }
     if (typeof it === 'string') {
-        const n = BUY_NADES[it];
-        return `<div class="buy-card buy-off buy-nade" data-nade="${it}" style="--rc:#5b626b">
+        const n = BUY_NADES[it] || { name: it, hint: 'Wurfwaffe', icon: '💣' };
+        const i = NADE_KEYS.indexOf(it);
+        const owned = (st.nades && st.nades[it]) || 0;
+        const max = (st.nadeMax && st.nadeMax[i]) || nadeMax(it);
+        const price = (st.nadePrices && st.nadePrices[i]) || 0;
+        const off = !st.canBuy || !nadeCanBuy(st.nades, it) || (st.money || 0) < price;
+        const maxed = max > 0 && owned >= max;
+        return `<div class="buy-card${off ? ' buy-off' : ''}" data-nade="${it}" style="--rc:#ffb14d">
             <span class="buy-key">—</span><div class="buy-img buy-emoji">${n.icon}</div>
-            <div class="buy-name">${n.name}</div><small>Bald verfügbar</small>
-            <div class="buy-price">—</div></div>`;
+            <div class="buy-name">${esc(n.name)}</div><small>${esc(n.hint)}${i >= 0 ? ' · im Spiel ' + (i + 4) : ''}</small>
+            <div class="buy-stat">${owned}/${max} im Gepäck</div>
+            <div class="buy-price${maxed ? ' owned' : ''}">${maxed ? 'MAX' : (price ? '$' + price : 'GRATIS')}</div></div>`;
     }
     const i = it, c = WEAPON_CONFIGS[i], sk = SKINS[prog.getWeaponSkin(i)], r = rarityOf(sk);
     const price = buyPriceOf(st, i);
@@ -2209,7 +2239,7 @@ function renderBuyMenu() {
                 if (card.dataset.armor) buyArmor();
                 else if (card.dataset.w) buyPick(parseInt(card.dataset.w, 10));
                 else if (card.dataset.knife) showNotice('Messer ist immer dabei');
-                else if (card.dataset.nade) showNotice('Granaten sind noch nicht im Spiel');
+                else if (card.dataset.nade) buyNade(card.dataset.nade);
             });
         });
         queueThumbs(cols);
@@ -2239,6 +2269,21 @@ function renderBuyMenu() {
         if (armorCard) {
             armorCard.classList.toggle('buy-off', !st.canBuy || full || (st.money || 0) < (st.armorPrice || 0));
             setBuyPrice(armorCard, full, st.armorPrice ? '$' + st.armorPrice : 'GRATIS');
+        }
+        // Granaten: Preis, Bestand und MAX direkt in den vorhandenen Karten nachziehen
+        for (const type of NADE_KEYS) {
+            const card = cols.querySelector(`.buy-card[data-nade="${type}"]`);
+            if (!card) continue;
+            const i = NADE_KEYS.indexOf(type);
+            const owned = (st.nades && st.nades[type]) || 0;
+            const max = (st.nadeMax && st.nadeMax[i]) || nadeMax(type);
+            const price = (st.nadePrices && st.nadePrices[i]) || 0;
+            const maxed = max > 0 && !nadeCanBuy(st.nades, type);
+            card.classList.toggle('buy-off', !st.canBuy || maxed || (st.money || 0) < price);
+            const stat = card.querySelector('.buy-stat');
+            if (stat) stat.textContent = owned + '/' + max + ' im Gepäck';
+            const pe = card.querySelector('.buy-price');
+            if (pe) { pe.textContent = maxed ? 'MAX' : (price ? '$' + price : 'GRATIS'); pe.classList.toggle('owned', maxed); }
         }
     }
     const moneyEl = document.getElementById('buy-money');
@@ -2286,6 +2331,134 @@ function buyArmor() {
     if (!buyOpen) return;
     socket.emit('buyArmor');
 }
+// Granate kaufen (Karten im Kaufmenü anklicken) - der Server prüft Geld, Zone, Zeit und den Bestand.
+function buyNade(type) {
+    if (!buyOpen || !BUY_NADES[type]) return;
+    socket.emit('buyNade', { nade: type });
+}
+
+// ---- Granaten in der Hand: werfen (Tasten 4/5/6), fliegen und explodieren ----
+// Der Client schickt nur Start (Mündung) und Ziel (Blickrichtung/Wandtreffer). Anzahl, Zündzeit,
+// Schaden und Wurfweite prüft der Server in server.js. Die Explosion kommt als Event zurück.
+let lastNadeSend = 0;
+function throwNade(type) {
+    if (isDead || !hasEntered || !(controls.isLocked || touchActive) || buyOpen) return;
+    const n = BUY_NADES[type];
+    if (!n) return;
+    if (!buyState || !buyState.nades || !(buyState.nades[type] > 0)) { showNotice('Keine ' + n.name + ' – B kauft Granaten'); return; }
+    const now = performance.now();
+    if (now - lastNadeSend < 500) return;
+    lastNadeSend = now;
+    const dir = camera.getWorldDirection(new THREE.Vector3());
+    const start = camera.position.clone().addScaledVector(dir, 0.35);
+    raycaster.set(camera.position, dir);
+    raycaster.far = MAX_THROW_DIST;
+    const hits = shootBlockers.length ? raycaster.intersectObjects(shootBlockers, false) : [];
+    raycaster.far = Infinity;
+    let end;
+    if (hits.length) end = hits[0].point.clone();
+    else { const p = nadeThrowEnd(camera.position, dir, 25); end = new THREE.Vector3(p.x, p.y, p.z); }
+    socket.emit('throwNade', {
+        nade: type,
+        start: { x: start.x, y: start.y, z: start.z },
+        end: { x: end.x, y: end.y, z: end.z }
+    });
+}
+
+// ---- Granaten-Darstellung: kleiner Ball folgt dem Wurf, Explosion/Blitz/Rauch als Effekte ----
+const nadeFlights = new Map();   // Wurf-ID -> { mesh, start, end, t0, dur }
+let flashAt = 0, flashPower = 0;
+let flashEl = null;   // #flash-overlay einmal holen, nicht in jedem Frame
+function onNadeThrown(d) {
+    if (!d || !Number.isFinite(d.id) || !d.start || !d.end) return;
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xc8ffb0 }));
+    mesh.position.set(d.start.x, d.start.y, d.start.z);
+    scene.add(mesh);
+    const dur = Math.max(0.25, Math.min(0.8, (d.fuseMs || 1600) / 1000 * 0.55));
+    nadeFlights.set(d.id, { mesh, start: d.start, end: d.end, t0: performance.now(), dur });
+    if (sfx.playNadeThrow) sfx.playNadeThrow();
+}
+// Blendgranate: nur blenden, wenn keine Wand zwischen Kamera und Explosion liegt.
+function flashUnblocked(point) {
+    const dir = new THREE.Vector3().subVectors(point, camera.position);
+    const dist = dir.length();
+    if (dist < 0.5) return true;
+    dir.divideScalar(dist);
+    raycaster.set(camera.position, dir);
+    raycaster.far = dist - 0.25;
+    const hits = shootBlockers.length ? raycaster.intersectObjects(shootBlockers, false) : [];
+    raycaster.far = Infinity;
+    return hits.length === 0;
+}
+function onNadeExploded(d) {
+    if (!d || !Number.isFinite(d.x) || !Number.isFinite(d.y) || !Number.isFinite(d.z)) return;
+    const f = nadeFlights.get(d.id);
+    if (f) { scene.remove(f.mesh); f.mesh.geometry.dispose(); f.mesh.material.dispose(); nadeFlights.delete(d.id); }
+    const at = new THREE.Vector3(d.x, d.y, d.z);
+    const dist = camera.position.distanceTo(at);
+    if (d.type === 'he') {
+        spawnExplosion(d.x, d.y, d.z, 0xffa040, 9);
+        if (dist < 70) sfx.playExplosion(1 - dist / 70);
+    } else if (d.type === 'smoke') {
+        spawnSmokeCloud(d.x, d.y, d.z, 4);
+        if (botHost) botHost.smoke(d.x, d.y, d.z, 4, 12000);   // Bots sehen nicht durch den Rauch
+        if (dist < 40) sfx.playSmoke();
+    } else if (d.type === 'flash') {
+        if (botHost) botHost.flash(d.x, d.y, d.z, 18);         // Bots in der Nähe werden geblendet
+        if (dist < 18 && flashUnblocked(at)) {               // Blendgranate: weißer Bildschirm, nach Entfernung (nicht durch Wände)
+            flashAt = performance.now();
+            flashPower = Math.max(0.15, 1 - dist / 18);
+            if (dist < 8) sfx.playFlashBang();
+        }
+    }
+}
+function updateNadeFlights() {
+    const now = performance.now();
+    for (const [id, f] of nadeFlights) {
+        const k = Math.min(1, (now - f.t0) / (f.dur * 1000));
+        // Bogen: Höhe folgt einer Parabel (steigt kurz, fällt dann), Position linear Start -> Ziel
+        const flat = Math.hypot(f.end.x - f.start.x, f.end.z - f.start.z);
+        const arc = Math.sin(k * Math.PI) * Math.min(6, flat * 0.18);
+        f.mesh.position.set(
+            f.start.x + (f.end.x - f.start.x) * k,
+            f.start.y + (f.end.y - f.start.y) * k + arc,
+            f.start.z + (f.end.z - f.start.z) * k
+        );
+        if (k >= 1) f.mesh.rotation.y += 0.04;   // liegt am Ziel und wartet sichtbar auf die Explosion
+        if (now - f.t0 > (f.dur + 7) * 1000) {     // Not-Aufräumen, falls das Explosions-Event ausbleibt
+            scene.remove(f.mesh); f.mesh.geometry.dispose(); f.mesh.material.dispose(); nadeFlights.delete(id);
+        }
+    }
+    // Blitz-Overlay: schneller Anstieg, danach langsam ausblenden
+    const el = flashEl || (flashEl = document.getElementById('flash-overlay'));
+    if (!el) return;
+    if (!flashAt) { el.style.opacity = '0'; return; }
+    const t = (now - flashAt) / 1000;
+    const o = t < 0.12 ? t / 0.12 : Math.max(0, 1 - (t - 0.12) / 2.2);
+    el.style.opacity = String(flashPower * o);
+    if (o <= 0) flashAt = 0;
+}
+
+// Granaten-Slots im HUD: zeigen, was im Gepäck ist; Klick/antippen wirft (auf Touch-Geräten ohne Tasten).
+function updateNadeUI() {
+    const el = document.getElementById('nade-slots');
+    if (!el) return;
+    if (!hasEntered || isDead || !buyState) { el.innerHTML = ''; el.dataset.key = ''; return; }
+    const nades = buyState.nades || emptyNades();
+    const key = NADE_KEYS.map(t => nades[t] || 0).join(',');
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    const any = NADE_KEYS.some(t => (nades[t] || 0) > 0);
+    el.innerHTML = any
+        ? NADE_KEYS.map((t, i) => (nades[t] || 0) > 0
+            ? `<div class="nslot" data-nade="${t}" title="${BUY_NADES[t].name} werfen"><b>${i + 4}</b>${NADE_ICONS[t]}<span>x${nades[t]}</span></div>` : '').join('')
+        : '<div class="nslot empty"><b>4·5·6</b>GRANATEN</div>';
+}
+const nadeSlotsEl = document.getElementById('nade-slots');
+if (nadeSlotsEl) nadeSlotsEl.addEventListener('click', (e) => {
+    const s = e.target.closest('.nslot[data-nade]');
+    if (s) throwNade(s.dataset.nade);
+});
 
 // ---- Tod / Respawn ----
 function enterDeadState(killerName) {
@@ -2298,6 +2471,7 @@ function enterDeadState(killerName) {
     ['pause-menu', 'settings-panel', 'loadout-panel'].forEach(id => { const e = document.getElementById(id); if (e) e.style.display = 'none'; });
     document.getElementById('respawn-panel').style.display = 'flex';
     renderAllPickers();
+    updateNadeUI();   // im Tod ist das Granaten-Gepäck leer (Server nimmt es mit dem Leben)
 
     let left = RESPAWN_AUTO_SECONDS;
     const countEl = document.getElementById('respawn-count');
@@ -2327,6 +2501,7 @@ function doRespawn(fromClick = false) {
     closeBuyMenu();                    // wer im Tod einkauft, landet nicht mit offenem Menue im Spiel
     document.getElementById('respawn-panel').style.display = 'none';
     applyLoadout();                       // die gewählten 2 Waffen gelten ab jetzt
+    updateNadeUI();                       // im Tod gekaufte Granaten erscheinen nach dem Respawn im HUD
     weapon.refillAll();                   // volle Magazine
     weapon.setAiming(false);
     socket.emit('respawnReady');          // Server: ab jetzt wieder treffbar (nach kurzem Spawn-Schutz)
@@ -3466,6 +3641,7 @@ function animate() {
             updateAimView();
         }
         updateEffects(delta);
+        updateNadeFlights();
     } catch (err) {
         if (!window.__frameErrLogged) { window.__frameErrLogged = true; console.error('Fehler im Frame-Update (Waffen/Effekte):', err); }
     }

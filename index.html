@@ -165,6 +165,16 @@
         #xp-bar { height: 8px; background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.3); border-radius: 4px; overflow: hidden; }
         #xp-fill { height: 100%; width: 0; background: linear-gradient(90deg, #9d00ff, #00f0ff); box-shadow: 0 0 8px #00f0ff; transition: width 0.3s; }
         #weapon-slots { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 2; pointer-events: none; }
+        /* z-index ueber #touch-controls (z-index 5): sonst schluckt die Touch-Ebene den Tipp auf die Granaten */
+        #nade-slots { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 6; pointer-events: none; }
+        .nslot { display: flex; align-items: center; gap: 4px; min-width: 54px; padding: 3px 6px; font-size: 11px; color: #fff; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,177,77,0.55); border-radius: 5px; cursor: pointer; pointer-events: auto; }
+        body.touch .nslot { min-width: 58px; padding: 7px 8px; }
+        /* Auf Touch-Geraeten ueber den Joystick heben: sonst wirft ein Tipp auf den Stick/Sprung eine Granate */
+        body.touch #nade-slots { bottom: calc(var(--tb-safe-b) + var(--tb-joy) + 4px); }
+        .nslot b { color: #ffb14d; font-size: 10px; }
+        .nslot span { opacity: 0.8; font-size: 10px; }
+        .nslot.empty { opacity: 0.5; border-style: dashed; cursor: default; }
+        #flash-overlay { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 4; }
         .wslot { min-width: 62px; padding: 4px 6px; text-align: center; font-size: 10px; letter-spacing: 1px; color: rgba(255,255,255,0.8); background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.25); border-radius: 5px; }
         .wslot b { display: block; color: #00f0ff; font-size: 12px; }
         .wslot.active { border-color: #00f0ff; box-shadow: 0 0 8px rgba(0,240,255,0.6); color: #fff; }
@@ -792,11 +802,13 @@
 <body>
     <div id="crosshair"></div>
     <div id="hitmarker"></div>
+    <div id="flash-overlay"></div>
     <div id="xp-wrap">
         <div id="xp-top"><span id="xp-level">LV 1</span><span id="xp-text">0 / 200 XP</span></div>
         <div id="xp-bar"><div id="xp-fill"></div></div>
     </div>
     <div id="weapon-slots"></div>
+    <div id="nade-slots"></div>
     <div id="xp-pop"></div>
     <div id="levelup-banner"><div class="lu-title">LEVEL UP!</div><div class="lu-level"></div><div class="lu-unlocks"></div></div>
     <div id="scope-overlay"><div class="scope-ring"></div><div class="scope-h"></div><div class="scope-v"></div><div class="scope-dot"></div></div>

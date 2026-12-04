@@ -214,6 +214,54 @@ if (WEAPONS !== FALLBACK_WEAPONS && !fallbackMatches(WEAPONS)) {
 }
 // Das Messer ist NICHT mehr der letzte Eintrag (danach kommen neue Waffen), sondern der Eintrag mit melee > 0.
 const KNIFE = Math.max(0, WEAPONS.findIndex(w => w.melee > 0));   // Messer: immer erlaubt, kein Magazin
+
+// ---------- Granaten-Werte (Anti-Cheat) ----------
+// Gleiches Prinzip wie bei den Waffen: der Server liest Preis, Zündzeit, Radius, Schaden und Höchstzahl
+// direkt aus js/grenades.js. Der Client darf nur melden "ich kaufe/wirf Granate X" - Schaden, Anzahl und
+// Wurfweite prüft der Server selbst. Schlägt das Lesen fehl, gilt die Rückfall-Tabelle (muss passen).
+const FALLBACK_GRENADES = {
+    he:    { name: 'HE-Granate',   price: 300, fuse: 1.6, radius: 9, damage: 98, max: 1 },
+    flash: { name: 'Blendgranate', price: 200, fuse: 1.5, radius: 8, damage: 0,  max: 2 },
+    smoke: { name: 'Rauchgranate', price: 300, fuse: 2.0, radius: 4, damage: 0,  max: 1 }
+};
+function loadGrenadeTable() {
+    try {
+        const src = fs.readFileSync(path.join(__dirname, 'js', 'grenades.js'), 'utf8');
+        const start = src.indexOf('export const GRENADES = {');
+        const end = src.indexOf('\n};', start);
+        if (start === -1 || end === -1) throw new Error('GRENADES nicht gefunden');
+        const raw = new Function('return ' + src.slice(src.indexOf('{', start), end + 3))();
+        const table = {};
+        for (const type of ['he', 'flash', 'smoke']) {
+            const g = raw[type];
+            if (!g) throw new Error('Granate fehlt: ' + type);
+            table[type] = {
+                name: String(g.name), price: Math.max(0, Number(g.price) || 0),
+                fuse: Number(g.fuse), radius: Number(g.radius), damage: Number(g.damage), max: Number(g.max)
+            };
+            if (![table[type].fuse, table[type].radius, table[type].max].every(v => Number.isFinite(v) && v > 0)) {
+                throw new Error('ungültige Werte bei ' + type);
+            }
+        }
+        console.log('Granaten-Werte aus js/grenades.js:', Object.keys(table).map(k => `${table[k].name} ${table[k].price}$ ${table[k].fuse}s`).join(', '));
+        return table;
+    } catch (err) {
+        console.warn('Rückfall-Granatentabelle:', err.message);
+        return FALLBACK_GRENADES;
+    }
+}
+const NADES = loadGrenadeTable();
+const NADE_KEYS = ['he', 'flash', 'smoke'];
+const emptyNades = () => ({ he: 0, flash: 0, smoke: 0 });
+const nadeMax = (type) => (NADES[type] ? NADES[type].max : 0);
+const nadePrice = (p, type) => (p && p.tester) || !isTeamMode() ? 0 : (NADES[type] ? NADES[type].price : 0);
+function sanitizeNades(src) {
+    const out = emptyNades();
+    for (const type of NADE_KEYS) out[type] = Math.max(0, Math.min(nadeMax(type), Math.floor(Number(src && src[type]) || 0)));
+    return out;
+}
+let nextNadeId = 1;
+const nadeTimers = new Map();   // Wurf-ID -> Zünd-Timer (nur zum Aufräumen bei Rundenwechsel)
 const HIT_WINDOW_MS = 1500;     // ein Treffer muss zu einem Schuss der letzten 1.5 s gehören
 const HIT_RADIUS = 3.5;         // Meter: so weit darf der Einschlagspunkt von der (zeitversetzt gemeldeten) Zielposition entfernt sein
 const SHOT_ORIGIN_MAX = 8;      // Meter: Mündung darf nicht weit vom gemeldeten Spieler entfernt sein
@@ -316,6 +364,8 @@ function buyStatePayload(p) {
         canBuy: win.ok, reason: win.reason || '', free: !isTeamMode(),
         buyLeftMs: buyTimeLeftMs(), dead: !!p.dead,
         prices: WEAPONS.map((w, i) => (p.tester ? 0 : buyPrice(i))), armorPrice: isTeamMode() && !p.tester ? ARMOR_PRICE : 0,
+        nades: sanitizeNades(p.nades),
+        nadePrices: NADE_KEYS.map(t => nadePrice(p, t)), nadeMax: NADE_KEYS.map(t => nadeMax(t)),
         slots: loadoutSlots(p), team: p.team || null, tester: !!p.tester,
         weaponTeams: WEAPONS.map(w => w.team || 'both')
     };
@@ -336,6 +386,7 @@ function applyReconnect(me, saved, socketId) {
     me.kills = Math.max(0, Math.floor(Number(saved.kills) || 0));
     me.deaths = Math.max(0, Math.floor(Number(saved.deaths) || 0));
     me.syringes = Math.max(0, Math.floor(Number(saved.syringes) || 0));
+    me.nades = sanitizeNades(saved.nades);
     resetCombatState(me);
     broadcastLeaderboard();
     console.log('Reconnect übernommen:', me.name || socketId, '| Geld', me.money, '| Kills', me.kills, '| Slots', JSON.stringify(loadoutSlots(me)));
@@ -402,6 +453,25 @@ function applyDamage(victim, base, part, armorPen = 0) {
     return { damage: dealt, remaining: Math.max(0, victim.health), armor: Math.max(0, Math.round(victim.armor || 0)), armored };
 }
 
+// HE-Granate: Schaden im Umkreis. Der Server kennt nur Abstand, keine Wände (Client-Kollisionen
+// sind nicht vertrauenswürdig); eigene Granaten machen deutlich weniger Schaden (kein One-Shot).
+function nadeDamage(throwerId, at, g) {
+    const thrower = players[throwerId];
+    for (const [id, p] of Object.entries(players)) {
+        if (p.dead || p.noRespawn) continue;
+        if ((p.protectUntil || 0) > Date.now()) continue;
+        if (isTeamMode() && thrower && p.team && thrower.team && p.team === thrower.team) continue;   // kein Teamschaden
+        const dist = Math.hypot(p.x - at.x, (p.y + 1) - at.y, p.z - at.z);   // Körpermitte ca. 1 m über den Füßen
+        if (dist > g.radius) continue;
+        const k = 1 - dist / g.radius;
+        const self = id === throwerId;
+        const damage = Math.max(1, Math.round(g.damage * k * k * (self ? 0.45 : 1)));
+        const res = applyDamage(p, damage, 'stomach', 0.5);
+        io.emit('playerHealthUpdate', { id, health: Math.max(0, p.health), armor: res.armor });
+        if (p.health <= 0) killPlayer(id, throwerId, 'he');
+    }
+}
+
 // --- Reset-Button-Regeln ---
 const LAST_ATTACKER_WINDOW_MS = 10000; // Schaden älter als 10s zählt nicht mehr als "wurde getötet von"
 const RESET_COOLDOWN_MS = 5000;
@@ -453,6 +523,7 @@ function killPlayer(victimId, killerId, reason = 'hit') {
 
     victim.health = 100;
     victim.armor = 0; victim.helmet = false;              // Weste/Helm gehen mit dem Leben verloren (CS-like)
+    victim.nades = emptyNades();                          // Granaten gehen mit dem Tod verloren (wie in CS2)
     victim.lastAttacker = null;
     victim.lastDamageTime = 0;
     victim.dead = true;                                   // wartet auf Waffenwahl/Respawn-Bestätigung des Clients
@@ -475,10 +546,10 @@ function killPlayer(victimId, killerId, reason = 'hit') {
     if (respawnPos) Object.assign(victim, respawnPos);
     objectiveOnKill(victim);
 
-    const killWeapon = killer && killer.shot && Number.isInteger(killer.shot.w) ? killer.shot.w : null;
+    const killWeapon = reason === 'he' ? null : (killer && killer.shot && Number.isInteger(killer.shot.w) ? killer.shot.w : null);
     io.emit('playerKilled', {
         killerId: killer ? killerId : null,
-        killerName: killer ? (killer.name || killerId.slice(0, 6)) : 'Reset',
+        killerName: killer ? (killer.name || killerId.slice(0, 6)) : (killerId && killerId === victimId ? 'eigener Granate' : 'Reset'),
         victimId,
         victimName: victim.name || victimId.slice(0, 6),
         respawnPos,
@@ -647,6 +718,9 @@ function endDeadState(id) {
     p.dead = false;
     p.protectUntil = Date.now() + SPAWN_PROTECTION_MS;
     resetCombatState(p); // volle Magazine (der Client füllt beim Respawn ebenfalls auf)
+    // Respawn an alle melden: sonst bleibt die Spielfigur bei anderen (und für die Bots) unsichtbar,
+    // bis der Spieler sich das erste Mal bewegt.
+    if (!p.isBot) io.emit('playerMoved', { id, position: { x: p.x, y: p.y, z: p.z, ry: Number.isFinite(p.ry) ? p.ry : 0 } });
 }
 
 // Leaderboard an alle schicken (nach jeder Änderung von kills/deaths)
@@ -715,7 +789,7 @@ function spawnBots() {
         // Spawnpunkte sind Kamerahöhe (+2 m); Bots werden mit den Füßen auf dem Boden gespeichert.
         const at = sp ? { x: sp.x, y: sp.y - EYE, z: sp.z } : { x: 0, y: 0, z: 0 };
         players[id] = { ...at, health: 100, name: 'Bot ' + BOT_NAMES[i % BOT_NAMES.length], kills: 0, deaths: 0, syringes: 0,
-            level: 5 + Math.floor(Math.random() * 60), skin: BOT_CHAR_SKINS[Math.floor(Math.random() * BOT_CHAR_SKINS.length)], loadout: [], isBot: true, lastBotShot: 0 };
+            level: 5 + Math.floor(Math.random() * 60), skin: BOT_CHAR_SKINS[Math.floor(Math.random() * BOT_CHAR_SKINS.length)], loadout: [], nades: emptyNades(), isBot: true, lastBotShot: 0 };
     }
     console.log('Bots gestartet:', BOT_COUNT);
 }
@@ -824,6 +898,8 @@ function startRound() {
     obj.buyOver = false;
     obj.liveEnds = Date.now() + MODE_ROUND_SEC[currentMode] * 1000;
     clearDrops();                       // Waffen vom letzten Kampf gehören nicht in die neue Runde
+    for (const t of nadeTimers.values()) clearTimeout(t);   // Granaten aus der alten Runde zünden nicht mehr
+    nadeTimers.clear();
     const pos = {};
     for (const [id, p] of Object.entries(players)) { if (!p.team) continue; const sp = teamSpawnPos(p); resetPlayerForRound(p, sp); if (sp) pos[id] = sp; }
     if (currentMode === 'bomb') {
@@ -852,9 +928,11 @@ function startMode(mode, keepReconnect = false) {
     if (!keepReconnect) { reconnectCache.clear(); freshMatchSocket = null; pendingRestores.clear(); }   // neues Match: alte Reconnect-Stände verfallen
     currentMode = mode;
     clearDrops();                       // Positionen der alten Karte sind hier wertlos
+    for (const t of nadeTimers.values()) clearTimeout(t);   // Granaten aus dem alten Match zünden nicht mehr
+    nadeTimers.clear();
     obj.phase = mode === 'dm' ? 'idle' : 'nolayout'; obj.roundNo = 0; obj.scoreT = 0; obj.scoreCT = 0; obj.winner = null; obj.noRespawn = false; obj.bomb = null; obj.hostages = []; obj.prog = null;
     obj.waitSince = Date.now();
-    for (const p of Object.values(players)) { p.hold = false; p.noRespawn = false; p.money = MONEY_START; p.armor = 0; p.helmet = false; setLoadoutSlots(p, [null, null]); }
+    for (const p of Object.values(players)) { p.hold = false; p.noRespawn = false; p.money = MONEY_START; p.armor = 0; p.helmet = false; setLoadoutSlots(p, [null, null]); p.nades = emptyNades(); }
     for (const id of humanIds()) emitBuyState(id);   // neues Match: frisches Geld, keine Weste, kein Loadout
     assignTeams(true);
     console.log('Modus:', mode, '| Karte:', currentMapId);
@@ -961,7 +1039,7 @@ io.on('connection', (socket) => {
     const spawn = getRandomSpawnPoint(socket.id);
     // Spielerpositionen werden serverseitig IMMER als Fußposition gespeichert; die Kamera kommt erst im Client dazu.
     const spawnFeet = spawn ? { x: spawn.x, y: spawn.y - EYE, z: spawn.z } : { x: 0, y: 0, z: 0 };
-    players[socket.id] = { ...spawnFeet, hasSpawn: !!spawn, health: 100, armor: 0, helmet: false, money: MONEY_START, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [null, null] };   // Start nur mit Messer, Waffen per Kaufmenü (B)
+    players[socket.id] = { ...spawnFeet, hasSpawn: !!spawn, health: 100, armor: 0, helmet: false, money: MONEY_START, name: 'Player', kills: 0, deaths: 0, syringes: 0, level: 1, skin: 0, loadout: [null, null], nades: emptyNades() };   // Start nur mit Messer, Waffen per Kaufmenü (B)
     resetCombatState(players[socket.id]);
     if (isTeamMode()) {
         assignTeams();
@@ -1324,6 +1402,54 @@ io.on('connection', (socket) => {
         emitBuyState(socket.id);
     });
 
+    // ---- Granaten kaufen (im Kaufmenü per Karten-Klick) ----
+    socket.on('buyNade', (d) => {
+        const me = players[socket.id];
+        if (!me || !rateOk(me, 'buy', 8)) return;
+        const type = d && typeof d.nade === 'string' ? d.nade : '';
+        if (!NADE_KEYS.includes(type)) return;   // nur bekannte Granaten, keine Prototype-Keys
+        const win = buyWindow(me);
+        if (!win.ok) { socket.emit('buyDenied', { reason: win.reason }); emitBuyState(socket.id); return; }
+        if (!me.nades) me.nades = emptyNades();
+        const owned = me.nades[type] || 0;
+        if (owned >= NADES[type].max) return;                                  // mehr passen nicht ins Gepäck
+        const price = nadePrice(me, type);
+        if (clampMoney(me.money) < price) { socket.emit('buyDenied', { reason: 'money', price }); emitBuyState(socket.id); return; }
+        me.money = clampMoney((me.money ?? MONEY_START) - price);
+        me.nades[type] = owned + 1;
+        socket.emit('nadeBought', { nade: type, count: me.nades[type], price });
+        emitBuyState(socket.id);
+    });
+
+    // ---- Granate werfen (Taste 4/5/6) ----
+    // Der Client meldet Start (Mündung) und Ende (Blickziel). Der Server prüft Nähe, Reichweite und Bestand,
+    // zündet selbst nach der Zündzeit und rechnet den HE-Schaden. So kann kein Client Schaden erfinden.
+    socket.on('throwNade', (d) => {
+        const me = players[socket.id];
+        if (!me || me.dead || me.noRespawn || !rateOk(me, 'nade', 4)) return;
+        const type = d && typeof d.nade === 'string' ? d.nade : '';
+        if (!NADE_KEYS.includes(type)) return;
+        const g = NADES[type];
+        if (!me.nades || (me.nades[type] || 0) <= 0) return;
+        const start = toVec(d.start), end = toVec(d.end);
+        if (!start || !end) return;
+        const eye = { x: me.x, y: me.y + EYE, z: me.z };
+        if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) > 3.5) return;   // Start muss an der Mündung liegen
+        const dist = Math.hypot(end.x - start.x, end.y - start.y, end.z - start.z);
+        if (dist < 0.5 || dist > 46) return;                                               // nicht weiter als 46 m werfen
+        if (start.y < me.y - 3 || start.y > me.y + 8) return;
+        if (end.y < me.y - 30 || end.y > me.y + 40) return;
+        me.nades[type] -= 1;
+        const id = nextNadeId++;
+        io.emit('nadeThrown', { id, by: socket.id, type, start, end, fuseMs: Math.round(g.fuse * 1000) });
+        emitBuyState(socket.id);   // HUD zeigt den neuen Bestand sofort
+        const timer = setTimeout(() => {
+            nadeTimers.delete(id);
+            io.emit('nadeExploded', { id, by: socket.id, type, x: end.x, y: end.y, z: end.z });
+            if (type === 'he') nadeDamage(socket.id, end, g);   // zündet auch, wenn der Werfer die Verbindung verliert
+        }, Math.round(g.fuse * 1000));
+        nadeTimers.set(id, timer);
+    });
     // ---- Waffe ablegen (G) und wieder aufheben ----
     socket.on('dropWeapon', (d) => {
         const me = players[socket.id];
@@ -1481,6 +1607,7 @@ io.on('connection', (socket) => {
             if (rkey) {
                 reconnectCache.set(rkey, {
                     money: gone.money, armor: gone.armor, helmet: gone.helmet, loadout: loadoutSlots(gone),
+                    nades: sanitizeNades(gone.nades),
                     kills: gone.kills || 0, deaths: gone.deaths || 0, syringes: gone.syringes || 0, at: Date.now()
                 });
                 for (const [k, v] of reconnectCache) if (Date.now() - v.at > RECONNECT_GRACE_MS) reconnectCache.delete(k);

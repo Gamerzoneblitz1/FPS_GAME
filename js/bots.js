@@ -42,6 +42,7 @@ const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= 2 * Math.PI;
 
 export function createBotHost(api) {
     const bots = new Map();
+    const smokes = [];   // aktive Rauchwolken {x,y,z,r,until}: blockieren die Sicht der Bots
     let acc = 0;
     let pathBudget = 0, layoutTry = 0;
     const tprev = new Map();   // Ziel-ID -> letzte Position (für Vorhalten)
@@ -68,6 +69,7 @@ export function createBotHost(api) {
     }
     // Sichtlinie (Augen -> Brust): Punkte entlang der Linie dürfen in keiner Box liegen
     function hasLos(b, t) {
+        const tnow = performance.now();
         const sx = b.x, sy = b.y + 1.5, sz = b.z, ex = t.x, ey = t.y + 1.1, ez = t.z;
         const dx = ex - sx, dy = ey - sy, dz = ez - sz;
         const steps = Math.max(2, Math.ceil(Math.hypot(dx, dy, dz) / 0.6));
@@ -77,6 +79,10 @@ export function createBotHost(api) {
             for (let j = 0; j < near.length; j++) {
                 const c = near[j];
                 if (x > c.min.x && x < c.max.x && z > c.min.z && z < c.max.z && y > c.min.y && y < c.max.y) return false;
+            }
+            for (let s = 0; s < smokes.length; s++) {
+                const sm = smokes[s];
+                if (sm.until > tnow && (x - sm.x) * (x - sm.x) + (y - sm.y) * (y - sm.y) + (z - sm.z) * (z - sm.z) < sm.r * sm.r) return false;
             }
         }
         return true;
@@ -287,7 +293,7 @@ export function createBotHost(api) {
         const gun = BOT_GUNS[Math.floor(Math.random() * BOT_GUNS.length)];
         const known = api.botPos(id);
         const b = { id, gun, skill: rnd(0.75, 1.25), x: 0, y: 0, z: 0, ry: rnd(-3, 3), alive: false, respawnAt: 0, hp: 100, target: null, seenAt: 0, nextShot: 0,
-            path: null, pi: 0, dest: null, repathAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, lx: 0, lz: 0, losAt: 0, losOk: false, aim: 0,
+            path: null, pi: 0, dest: null, repathAt: 0, strafe: Math.random() < 0.5 ? 1 : -1, strafeT: 0, stuckT: 0, lx: 0, lz: 0, losAt: 0, losOk: false, aim: 0, blindUntil: 0,
             mode: 'patrol', modeUntil: 0, hunt: null, hold: 0, holdWanted: false, holdSent: false, siteIdx: Math.floor(Math.random() * 2) };
         // Server-Position nur übernehmen, wenn dort wirklich Boden ist (sonst spawnt der Bot unter der Karte).
         if (known && known.alive && known.moved) {
@@ -321,7 +327,7 @@ export function createBotHost(api) {
         }
         if (!p) {
             if (!api.mapKey()) { b.respawnAt = performance.now() + 500; return; }
-            if (nav.phase !== 'done') { b.respawnAt = performance.now() + 400; return; }        // Netz noch nicht fertig: kurz warten
+            // Auch ohne fertiges Wegenetz respawnen: sonst bleiben tote Bots auf großen Karten für immer liegen.
             const sp = api.spawns();                                                              // Notlösung ohne Netz: Spawnpunkte
             if (!sp.length) { b.respawnAt = performance.now() + 1000; return; }
             const s = sp[Math.floor(Math.random() * sp.length)];
@@ -388,15 +394,39 @@ export function createBotHost(api) {
         return null;
     }
 
+    // Kein Weg: seitlich am Hindernis entlang (links/rechts wechselnd), statt davor stehen zu bleiben.
+    function flankDir(b, tx, tz, dt) {
+        b.flankT = (b.flankT || 0) - dt;
+        if (b.flankT <= 0) { b.flankSide = Math.random() < 0.5 ? 1 : -1; b.flankT = rnd(0.9, 1.8); }
+        const side = b.flankSide || 1;
+        return { x: tx * 0.3 - tz * 0.7 * side, z: tz * 0.3 + tx * 0.7 * side };
+    }
+
+    // Nächster echter Spieler (nicht Bot), auch außerhalb der Sichtweite. Damit laufen Bots
+    // gezielt zum Menschen, statt nur irgendwo untereinander zu kämpfen.
+    function nearestHuman(b, list) {
+        let best = null, bd = Infinity;
+        for (const t of list) {
+            if (t.id === b.id || t.bot) continue;
+            const mt = api.teamOf(b.id);
+            if (mt && api.teamOf(t.id) === mt) continue;      // im Teammodus keine Kameraden jagen
+            const d = Math.hypot(t.x - b.x, t.z - b.z);
+            if (d < bd) { bd = d; best = t; }
+        }
+        return best;
+    }
+
     function pickTarget(b, now, list) {
+        if (now < (b.blindUntil || 0)) { b.losOk = false; return null; }   // Blendgranate: kurz keine Ziele
         let best = null, bestScore = Infinity;
         for (const t of list) {
             if (t.id === b.id) continue;
             const mt = api.teamOf(b.id);
             if (mt && api.teamOf(t.id) === mt) continue;             // keine Teamkameraden
             const d = Math.hypot(t.x - b.x, t.z - b.z);
-            if (d > SIGHT) continue;
-            const score = d * (t.bot ? 1.6 : 1);           // echte Spieler bevorzugen
+            const reach = t.bot ? SIGHT : SIGHT * 2.2;      // echte Spieler (du) werden schon von weitem gesucht
+            if (d > reach) continue;
+            const score = d * (t.bot ? 2.4 : 0.5);          // Spieler klar bevorzugen, nicht nur unter Bots kämpfen
             if (score < bestScore) { bestScore = score; best = { t, d }; }
         }
         if (!best) { b.losOk = false; return null; }
@@ -406,7 +436,7 @@ export function createBotHost(api) {
             b.losAt = now;
             if (b.losOk && prevId !== best.t.id && !(b.mode === 'fight')) b.seenAt = now;
         }
-        return b.losOk ? best : null;
+        return (b.losOk || best.d <= SIGHT * 1.6) ? best : null;   // Menschen auch ohne Sichtlinie verfolgen (schießen erst mit LOS)
     }
 
     // Ziel für Bots im Bombplant-/Rettungsmodus; null = normal patrouillieren
@@ -445,9 +475,34 @@ export function createBotHost(api) {
         let dirX = 0, dirZ = 0, speed = SPEED, turn = 7 * b.skill;
         if (found) {
             const { t, d } = found;
-            b.holdWanted = false;                                        // Feind in Sicht: E loslassen, kämpfen
-            if (b.mode !== 'fight') { b.seenAt = now; b.mode = 'fight'; b.path = null; }
+            b.holdWanted = false;
             b.target = t; b.hunt = { x: t.x, y: t.y, z: t.z, until: now + 9000 };
+            if (!b.losOk) {
+                // Kein Sichtkontakt (z. B. hinter einer Wand): mit Wegfindung zum Ziel laufen,
+                // statt geradeaus gegen die Wand zu drücken. Geschossen wird erst mit Sichtlinie.
+                b.mode = 'hunt'; b.aim = Math.PI;
+                if (!b.path || now > b.repathAt + 800) goTo(b, t.x, t.y, t.z, now);
+                const pdir = followPath(b);
+                if (pdir) {
+                    dirX = pdir.x; dirZ = pdir.z;
+                    const want = Math.atan2(-pdir.x, -pdir.z);
+                    b.ry += Math.max(-turn * 0.9 * dt, Math.min(turn * 0.9 * dt, angDiff(b.ry, want)));
+                    if (Math.abs(angDiff(b.ry, want)) > 1.4) { dirX *= 0.2; dirZ *= 0.2; }
+                } else if (d > 2) {
+                    // Kein Wegnetz-Pfad: freie Luftlinie direkt, sonst seitlich am Hindernis entlang.
+                    const tx = (t.x - b.x) / (d || 1), tz = (t.z - b.z) / (d || 1);
+                    const fd = segClear(b.x, b.y, b.z, t.x, t.y, t.z) ? { x: tx, z: tz } : flankDir(b, tx, tz, dt);
+                    dirX = fd.x; dirZ = fd.z;
+                    const want = Math.atan2(-dirX, -dirZ);
+                    b.ry += Math.max(-turn * 0.9 * dt, Math.min(turn * 0.9 * dt, angDiff(b.ry, want)));
+                    if (Math.abs(angDiff(b.ry, want)) > 1.4) { dirX *= 0.2; dirZ *= 0.2; }
+                }
+                if (dirX || dirZ) moveBot(b, dirX, dirZ, speed, dt);
+                settleGround(b, dt);
+                return;
+            }
+            if (b.mode !== 'fight') { b.seenAt = now; b.mode = 'fight'; b.path = null; }
+            // Feind in Sicht: E loslassen, kämpfen
             // Zielposition mit Vorhalten (Bewegung des Ziels seit dem letzten Tick)
             const pv = tprev.get(t.id);
             const vx = pv ? (t.x - pv.x) / Math.max(dt, 0.01) : 0, vz = pv ? (t.z - pv.z) / Math.max(dt, 0.01) : 0;
@@ -466,7 +521,7 @@ export function createBotHost(api) {
             else { dirX = -toZ * b.strafe; dirZ = toX * b.strafe; speed *= 0.6; }           // Ausweichschritte
             // Schießen: nach Reaktionszeit, wenn gezielt und in Reichweite
             const react = 450 / b.skill;
-            if (d <= b.gun.range && b.aim < 0.16 && now - b.seenAt > react && now >= b.nextShot) {
+            if (b.losOk && d <= b.gun.range && b.aim < 0.16 && now - b.seenAt > react && now >= b.nextShot) {
                 b.nextShot = now + b.gun.cd * 1000 * rnd(1.0, 1.7) / Math.min(1.2, b.skill) + (b.gun.cd < 0.2 ? rnd(0, 250) : 0);
                 fire(b, t, d);
             }
@@ -502,12 +557,25 @@ export function createBotHost(api) {
                 if (!og.hold) b.holdWanted = false;
             } else if (b.mode === 'patrol') {
                 if (!b.path || now > b.repathAt + 8000) {
-                    const n = spreadNode(b.id, list, 8, 0);
-                    if (n) goTo(b, n.x, n.y, n.z, now);
-                    else if (!nav.ready) {                                            // Notlösung ohne Netz: ziellos laufen
-                        if (!b.wp || Math.hypot(b.wp.x - b.x, b.wp.z - b.z) < 2.5) b.wp = { x: b.x + rnd(-30, 30), z: b.z + rnd(-30, 30) };
-                        const dxw = b.wp.x - b.x, dzw = b.wp.z - b.z;
-                        b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-dxw, -dzw))));
+                    const human = nearestHuman(b, list);
+                    const hd = human ? Math.hypot(human.x - b.x, human.z - b.z) : 0;
+                    if (human && hd > 16) {
+                        if (!goTo(b, human.x, human.y, human.z, now)) {                // kein Weg (Netz fehlt/blockiert): Richtung Mensch
+                            const tx = (human.x - b.x) / (hd || 1), tz = (human.z - b.z) / (hd || 1);
+                            b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-tx, -tz))));
+                            if (nav.ready) { const fd = flankDir(b, tx, tz, dt); dirX = fd.x; dirZ = fd.z; }
+                        }
+                    } else {
+                        const n = spreadNode(b.id, list, 8, 0);
+                        if (n) goTo(b, n.x, n.y, n.z, now);
+                        else if (!nav.ready) {                                        // keine Knoten: Richtung Mensch, sonst Zufallsziel
+                            if (human) {
+                                b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-(human.x - b.x), -(human.z - b.z)))));
+                            } else {
+                                if (!b.wp || Math.hypot(b.wp.x - b.x, b.wp.z - b.z) < 2.5) b.wp = { x: b.x + rnd(-30, 30), z: b.z + rnd(-30, 30) };
+                                b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-(b.wp.x - b.x), -(b.wp.z - b.z)))));
+                            }
+                        }
                     }
                 }
             }
@@ -567,12 +635,28 @@ export function createBotHost(api) {
             }
         },
         onHealth(id, hp) { const b = bots.get(id); if (b) b.hp = hp; },
+        // Rauchwolke: blockiert für ihre Lebensdauer die Sichtlinie der Bots.
+        smoke(x, y, z, r = 4, dur = 12000) {
+            smokes.push({ x, y: y + 1, z, r, until: performance.now() + dur });
+            if (smokes.length > 6) smokes.shift();
+        },
+        // Blitz: Bots in der Nähe zielen kurz nicht mehr (Dauer fällt mit der Entfernung).
+        flash(x, y, z, radius = 18) {
+            const now = performance.now();
+            for (const b of bots.values()) {
+                if (!b.alive) continue;
+                const ey = b.y + api.eye;
+                const d = Math.hypot(b.x - x, ey - y, b.z - z);
+                if (d > radius || !segClear(b.x, ey, b.z, x, y, z)) continue;   // nicht durch Wände blenden
+                b.blindUntil = Math.max(b.blindUntil || 0, now + 1000 + 1400 * (1 - d / radius));
+            }
+        },
         // Schuss gehört (Position der Mündung): freie Bots in der Nähe schauen nach
         hear(shooterId, x, z) {
             const now = performance.now();
             for (const b of bots.values()) {
                 if (!b.alive || b.id === shooterId || b.mode === 'fight') continue;
-                if (Math.hypot(b.x - x, b.z - z) < 55 && Math.random() < 0.6) { b.mode = 'hunt'; b.hunt = { x, y: b.y, z, until: now + 8000 }; b.path = null; b.repathAt = 0; }
+                if (Math.hypot(b.x - x, b.z - z) < 90 && Math.random() < 0.85) { b.mode = 'hunt'; b.hunt = { x, y: b.y, z, until: now + 10000 }; b.path = null; b.repathAt = 0; }
             }
         },
         resetAll() {
@@ -582,6 +666,7 @@ export function createBotHost(api) {
         update(dt) {
             navStep();
             const now = performance.now();
+            for (let i = smokes.length - 1; i >= 0; i--) if (smokes[i].until <= now) smokes.splice(i, 1);
             // Modus-Layout melden, wenn der Server noch keins hat (nur der Host kennt das Wegenetz - auch ohne Bots)
             if (nav.ready && api.needLayout() && now - layoutTry > 6000) {
                 layoutTry = now;

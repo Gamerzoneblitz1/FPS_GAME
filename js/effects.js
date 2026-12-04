@@ -5,6 +5,8 @@
 const MAX_TRACERS = 32;
 const MAX_HOLES = 180;
 const MAX_SPARKS = 24;
+const MAX_EXPLOSIONS = 8;
+const MAX_SMOKE = 4;
 
 let scene = null;
 let initialized = false;
@@ -20,6 +22,12 @@ let holeIdx = 0;
 // --- Einschlagsfunken ---
 const sparks = [];
 let sparkIdx = 0;
+
+// --- Granaten-Effekte: HE-Explosion + Rauchwolke ---
+const explosions = [];
+let explosionIdx = 0;
+const smokes = [];
+let smokeIdx = 0;
 
 // Wiederverwendete Hilfsobjekte (keine Allokation pro Schuss)
 const _Z = new THREE.Vector3(0, 0, 1);
@@ -135,6 +143,37 @@ export function initEffects(sceneRef) {
         scene.add(sprite);
         sparks.push({ sprite, mat, age: 0, life: 0.14, size: 0.5, active: false });
     }
+
+    // HE-Explosion: leuchtende Kugel, die schnell expandiert und verblasst (additiv = heller Blitz)
+    const expGeo = new THREE.SphereGeometry(1, 12, 10);
+    for (let i = 0; i < MAX_EXPLOSIONS; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: 0xffa040, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+        const sphere = new THREE.Mesh(expGeo, mat);
+        sphere.visible = false;
+        sphere.frustumCulled = false;
+        scene.add(sphere);
+        explosions.push({ sphere, mat, age: 0, life: 0.45, radius: 9, active: false });
+    }
+
+    // Rauchwolke: mehrere graue Kugeln, leicht versetzt, steigen auf und verblassen langsam
+    const smokeGeo = new THREE.SphereGeometry(1, 10, 8);
+    for (let i = 0; i < MAX_SMOKE; i++) {
+        const group = new THREE.Group();
+        const puffs = [];
+        for (let j = 0; j < 6; j++) {
+            const mat = new THREE.MeshBasicMaterial({ color: 0x9aa4ae, transparent: true, depthWrite: false, opacity: 0 });
+            const mesh = new THREE.Mesh(smokeGeo, mat);
+            const bx = (Math.random() - 0.5) * 2.6, by = Math.random() * 1.6, bz = (Math.random() - 0.5) * 2.6;
+            mesh.position.set(bx, by, bz);
+            mesh.userData.base = { x: bx, y: by, z: bz, ph: Math.random() * 6.28 };
+            mesh.frustumCulled = false;
+            group.add(mesh);
+            puffs.push({ mesh, mat });
+        }
+        group.visible = false;
+        scene.add(group);
+        smokes.push({ group, puffs, age: 0, life: 12, radius: 4, active: false });
+    }
 }
 
 // Tracer von start nach end. width/life pro Waffe (AWP: dicker + länger sichtbar).
@@ -211,6 +250,41 @@ export function addBulletHole(point, normal, colorHex = 0x00f0ff, size = 0.3) {
     holeIdx = (holeIdx + 1) % MAX_HOLES;
 }
 
+// Explosion an einem Punkt (HE-Granate): expandierende Kugel + Funken/Trümmer
+export function spawnExplosion(x, y, z, colorHex = 0xffa040, radius = 9) {
+    if (!initialized) return;
+    const e = explosions[explosionIdx];
+    explosionIdx = (explosionIdx + 1) % MAX_EXPLOSIONS;
+    e.sphere.position.set(x, y + 0.6, z);
+    e.mat.color.setHex(colorHex);
+    e.radius = radius;
+    e.age = 0; e.active = true;
+    e.sphere.visible = true;
+    for (let i = 0; i < 6; i++) {
+        spawnImpactSpark({
+            x: x + (Math.random() - 0.5) * 2.4,
+            y: y + 0.5 + Math.random() * 1.6,
+            z: z + (Math.random() - 0.5) * 2.4
+        }, colorHex, 1.3);
+    }
+}
+
+// Rauchwolke an einem Punkt (Rauchgranate), hält ca. 12 s
+export function spawnSmokeCloud(x, y, z, radius = 4) {
+    if (!initialized) return;
+    const s = smokes[smokeIdx];
+    smokeIdx = (smokeIdx + 1) % MAX_SMOKE;
+    s.group.position.set(x, y + 0.4, z);
+    s.radius = radius;
+    s.age = 0; s.active = true;
+    s.group.visible = true;
+    for (const p of s.puffs) {
+        p.mat.opacity = 0;
+        p.mesh.position.set(p.mesh.userData.base.x, p.mesh.userData.base.y, p.mesh.userData.base.z);
+        p.mesh.scale.setScalar(0.4);
+    }
+}
+
 // Pro Frame aufrufen (delta in Sekunden)
 export function updateEffects(delta) {
     if (!initialized) return;
@@ -232,5 +306,32 @@ export function updateEffects(delta) {
         if (k >= 1) { s.active = false; s.sprite.visible = false; continue; }
         s.sprite.scale.setScalar(s.size * (0.3 + 0.9 * k)); // expandiert
         s.mat.opacity = 1 - k;                              // und verblasst
+    }
+
+    // HE-Explosionen: Kugel wächst schnell und wird dabei blasser
+    for (let i = 0; i < explosions.length; i++) {
+        const e = explosions[i];
+        if (!e.active) continue;
+        e.age += delta;
+        const k = e.age / e.life;
+        if (k >= 1) { e.active = false; e.sphere.visible = false; continue; }
+        e.sphere.scale.setScalar(0.6 + e.radius * (0.25 + k * 0.85));
+        e.mat.opacity = 0.9 * (1 - k);
+    }
+
+    // Rauchwolke: schnell auf volle Größe, bleibt stehen und verblasst am Ende
+    for (let i = 0; i < smokes.length; i++) {
+        const s = smokes[i];
+        if (!s.active) continue;
+        s.age += delta;
+        const k = s.age / s.life;
+        if (k >= 1) { s.active = false; s.group.visible = false; continue; }
+        const grow = Math.min(1, k / 0.15);
+        const fade = k > 0.75 ? 1 - (k - 0.75) / 0.25 : 1;
+        for (const p of s.puffs) {
+            const size = (s.radius / 3.2) * grow * (0.8 + 0.4 * Math.sin(s.age * 1.5 + p.mesh.userData.base.ph));
+            p.mesh.scale.setScalar(size);
+            p.mat.opacity = 0.6 * fade * grow;
+        }
     }
 }
