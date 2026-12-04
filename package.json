@@ -5,6 +5,7 @@
   "engines": { "node": ">=18" },
   "scripts": {
     "start": "node server.js",
+    "bench:occluders": "node scripts/bench-occluders.mjs",
     "test": "node test/stattrak.test.mjs && node test/error-box.test.mjs && node test/start-queue.test.mjs && node test/grenades.test.mjs && node test/hands.test.mjs"
   },
   "dependencies": {

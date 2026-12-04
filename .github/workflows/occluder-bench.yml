@@ -1,0 +1,55 @@
+name: Occluder benchmark
+
+on:
+  push:
+    paths:
+      - 'scripts/bench-occluders.mjs'
+      - 'server/occluders.js'
+      - 'maps/index.json'
+      - 'maps/**/*.glb'
+      - 'maps/**/*.occluders.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/occluder-bench.yml'
+  pull_request:
+    paths:
+      - 'scripts/bench-occluders.mjs'
+      - 'server/occluders.js'
+      - 'maps/index.json'
+      - 'maps/**/*.glb'
+      - 'maps/**/*.occluders.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/occluder-bench.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: occluder-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bench-occluders:
+    name: HE-Occluder Regression-Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BENCH_ROUNDS: '3'
+      BENCH_ITERATIONS: '1200'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Run losBlocked benchmark gate
+        run: npm run bench:occluders
