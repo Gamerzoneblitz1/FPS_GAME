@@ -5,6 +5,7 @@ on:
     paths:
       - 'scripts/bench-occluders.mjs'
       - 'server/occluders.js'
+      - 'server.js'
       - 'maps/index.json'
       - 'maps/**/*.glb'
       - 'maps/**/*.occluders.json'
@@ -15,6 +16,7 @@ on:
     paths:
       - 'scripts/bench-occluders.mjs'
       - 'server/occluders.js'
+      - 'server.js'
       - 'maps/index.json'
       - 'maps/**/*.glb'
       - 'maps/**/*.occluders.json'
