@@ -1,10 +1,10 @@
-// End-to-End-Test der serverseitigen HE-Abschirmung über den echten Socket.IO-Server.
-// Startet server.js auf einem freien Port und prüft über WebSocket-Clients:
-// - Wurf durch eine Wand wird geklemmt, Opfer dahinter bleibt unverletzt
-// - Opfer vor der Wand nimmt Schaden
-// - HE an einer echten Rampe/schrägen Decke trifft nur die Detonationsseite
-// - HE über/unter einer echten horizontalen GLB-Fläche trifft nur die Detonationsseite
-// - fehlende/veraltete Occluder-Tabellen und ein falscher Quellhash lehnen HE-Würfe fail-closed ab
+// End-to-End-Test des gemeinsamen serverseitigen Granaten-Impact-/Bounds-Pfads über den
+// echten Socket.IO-Server. Startet server.js auf einem freien Port und prüft über
+// WebSocket-Clients für HE, Blitz und Rauch:
+// - alle drei werden an derselben Wand gekappt und zünden am geprüften Punkt
+// - HE-Schaden (nur die Wirkung) schirmt Opfer hinter Wänden/Flächen/Slopes ab
+// - fehlende/veraltete Occluder-Tabellen und ein falscher Quellhash lehnen alle drei
+//   Granatenwürfe fail-closed ab
 // - Client-Hilfsboden y=-0.015 wird akzeptiert, ein Ziel außerhalb der Kartenbox abgelehnt.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
-const { loadTable, resolveHeImpact, losBlocked, inMapBounds } = require('../server/occluders.js');
+const { loadTable, resolveNadeImpact, losBlocked, inMapBounds } = require('../server/occluders.js');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 let WS = globalThis.WebSocket;
 if (typeof WS !== 'function') {
@@ -224,17 +224,24 @@ async function expectOccluderDenial(srv, mapId = 'mirage-cs2') {
     try {
         c.send('playerMove', { x: 0, y: 0, z: 0, ry: 0 });
         await sleep(150);
-        c.send('buyNade', { nade: 'he' });
-        assert.ok(await c.waitFor('nadeBought', 1500), 'HE kaufen');
-        c.send('throwNade', { nade: 'he', start: { x: 0, y: 2, z: 0 }, end: { x: 0, y: 0, z: 0 } });
-        const denied = await c.waitFor('nadeDenied', 1500);
-        assert.ok(denied, 'HE-Wurf wird abgelehnt');
-        assert.equal(denied.nade, 'he');
-        assert.equal(denied.reason, 'occluders');
-        assert.equal(await c.waitFor('nadeThrown', 300), null, 'kein nadeThrown ohne gültige Tabelle');
-        // Kein Verbrauch: Ein zweiter Kauf darf bei vollem HE-Bestand nichts auslösen.
-        c.send('buyNade', { nade: 'he' });
-        assert.equal(await c.waitFor('nadeBought', 300), null, 'HE-Bestand bleibt nach der Ablehnung unverändert');
+        for (const type of ['he', 'flash', 'smoke']) {
+            c.send('buyNade', { nade: type });
+            assert.ok(await c.waitFor('nadeBought', 1500, d => d && d.nade === type), type + ' kaufen');
+            c.send('throwNade', { nade: type, start: { x: 0, y: 2, z: 0 }, end: { x: 0, y: 0, z: 0 } });
+            const denied = await c.waitFor('nadeDenied', 1500, d => d && d.nade === type);
+            assert.ok(denied, type + '-Wurf wird abgelehnt');
+            assert.equal(denied.reason, 'occluders');
+            assert.equal(await c.waitFor('nadeThrown', 300, d => d && d.type === type), null, 'kein nadeThrown ohne gültige Tabelle');
+        }
+        // Kein Verbrauch: HE und Rauch sind voll, beim Blitz ist ein zweiter Kauf erlaubt.
+        for (const type of ['he', 'smoke']) {
+            c.send('buyNade', { nade: type });
+            assert.equal(await c.waitFor('nadeBought', 300, d => d && d.nade === type), null,
+                type + '-Bestand bleibt nach der Ablehnung unverändert');
+        }
+        c.send('buyNade', { nade: 'flash' });
+        const flashAgain = await c.waitFor('nadeBought', 800, d => d && d.nade === 'flash');
+        assert.ok(flashAgain && flashAgain.count === 2, 'Blitz-Bestand bleibt nach der Ablehnung unverändert');
     } finally {
         c.close();
     }
@@ -247,14 +254,14 @@ function findTestWall(table) {
         if (x1 - x0 < 0.35 || x1 - x0 > 0.7 || y1 - y0 < 2.5 || z1 - z0 < 4) continue;
         const z = (z0 + z1) / 2;
         const eye = { x: x0 - 4, y: 2, z }, target = { x: x1 + 2, y: 1, z };
-        const impact = resolveHeImpact(table, eye, target);
-        if (!impact.hit || impact.index !== i) continue;
+        const impact = resolveNadeImpact(table, eye, target);
+        if (!impact.ok || !impact.hit || impact.index !== i) continue;
         const dir = impact.dir;
         const behind = losBlocked(table, x1 + 2, 1, z, impact.x, impact.y, impact.z, dir.x, dir.y, dir.z, 0.2, impact.index);
         const front = { x: x0 - 3, y: 1, z: z + 1 };
         const frontBlocked = losBlocked(table, front.x, front.y, front.z, impact.x, impact.y, impact.z, dir.x, dir.y, dir.z, 0.2, impact.index);
-        const frontImpact = resolveHeImpact(table, eye, front);
-        if (!behind || frontBlocked || frontImpact.hit) continue;
+        const frontImpact = resolveNadeImpact(table, eye, front);
+        if (!behind || frontBlocked || !frontImpact.ok || frontImpact.hit) continue;
         return { x0, x1, z, eye, target, front };
     }
     return null;
@@ -281,8 +288,8 @@ function findTestSlope(table, normalYSign = 0) {
             const back = { x: px - nx * sign * d, y: py - ny * sign * d, z: pz - nz * sign * d };
             if (!inMapBounds(table.bounds, front.x, front.y, front.z)
                 || !inMapBounds(table.bounds, back.x, back.y, back.z)) continue;
-            const impact = resolveHeImpact(table, front, back);
-            if (!impact.hit || impact.index !== table.count + table.floorCount + j) continue;
+            const impact = resolveNadeImpact(table, front, back);
+            if (!impact.ok || !impact.hit || impact.index !== table.count + table.floorCount + j) continue;
             if (Math.hypot(impact.x - px, impact.y - py, impact.z - pz) > 0.2) continue;
             const dir = impact.dir;
             const frontOpen = !losBlocked(table, front.x, front.y, front.z, impact.x, impact.y, impact.z,
@@ -294,6 +301,66 @@ function findTestSlope(table, normalYSign = 0) {
     }
     return null;
 }
+
+test('HE, Blitz und Rauch nutzen denselben gekappten Impact-Punkt', async (t) => {
+    assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
+    const table = loadTable(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'mirage-cs2');
+    assert.ok(table, 'Mirage-Occluder fehlen');
+    const wall = findTestWall(table);
+    assert.ok(wall, 'keine geeignete Testwand in Mirage');
+
+    const srv = await startServer();
+    t.after(() => stopServer(srv));
+    const c = await connect(srv.port);
+    try {
+        c.send('playerMove', { x: wall.eye.x, y: 0, z: wall.eye.z, ry: 0 });
+        await sleep(150);
+        for (const type of ['he', 'flash', 'smoke']) {
+            c.send('buyNade', { nade: type });
+            assert.ok(await c.waitFor('nadeBought', 1500, d => d && d.nade === type), type + ' kaufen');
+        }
+        // Koerzierbare Koordinaten (Strings) werden nicht als Zahlen akzeptiert.
+        c.send('throwNade', { nade: 'he', start: { x: String(wall.eye.x), y: 2, z: wall.eye.z }, end: wall.target });
+        assert.equal(await c.waitFor('nadeThrown', 300, d => d && d.type === 'he'), null,
+            'String-Koordinaten werden fail-closed abgelehnt');
+        const thrown = [];
+        for (const type of ['he', 'flash', 'smoke']) {
+            c.send('throwNade', {
+                nade: type,
+                start: { x: wall.eye.x, y: 2, z: wall.eye.z },
+                end: { x: wall.target.x, y: wall.target.y, z: wall.target.z }
+            });
+            const ev = await c.waitFor('nadeThrown', 2000, d => d && d.type === type);
+            assert.ok(ev, type + '-Wurf wird angenommen');
+            assert.ok(Math.abs(ev.end.x - wall.x0) < 0.02, type + ' wird an derselben Wand gekappt');
+            assert.ok(Math.abs(ev.end.x - wall.target.x) > 1, type + ' übernimmt das Client-Ziel nicht');
+            thrown.push(ev);
+        }
+        // Identische geprüfte Geometrie: derselbe Detonationspunkt für alle drei.
+        const reference = thrown[0].end;
+        for (const ev of thrown) {
+            assert.ok(Math.hypot(ev.end.x - reference.x, ev.end.y - reference.y, ev.end.z - reference.z) < 1e-9,
+                ev.type + ' nutzt exakt denselben Detonationspunkt');
+        }
+        const exploded = [];
+        for (const type of ['he', 'flash', 'smoke']) {
+            const ev = await c.waitFor('nadeExploded', 3000, d => d && d.type === type);
+            assert.ok(ev, type + ' zündet');
+            exploded.push(ev);
+        }
+        for (const ev of exploded) {
+            assert.ok(Math.hypot(ev.x - reference.x, ev.y - reference.y, ev.z - reference.z) < 1e-9,
+                ev.type + ' zündet am geprüften Impact-Punkt');
+        }
+        // Die Geometrie ist gemeinsam, die Wirkung nicht: nur HE schadet.
+        const hurt = await c.waitFor('playerHealthUpdate', 1000, d => d && d.id === c.sid && d.health < 100);
+        assert.ok(hurt, 'HE verursacht Schaden');
+        assert.equal(await c.waitFor('playerHealthUpdate', 500, d => d && d.id === c.sid), null,
+            'Blitz und Rauch verursachen keinen Schaden');
+    } finally {
+        c.close();
+    }
+});
 
 for (const mapId of ['mirage-cs2', 'italy']) {
     for (const [kind, normalYSign] of [['Rampe', 1], ['schräge Decke', -1]]) {
@@ -397,7 +464,7 @@ for (const mapId of ['mirage-cs2', 'italy']) {
     });
 }
 
-test('HE wird bei fehlender Occluder-Tabelle fail-closed abgelehnt', async () => {
+test('Granaten werden bei fehlender Occluder-Tabelle fail-closed abgelehnt', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'occluders-missing-'));
     try {
         const srv = await startServer('mirage-cs2', { OCCLUDERS_DIR: dir });
@@ -411,7 +478,7 @@ test('HE wird bei fehlender Occluder-Tabelle fail-closed abgelehnt', async () =>
     }
 });
 
-test('HE wird bei veralteter reiner Wandtabelle fail-closed abgelehnt', async () => {
+test('Granaten werden bei veralteter reiner Wandtabelle fail-closed abgelehnt', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'occluders-stale-'));
     try {
         // Echte Wandtabelle aus der Zeit vor den Flächenmetadaten nachbauen.
@@ -431,7 +498,7 @@ test('HE wird bei veralteter reiner Wandtabelle fail-closed abgelehnt', async ()
     }
 });
 
-test('HE wird bei falschem Quellhash fail-closed abgelehnt', async () => {
+test('Granaten werden bei falschem Quellhash fail-closed abgelehnt', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'occluders-hash-'));
     try {
         const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'utf8'));
@@ -448,36 +515,55 @@ test('HE wird bei falschem Quellhash fail-closed abgelehnt', async () => {
     }
 });
 
-test('HE-Randprüfung: Client-Boden akzeptiert, Ziel außerhalb der Kartenbox abgelehnt', async (t) => {
+test('Granaten-Randprüfung: Client-Boden akzeptiert, Ziel außerhalb der Kartenbox abgelehnt', async (t) => {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
     const table = loadTable(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'mirage-cs2');
     assert.ok(table && table.bounds);
     const srv = await startServer();
     t.after(() => stopServer(srv));
+    const clients = [];
+    // Jeder Typ bekommt einen eigenen Client, damit die Wurf-Ratenbegrenzung nicht greift.
+    const throwAt = async (pos, type, end) => {
+        const c = await connect(srv.port);
+        clients.push(c);
+        c.send('playerMove', { x: pos.x, y: pos.y, z: pos.z, ry: 0 });
+        await sleep(150);
+        c.send('buyNade', { nade: type });
+        const bought = await c.waitFor('nadeBought', 1500, d => d && d.nade === type);
+        assert.ok(bought, type + ' kaufen');
+        c.send('throwNade', { nade: type, start: { x: pos.x, y: pos.y + 2, z: pos.z }, end });
+        return c;
+    };
+    try {
+        // Client-Hilfsboden liegt 15 mm unter der Modell-Box; für alle drei gültig.
+        for (const type of ['he', 'flash', 'smoke']) {
+            const c = await throwAt({ x: 0, y: 0, z: 0 }, type, { x: 0, y: table.bounds.min[1] - 0.015, z: 0 });
+            assert.ok(await c.waitFor('nadeThrown', 2000, d => d && d.type === type), type + ': Bodenpunkt y=-0.015 wird akzeptiert');
+        }
+        // Ziel außerhalb der Box, aber innerhalb der 46-m-Wurfweite: alle drei fail-closed.
+        for (const type of ['he', 'flash', 'smoke']) {
+            const c = await throwAt({ x: table.bounds.min[0] + 5, y: 0, z: 0 }, type,
+                { x: table.bounds.min[0] - 5, y: 1, z: 0 });
+            const denied = await c.waitFor('nadeDenied', 1500, d => d && d.nade === type);
+            assert.ok(denied, type + ': Wurf außerhalb der Karte wird abgelehnt');
+            assert.equal(denied.reason, 'bounds');
+            assert.equal(await c.waitFor('nadeThrown', 300, d => d && d.type === type), null, 'kein Wurf außerhalb der Karte');
+        }
+    } finally {
+        for (const c of clients) c.close();
+    }
+});
+
+test('Kartenwechsel lädt die passende Occluder-Tabelle für den gemeinsamen Impact-Pfad', async (t) => {
+    assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
+    const srv = await startServer();
+    t.after(() => stopServer(srv));
     const c = await connect(srv.port);
     try {
-        c.send('playerMove', { x: 0, y: 0, z: 0, ry: 0 });
-        await sleep(150);
-        c.send('buyNade', { nade: 'he' });
-        assert.ok(await c.waitFor('nadeBought', 1500), 'HE kaufen');
-        // Client-Hilfsboden liegt 15 mm unter der Modell-Box.
-        c.send('throwNade', { nade: 'he', start: { x: 0, y: 2, z: 0 }, end: { x: 0, y: table.bounds.min[1] - 0.015, z: 0 } });
-        assert.ok(await c.waitFor('nadeThrown', 2000), 'Bodenpunkt y=-0.015 wird akzeptiert');
-        // Ziel außerhalb der Box, aber innerhalb der 46-m-Wurfweite. Dafür eine neue HE kaufen.
-        c.send('playerMove', { x: table.bounds.min[0] + 5, y: 0, z: 0, ry: 0 });
-        await sleep(150);
-        c.send('buyNade', { nade: 'he' });
-        assert.ok(await c.waitFor('nadeBought', 1500), 'zweite HE kaufen');
-        c.send('throwNade', { nade: 'he', start: { x: table.bounds.min[0] + 5, y: 2, z: 0 }, end: { x: table.bounds.min[0] - 5, y: 1, z: 0 } });
-        const denied = await c.waitFor('nadeDenied', 1500);
-        assert.ok(denied);
-        assert.equal(denied.reason, 'bounds');
-        assert.equal(await c.waitFor('nadeThrown', 300), null, 'kein Wurf außerhalb der Karte');
-        // Kartenwechsel muss die passende Occluder-Tabelle nachladen (startMode).
         c.send('selectMap', { id: 'italy', mode: 'dm' });
         assert.ok(await c.waitFor('mapChanged', 2500), 'Kartenwechsel bestätigt');
         await sleep(150);
-        assert.match(srv.log(), /HE-Abschirmung: italy 2635 Wandboxen \+ 6532 Flächen-Dreiecke \+ 4033 Slope-Dreiecke/, 'Italy-Occluder nach Kartenwechsel geladen');
+        assert.match(srv.log(), /Granaten-Occluder: italy 2635 Wandboxen \+ 6532 Flächen-Dreiecke \+ 4033 Slope-Dreiecke/, 'Italy-Occluder nach Kartenwechsel geladen');
     } finally {
         c.close();
     }

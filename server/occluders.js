@@ -1,5 +1,7 @@
 'use strict';
-// occluders.js — serverseitige Occluder für die HE-Granate.
+// occluders.js — serverseitige Occluder für den gemeinsamen Granaten-Impact (HE, Blitz, Rauch).
+// Die Impact-/Bounds-Geometrie ist für alle drei identisch; nur die Wirkung ist typabhängig.
+// Für den HE-Schaden prüft losBlocked zusätzlich die Sichtlinie vom Explosionspunkt zum Opfer.
 //
 // Die Tabelle enthält Wandboxen (0,5-m-Voxel, steile Dreiecke) sowie exakte
 // Boden-/Decken- und Slope-Dreiecke (horizontale Flächen bzw. Rampen/schräge
@@ -672,12 +674,76 @@ function inMapBounds(bounds, x, y, z, eps = 0.05) {
         && z >= bounds.min[2] - eps && z <= bounds.max[2] + eps;
 }
 
-/** Serverseitige HE-Bahn: Auge→Ziel kappen und normalisierte Wurfrichtung liefern. */
-function resolveHeImpact(table, eye, target) {
+/** Strenger Punkttest: echte endliche Zahlen, keine Koerzierung. */
+function isFinitePoint(p) {
+    return !!p && typeof p.x === 'number' && Number.isFinite(p.x)
+        && typeof p.y === 'number' && Number.isFinite(p.y)
+        && typeof p.z === 'number' && Number.isFinite(p.z);
+}
+
+/**
+ * Reicht die Tabelle für den gemeinsamen Impact-Pfad? Bewusst streng: Zählwerte,
+ * Pufferlängen und der Kartenrand müssen zusammenpassen. Eine unvollständige
+ * Tabelle darf niemals als "kein Treffer" durchgehen und den Strahl öffnen.
+ */
+function isCoordBuffer(buf) {
+    return Array.isArray(buf) || (ArrayBuffer.isView(buf) && !(buf instanceof DataView));
+}
+
+/** Puffer muss fehlen dürfen (leerer Zählwert) oder exakt zur Zählung passen. */
+function validCoordBuffer(buf, expectedLength, required) {
+    if (buf === undefined || buf === null) return !required;
+    return isCoordBuffer(buf) && buf.length === expectedLength;
+}
+
+function isUsableImpactTable(table) {
+    if (!table || typeof table !== 'object') return false;
+    const count = table.count;
+    if (!Number.isInteger(count) || count < 0) return false;
+    // Auch bei Zählwert 0 muss ein vorhandener Puffer leer sein: Sonst könnte versteckte
+    // Geometrie im Speicher liegen, die der Zählwert angeblich nicht hat.
+    if (!validCoordBuffer(table.boxes, count * 6, count > 0)) return false;
+    const floorCount = table.floorCount === undefined ? 0 : table.floorCount;
+    if (!Number.isInteger(floorCount) || floorCount < 0) return false;
+    if (!validCoordBuffer(table.floors, floorCount * 9, floorCount > 0)) return false;
+    const slopeCount = table.slopeCount === undefined ? 0 : table.slopeCount;
+    if (!Number.isInteger(slopeCount) || slopeCount < 0) return false;
+    if (!validCoordBuffer(table.slopes, slopeCount * 9, slopeCount > 0)) return false;
+    if (count + floorCount + slopeCount < 1) return false;
+    const b = table.bounds;
+    if (!b || !Array.isArray(b.min) || !Array.isArray(b.max) || b.min.length !== 3 || b.max.length !== 3) return false;
+    for (let k = 0; k < 3; k++) {
+        const mn = b.min[k], mx = b.max[k];
+        if (typeof mn !== 'number' || !Number.isFinite(mn)) return false;
+        if (typeof mx !== 'number' || !Number.isFinite(mx)) return false;
+        if (mn > mx) return false;
+    }
+    return true;
+}
+
+/**
+ * Gemeinsamer, strikt fail-closed Impact-/Bounds-Pfad für alle Granaten
+ * (HE, Blitz, Rauch). Die Wirkung bleibt typabhängig, die Geometrie nicht:
+ * - ohne vollständige Tabelle und Kartenbox: kein Wurf (`occluders`)
+ * - nicht endliche Punkte: kein Wurf (`invalid`)
+ * - Ziel außerhalb der Kartenbox: kein Wurf (`bounds`)
+ * - sonst: Bahn Auge→Ziel am ersten Wand-/Flächen-/Slope-Treffer kappen,
+ *   inklusive normalisierter Wurfrichtung und Detonationsindex.
+ *
+ * @returns {{ok:true,x:number,y:number,z:number,hit:boolean,index:number,dir:{x:number,y:number,z:number}}|{ok:false,reason:'occluders'|'invalid'|'bounds'}}
+ */
+function resolveNadeImpact(table, eye, target) {
+    if (!isUsableImpactTable(table)) return { ok: false, reason: 'occluders' };
+    if (!isFinitePoint(eye) || !isFinitePoint(target)) return { ok: false, reason: 'invalid' };
+    if (!inMapBounds(table.bounds, target.x, target.y, target.z)) return { ok: false, reason: 'bounds' };
     const c = clampToFirstHit(table, eye.x, eye.y, eye.z, target.x, target.y, target.z);
     const dx = c.x - eye.x, dy = c.y - eye.y, dz = c.z - eye.z;
-    const len = Math.hypot(dx, dy, dz) || 1;
-    return { ...c, dir: { x: dx / len, y: dy / len, z: dz / len } };
+    const len = Math.hypot(dx, dy, dz);
+    if (![c.x, c.y, c.z, c.t, len].every(Number.isFinite) || !(len > 0)) return { ok: false, reason: 'invalid' };
+    return {
+        ok: true, x: c.x, y: c.y, z: c.z, hit: c.hit, index: c.index,
+        dir: { x: dx / len, y: dy / len, z: dz / len }
+    };
 }
 
 /**
@@ -754,6 +820,6 @@ function losBlocked(table, ax, ay, az, bx, by, bz, dx, dy, dz, near = 0.2, ignor
 
 module.exports = {
     buildWallBoxes, buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT, segmentFloorTriangleT,
-    firstHit, clampToFirstHit, resolveHeImpact, losBlocked, inMapBounds,
+    firstHit, clampToFirstHit, resolveNadeImpact, losBlocked, inMapBounds,
     sourceHash, contentHash, FORMAT_VERSION, GENERATOR_VERSION
 };

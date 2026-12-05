@@ -985,8 +985,9 @@ function init() {
     socket.on('nadeExploded', onNadeExploded);
     socket.on('nadeDenied', (d) => {
         if (!d) return;
-        if (d.reason === 'bounds') showNotice('Ziel außerhalb der Karte – HE nicht geworfen');
-        else if (d.reason === 'occluders') showNotice('HE ist auf dieser Karte nicht verfügbar');
+        if (d.reason === 'bounds') showNotice('Ziel außerhalb der Karte – Granate nicht geworfen');
+        else if (d.reason === 'occluders') showNotice('Granaten sind auf dieser Karte nicht verfügbar');
+        else if (d.reason === 'invalid') showNotice('Ungültiges Wurfziel – Granate nicht geworfen');
     });
 
     socket.on('playerKilled', (data) => {

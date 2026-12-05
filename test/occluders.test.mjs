@@ -1,4 +1,4 @@
-// Permanente Node-Tests für die serverseitige HE-Abschirmung. Start: npm test
+// Permanente Node-Tests für den gemeinsamen Granaten-Impact (HE, Blitz, Rauch). Start: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -8,13 +8,15 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT, segmentFloorTriangleT, firstHit, clampToFirstHit, resolveHeImpact, losBlocked, inMapBounds, sourceHash, contentHash, GENERATOR_VERSION } = require('../server/occluders.js');
+const { buildOccluderBoxes, loadTable, segmentBoxT, segmentTriangleT, segmentFloorTriangleT, firstHit, clampToFirstHit, resolveNadeImpact, losBlocked, inMapBounds, sourceHash, contentHash, GENERATOR_VERSION } = require('../server/occluders.js');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-function table(boxes) {
+// Synthetische Tabellen brauchen für den strengen Impact-Pfad einen Kartenrand.
+const WIDE_BOUNDS = { min: [-100, -100, -100], max: [100, 100, 100] };
+function table(boxes, bounds = WIDE_BOUNDS) {
     const flat = new Float64Array(boxes.length * 6);
     boxes.forEach((b, i) => { for (let k = 0; k < 6; k++) flat[i * 6 + k] = b[k]; });
-    return { count: boxes.length, boxes: flat };
+    return { count: boxes.length, boxes: flat, bounds };
 }
 const WALL = table([[0, -1, -1, 1, 1, 1]]);   // 1 m dicke Wand, Explosion auf x=0
 function withSlopes(base, slopes) {
@@ -49,26 +51,57 @@ test('firstHit nimmt den ersten Treffer, clampToFirstHit kappt am Auge→Ziel-St
     assert.ok(clamped.t > 0.28 && clamped.t < 0.29);
 });
 
-test('resolveHeImpact liefert gekapptes Ziel, Wurfrichtung und Detonationsbox', () => {
+test('resolveNadeImpact liefert gekapptes Ziel, Wurfrichtung und Detonationsbox', () => {
     const boxes = table([[0, -1, -1, 1, 1, 1], [3, -1, -1, 4, 1, 1]]);
-    const hit = resolveHeImpact(boxes, { x: -2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 });
+    const hit = resolveNadeImpact(boxes, { x: -2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 });
+    assert.equal(hit.ok, true);
     assert.equal(hit.hit, true);
     assert.equal(hit.index, 0);
     assert.ok(Math.abs(hit.x) < 1e-9);
     assert.ok(Math.abs(hit.dir.x - 1) < 1e-9);
     assert.equal(hit.dir.y, 0);
-    const free = resolveHeImpact(table([]), { x: -2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 });
+    const free = resolveNadeImpact(table([[20, -1, -1, 21, 1, 1]]), { x: -2, y: 0, z: 0 }, { x: 5, y: 0, z: 0 });
+    assert.equal(free.ok, true);
     assert.equal(free.hit, false);
     assert.equal(free.index, -1);
     assert.deepEqual([free.x, free.y, free.z], [5, 0, 0]);
     assert.ok(Math.abs(free.dir.x - 1) < 1e-9);
 });
 
+test('gemeinsamer Granaten-Impact ist strikt fail-closed', () => {
+    const eye = { x: -2, y: 0, z: 0 }, target = { x: 5, y: 0, z: 0 };
+    const boxes = table([[0, -1, -1, 1, 1, 1]]);
+    const tooSmall = { min: [0, 0, 0], max: [1, 1, 1] };
+    const withFloor = withFloors(table([[0, -1, -1, 1, 1, 1]]), [[0, 0, 0, 0, 0, 1, 1, 0, 0]]);
+    const withSlope = withSlopes(table([[0, -1, -1, 1, 1, 1]]), [[0, 1, 0, 1, 1, 0, 0, 1, 1]]);
+    const cases = [
+        ['ohne Tabelle', null, 'occluders'],
+        ['leere Tabelle', table([]), 'occluders'],
+        ['Tabelle ohne Rand', { count: boxes.count, boxes: boxes.boxes }, 'occluders'],
+        ['Rand mit falscher Länge', { ...boxes, bounds: { min: [0, 0], max: [1, 1] } }, 'occluders'],
+        ['Rand mit nicht endlicher Zahl', { ...boxes, bounds: { min: [0, 0, 0], max: [1, Infinity, 1] } }, 'occluders'],
+        ['zu kurze Boxliste', { ...boxes, boxes: new Float64Array(3) }, 'occluders'],
+        ['Boxpuffer mit falschem Typ', { ...boxes, boxes: '000000' }, 'occluders'],
+        ['versteckte Boxgeometrie bei count 0', { ...withFloor, count: 0, boxes: new Float64Array(6) }, 'occluders'],
+        ['versteckte Flächengeometrie bei floorCount 0', { ...withFloor, floorCount: 0, floors: new Float64Array(9) }, 'occluders'],
+        ['versteckte Slope-Geometrie bei slopeCount 0', { ...withSlope, slopeCount: 0, slopes: new Float64Array(9) }, 'occluders'],
+        ['nicht endliches Auge', boxes, 'invalid', { x: NaN, y: 0, z: 0 }, target],
+        ['nicht endliches Ziel', boxes, 'invalid', eye, { x: 5, y: 0, z: NaN }],
+        ['Ziel außerhalb', { ...boxes, bounds: tooSmall }, 'bounds']
+    ];
+    for (const [label, t, reason, e = eye, z = target] of cases) {
+        const res = resolveNadeImpact(t, e, z);
+        assert.equal(res.ok, false, label + ' muss abgelehnt werden');
+        assert.equal(res.reason, reason, label + ' liefert den falschen Grund');
+    }
+});
+
 test('Dreiecks-Occluder blockiert, wird als Index nach den Boxen erkannt und bei Detonation ignoriert', () => {
     const slope = withSlopes(table([[5, -1, -1, 6, 1, 1]]), [[0, 0, 0, 0, 2, 0, 0, 0, 2]]);
     assert.equal(segmentTriangleT(slope, 0, -1, 1, 1, 1, 1, 1), 0.5);
     assert.equal(losBlocked(slope, -1, 1, 1, 1, 1, 1, 0, 0, 0), true, 'Slope blockiert die Sichtlinie');
-    const hit = resolveHeImpact(slope, { x: -1, y: 1, z: 1 }, { x: 1, y: 1, z: 1 });
+    const hit = resolveNadeImpact(slope, { x: -1, y: 1, z: 1 }, { x: 1, y: 1, z: 1 });
+    assert.equal(hit.ok, true);
     assert.equal(hit.hit, true);
     assert.equal(hit.index, 1, 'Slope-Index folgt nach den Boxen');
     assert.ok(Math.abs(hit.x) < 1e-9, 'Kappung liegt am Slope-Dreieck');
@@ -80,7 +113,8 @@ test('Flächen-Dreiecke blockieren exakt und folgen als Index nach den Wandboxen
     const floor = withFloors(table([[5, -1, -1, 6, 1, 1]]), [[0, 0, 0, 0, 0, 2, 2, 0, 0]]);
     assert.equal(segmentFloorTriangleT(floor, 0, 0.5, 1, 0.5, 0.5, -1, 0.5), 0.5);
     assert.equal(losBlocked(floor, 0.5, 1, 0.5, 0.5, -1, 0.5, 0, -1, 0), true, 'Fläche blockiert die Sichtlinie');
-    const hit = resolveHeImpact(floor, { x: 0.5, y: 1, z: 0.5 }, { x: 0.5, y: -1, z: 0.5 });
+    const hit = resolveNadeImpact(floor, { x: 0.5, y: 1, z: 0.5 }, { x: 0.5, y: -1, z: 0.5 });
+    assert.equal(hit.ok, true);
     assert.equal(hit.hit, true);
     assert.equal(hit.index, 1, 'Flächen-Index folgt nach den Wandboxen');
     assert.ok(Math.abs(hit.y) < 1e-9, 'Kappung liegt am Flächen-Dreieck');
@@ -108,7 +142,8 @@ test('angrenzende coplanare Flächen blockieren die Detonationsseite an der geme
 
     // Wandbox und Fläche treffen sich am selben Knoten; die Box gewinnt den ersten Treffer.
     const corner = withFloors(table([[-1, -1, -1, 1, 0, 1]]), [[-1, 0, -1, 1, 0, -1, 0, 0, 1]]);
-    const impact = resolveHeImpact(corner, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 });
+    const impact = resolveNadeImpact(corner, { x: 0, y: 1, z: 0 }, { x: 0, y: 0, z: 0 });
+    assert.equal(impact.ok, true);
     assert.equal(impact.index, 0, 'Wandbox gewinnt am gemeinsamen Knoten');
     assert.equal(losBlocked(corner, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0.2, impact.index), false,
         'Bodenfläche am Wandknoten blockiert die Detonationsseite nicht');
@@ -295,7 +330,8 @@ test('dünne Platte schirmt HE über und unter der Fläche ab', () => {
     assert.equal(losBlocked(PLATE, 0, -1, 0, 0, -0.051, 0, 0, 1, 0, 0.2, 0), false, 'Opfer unter der Platte bleibt frei');
     assert.equal(losBlocked(PLATE, 0, 1, 0, 0, -0.051, 0, 0, 1, 0, 0.2, 0), true, 'Opfer über der Platte wird abgeschirmt');
     // Ein Wurf von oben nach unten wird an der Oberseite gekappt.
-    const hit = resolveHeImpact(PLATE, { x: 0, y: 2, z: 0 }, { x: 0, y: -2, z: 0 });
+    const hit = resolveNadeImpact(PLATE, { x: 0, y: 2, z: 0 }, { x: 0, y: -2, z: 0 });
+    assert.equal(hit.ok, true);
     assert.equal(hit.hit, true);
     assert.equal(hit.index, 0);
     assert.ok(Math.abs(hit.y - 0.05) < 1e-9, 'Detonation liegt an der Plattenoberseite');

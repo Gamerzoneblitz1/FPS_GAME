@@ -30,7 +30,7 @@ Spieler, Waffen und Bewegung bleiben unverändert – die **Karte** wird skalier
 | Export in Metern | ca. `1.2` |
 
 Zum Feintunen ohne Datei zu ändern: URL-Parameter `?mapscale=0.04`. Wenn es passt, den Wert in `index.json` eintragen.
-**Achtung:** `?mapscale` ändert nur die Client-Kollision; die HE-Occluder werden mit der Manifest-Skalierung gebaut.
+**Achtung:** `?mapscale` ändert nur die Client-Kollision; die Granaten-Occluder werden mit der Manifest-Skalierung gebaut.
 Für Mehrspieler/öffentliche Server den Parameter nicht verwenden oder die Tabellen mit der passenden Skalierung neu erzeugen.
 Unter dem Kartennamen im Menü steht die Kartengröße, die Anzahl der Kollisionsboxen und die Spawn-Quelle.
 
@@ -47,9 +47,9 @@ Wände (steile Dreiecke) werden automatisch in Kollisionsboxen umgewandelt; Böd
 werden per Boden-Raycast gegen die Meshes erkannt. Die Karte wird automatisch zentriert und auf y = 0 gesetzt.
 Fällst du aus der Karte, wirst du zurückgesetzt.
 
-## Occluder für die HE-Abschirmung
+## Occluder für den Granaten-Impact (HE, Blitz, Rauch)
 
-Der Server schirmt HE-Schaden an Wänden, Böden, Decken und schrägen Flächen ab. Dafür liegt neben jeder GLB eine Tabelle
+Der Server prüft für HE, Blitz und Rauch denselben Impact-/Bounds-Pfad an Wänden, Böden, Decken und schrägen Flächen. Dafür liegt neben jeder GLB eine Tabelle
 `maps/<id>.occluders.json` (Wandboxen sowie exakte Flächen- und Slope-Dreiecke, ohne die vier unsichtbaren
 Außengrenzen des Clients). Nach einer Kartenänderung neu erzeugen:
 
@@ -60,13 +60,13 @@ npm run build:occluders
 Die Tabellen werden aus derselben GLB, Skalierung und Zentrierung wie die Client-Kollision gebaut
 und von `npm test` gegen die GLB geprüft. Steile Dreiecke bleiben Wandboxen. Horizontale Dreiecke
 werden als exakte Boden-/Decken-Dreiecke gespeichert, statt als grobes 0,5-m-Raster ganze Zellen
-zu belegen; dadurch blockieren Lücken und Kanten keine HE-Strahlen mehr. Dreiecke zwischen
+zu belegen; dadurch blockieren Lücken und Kanten keine Granatenstrahlen mehr. Dreiecke zwischen
 `wallSlope` und `floorSlope` (Rampen und schräge Decken) werden als exakte Slope-Dreiecke
 gespeichert. Jede Tabelle enthält `formatVersion: 3`, `generatorVersion`, einen
 SHA-256-`sourceHash` aus GLB und Platzierungsparametern sowie einen `contentHash` über Boxen,
 Flächen, Slopes und Metadaten. Fehlt eine gültige Tabelle, ist sie alt, passt der Quellhash nicht
 zur aktuellen GLB oder wurde der Inhalt verändert/abgeschnitten, schreibt der Server eine
-Warnung ins Log und lehnt HE-Würfe ab (fail closed), statt Schaden durch Wände zuzulassen. Ziele außerhalb der
+Warnung ins Log und lehnt alle Granatenwürfe ab (fail closed), statt sie ungeprüft durch Wände zuzulassen. Ziele außerhalb der
 GLB-Box werden abgelehnt; die vier unsichtbaren Außengrenzen des Clients gehören bewusst nicht
 in die Tabelle. Die Scan-Kosten von `losBlocked` misst `npm run bench:occluders`.
 
