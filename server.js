@@ -1390,16 +1390,18 @@ io.on('connection', (socket) => {
 
     // Schuss-Effekte weiterreichen (Tracer, Bullet Hole). Alles wird validiert, damit kein Client
     // Müll/riesige Objekte an alle anderen schicken kann.
-    const toVec = (v, strict = false) => {
+    const toVec = (v) => {
         if (!v) return null;
-        if (strict && (typeof v.x !== 'number' || typeof v.y !== 'number' || typeof v.z !== 'number')) return null;
-        const x = strict ? v.x : Number(v.x);
-        const y = strict ? v.y : Number(v.y);
-        const z = strict ? v.z : Number(v.z);
+        const x = Number(v.x), y = Number(v.y), z = Number(v.z);
         return [x, y, z].every(Number.isFinite) ? { x, y, z } : null;
     };
-    // Granaten: toVec(..., true) ohne Koerzierung, nur echte endliche Zahlen. Der gemeinsame
+    // Granaten: ohne Koerzierung, nur echte endliche Zahlen. Der gemeinsame
     // Impact-Pfad prüft danach zusätzlich Tabelle, Kartenrand und Endlichkeit.
+    const toStrictVec = (v) => {
+        if (!v) return null;
+        return [v.x, v.y, v.z].every(n => typeof n === 'number' && Number.isFinite(n))
+            ? { x: v.x, y: v.y, z: v.z } : null;
+    };
     // Loadout ist server-autoritativ: Käufe, Ablegen, Aufheben und Reconnect setzen die Slots.
     // Ein Client-Sync (früher setLoadout) darf keine Waffen gewähren.
 
@@ -1473,7 +1475,7 @@ io.on('connection', (socket) => {
         if (!NADE_KEYS.includes(type)) return;
         const g = NADES[type];
         if (!me.nades || (me.nades[type] || 0) <= 0) return;
-        const start = toVec(d.start, true), end = toVec(d.end, true);
+        const start = toStrictVec(d.start), end = toStrictVec(d.end);
         if (!start || !end) return;
         const eye = { x: me.x, y: me.y + EYE, z: me.z };
         if (Math.hypot(start.x - eye.x, start.y - eye.y, start.z - eye.z) > 3.5) return;   // Start muss an der Mündung liegen

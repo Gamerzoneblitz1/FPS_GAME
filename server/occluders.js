@@ -400,19 +400,22 @@ function buildOccluderBoxes(file, entry) {
 }
 
 // ---------- Tabelle laden (nur Laufzeit) ----------
-function parseTriangles(list, label) {
+/**
+ * Rohdreiecke einer JSON-Tabelle in flache Puffer. Prüft nur die Form der
+ * Einträge; Zählwerte, Pufferlängen und Kartenrand prüft isUsableImpactTable.
+ */
+function parseTriangles(list) {
+    if (!Array.isArray(list)) return null;
     const count = list.length;
     const coords = new Float64Array(count * 9);
     const bounds = new Float64Array(count * 6);
     const world = count ? [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity] : null;
     for (let i = 0; i < count; i++) {
         const s = list[i];
-        if (!Array.isArray(s) || s.length !== 9) throw new Error(label + '-Dreieck ' + i + ' ist ungültig');
+        if (!Array.isArray(s) || s.length !== 9) return null;
         for (let k = 0; k < 9; k++) {
             const v = s[k];
-            if (typeof v !== 'number' || !Number.isFinite(v)) {
-                throw new Error(label + '-Dreieck ' + i + ' enthält keine endliche Zahl');
-            }
+            if (typeof v !== 'number' || !Number.isFinite(v)) return null;
             coords[i * 9 + k] = v;
         }
         for (let k = 0; k < 3; k++) {
@@ -427,13 +430,75 @@ function parseTriangles(list, label) {
     return { coords, bounds, world };
 }
 
+/** Rohboxen ([minX,minY,minZ,maxX,maxY,maxZ]) in einen flachen Puffer. */
+function parseBoxes(list) {
+    if (!Array.isArray(list)) return null;
+    const boxes = new Float64Array(list.length * 6);
+    for (let i = 0; i < list.length; i++) {
+        const b = list[i];
+        if (!Array.isArray(b) || b.length !== 6) return null;
+        for (let k = 0; k < 6; k++) {
+            const v = b[k];
+            if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+            boxes[i * 6 + k] = v;
+        }
+        if (boxes[i * 6] > boxes[i * 6 + 3] || boxes[i * 6 + 1] > boxes[i * 6 + 4] || boxes[i * 6 + 2] > boxes[i * 6 + 5]) return null;
+    }
+    return boxes;
+}
+
+/** Kartenrand aus Boxen und Dreiecken ableiten (Tabellen ohne Randangabe, z. B. Test-Fixtures). */
+function derivedBounds(boxes, floorData, slopeData) {
+    const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 5 < boxes.length; i += 6) for (let k = 0; k < 3; k++) {
+        min[k] = Math.min(min[k], boxes[i + k]);
+        max[k] = Math.max(max[k], boxes[i + 3 + k]);
+    }
+    for (const data of [floorData, slopeData]) {
+        if (!data.world) continue;
+        for (let k = 0; k < 3; k++) {
+            min[k] = Math.min(min[k], data.world[k]);
+            max[k] = Math.max(max[k], data.world[3 + k]);
+        }
+    }
+    return { min, max };
+}
+
+/**
+ * Parst die Rohtabelle in genau die Form, die resolveNadeImpact zur Laufzeit
+ * prüft. Ob die Geometrie tragfähig ist (Zählwerte, Pufferlängen, Kartenrand),
+ * entscheidet ausschließlich isUsableImpactTable – dieselbe Prüfung für Loader
+ * und Laufzeit. Hier steht nur, was sich aus dem JSON selbst ergibt.
+ */
+function parseTableGeometry(raw) {
+    const boxes = parseBoxes(raw.boxes);
+    if (!boxes) return null;
+    const floorData = parseTriangles(raw.floors);
+    const slopeData = parseTriangles(raw.slopes);
+    if (!floorData || !slopeData) return null;
+    let bounds;
+    if (raw.bounds === undefined) {
+        bounds = derivedBounds(boxes, floorData, slopeData);
+    } else {
+        if (!raw.bounds || typeof raw.bounds !== 'object') return null;
+        // Inhalt (Arrays, Längen, endliche Zahlen, min <= max) prüft isUsableImpactTable.
+        bounds = { min: raw.bounds.min, max: raw.bounds.max };
+    }
+    return {
+        count: raw.count, boxes, bounds,
+        floorCount: raw.floorCount, floors: floorData.coords,
+        floorBounds: floorData.bounds, floorWorld: floorData.world,
+        slopeCount: raw.slopeCount, slopes: slopeData.coords,
+        slopeBounds: slopeData.bounds, slopeWorld: slopeData.world
+    };
+}
+
 function loadTable(file, expectedMap, expectedSourceHash = null) {
     try {
         const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-        // Eine leere Tabelle ist für eine GLB-Karte ungültig: sie würde die Abschirmung öffnen.
-        if (!raw || !Array.isArray(raw.boxes) || !Number.isInteger(raw.count) || raw.count < 0 || raw.count !== raw.boxes.length) return null;
         // Eine Tabelle ohne (oder mit falschem) Kartennamen ist nicht vertrauenswürdig; sonst könnte
         // eine falsche Datei die Abschirmung einer anderen Karte still ersetzen.
+        if (!raw || typeof raw !== 'object') return null;
         if (expectedMap && raw.map !== expectedMap) return null;
         if (raw.map !== undefined && typeof raw.map !== 'string') return null;
         // Alte Tabellen (vor Slope + Quellhash) sind fail-closed: Sie würden Rampen
@@ -444,70 +509,31 @@ function loadTable(file, expectedMap, expectedSourceHash = null) {
         if (typeof raw.contentHash !== 'string' || !/^[a-f0-9]{64}$/.test(raw.contentHash)) return null;
         if (expectedSourceHash !== null && expectedSourceHash !== undefined && raw.sourceHash !== expectedSourceHash) return null;
         if (contentHash(raw) !== raw.contentHash) return null;
+        // Geometrie in Laufzeitform bringen und mit genau der Prüfung abnehmen, die
+        // resolveNadeImpact später benutzt.
+        const geometry = parseTableGeometry(raw);
+        if (!geometry || !isUsableImpactTable(geometry)) return null;
         // Wandboxen sind die einzigen Boxen; Flächen und Slopes sind exakte Dreiecke.
         if (!Number.isInteger(raw.wallCount) || raw.wallCount !== raw.count) return null;
-        if (!Number.isInteger(raw.floorCount) || raw.floorCount < 0
-            || !Array.isArray(raw.floors) || raw.floors.length !== raw.floorCount) return null;
-        if (!Number.isInteger(raw.slopeCount) || raw.slopeCount < 0
-            || !Array.isArray(raw.slopes) || raw.slopes.length !== raw.slopeCount) return null;
-        if (raw.count + raw.floorCount + raw.slopeCount < 1) return null;
         const floorSlope = raw.floorSlope;
         if (typeof floorSlope !== 'number' || !Number.isFinite(floorSlope) || floorSlope < 0 || floorSlope > 1) return null;
-        const boxes = new Float64Array(raw.count * 6);
-        for (let i = 0; i < raw.count; i++) {
-            const b = raw.boxes[i];
-            if (!Array.isArray(b) || b.length !== 6) return null;
-            for (let k = 0; k < 6; k++) {
-                const v = b[k];
-                if (typeof v !== 'number' || !Number.isFinite(v)) return null;
-                boxes[i * 6 + k] = v;
-            }
-            if (boxes[i * 6] > boxes[i * 6 + 3] || boxes[i * 6 + 1] > boxes[i * 6 + 4] || boxes[i * 6 + 2] > boxes[i * 6 + 5]) return null;
-        }
-        const floorData = parseTriangles(raw.floors, 'Flächen');
-        const slopeData = parseTriangles(raw.slopes, 'Slope');
-        let bounds = null;
-        if (raw.bounds !== undefined) {
-            const bmin = raw.bounds && raw.bounds.min, bmax = raw.bounds && raw.bounds.max;
-            if (!Array.isArray(bmin) || !Array.isArray(bmax) || bmin.length !== 3 || bmax.length !== 3
-                || ![...bmin, ...bmax].every(v => typeof v === 'number' && Number.isFinite(v))
-                || !bmin.every((v, k) => v <= bmax[k])) return null;
-            bounds = { min: [...bmin], max: [...bmax] };
-        }
-        if (!bounds) {
-            // Tabellen ohne Randangabe: aus Boxen und Dreiecken ableiten (Test-Fixtures).
-            const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-            for (let i = 0; i < raw.count; i++) for (let k = 0; k < 3; k++) {
-                min[k] = Math.min(min[k], boxes[i * 6 + k]);
-                max[k] = Math.max(max[k], boxes[i * 6 + 3 + k]);
-            }
-            for (const data of [floorData, slopeData]) {
-                if (!data.world) continue;
-                for (let k = 0; k < 3; k++) {
-                    min[k] = Math.min(min[k], data.world[k]);
-                    max[k] = Math.max(max[k], data.world[3 + k]);
-                }
-            }
-            if (![...min, ...max].every(Number.isFinite)) return null;
-            bounds = { min, max };
-        }
-        if (!bounds) return null;   // ohne Kartenrand keine sichere Randprüfung
         return {
-            map: raw.map, count: raw.count, boxes, size: raw.size || null, bounds, voxel: raw.voxel || null,
+            map: raw.map, count: raw.count, boxes: geometry.boxes, size: raw.size || null,
+            bounds: geometry.bounds, voxel: raw.voxel || null,
             formatVersion: raw.formatVersion,
             generatorVersion: raw.generatorVersion,
             sourceHash: raw.sourceHash,
             contentHash: raw.contentHash,
             wallCount: raw.wallCount,
             floorCount: raw.floorCount,
-            floors: floorData.coords,
-            floorBounds: floorData.bounds,
-            floorWorld: floorData.world,
+            floors: geometry.floors,
+            floorBounds: geometry.floorBounds,
+            floorWorld: geometry.floorWorld,
             floorSlope,
             slopeCount: raw.slopeCount,
-            slopes: slopeData.coords,
-            slopeBounds: slopeData.bounds,
-            slopeWorld: slopeData.world
+            slopes: geometry.slopes,
+            slopeBounds: geometry.slopeBounds,
+            slopeWorld: geometry.slopeWorld
         };
     } catch (err) {
         return null;
@@ -685,6 +711,8 @@ function isFinitePoint(p) {
  * Reicht die Tabelle für den gemeinsamen Impact-Pfad? Bewusst streng: Zählwerte,
  * Pufferlängen und der Kartenrand müssen zusammenpassen. Eine unvollständige
  * Tabelle darf niemals als "kein Treffer" durchgehen und den Strahl öffnen.
+ * Einzige Prüfung dieser Art: loadTable wendet sie auf die geparste Tabelle an,
+ * resolveNadeImpact auf die geladene – Loader und Laufzeit prüfen dasselbe.
  */
 function isCoordBuffer(buf) {
     return Array.isArray(buf) || (ArrayBuffer.isView(buf) && !(buf instanceof DataView));
