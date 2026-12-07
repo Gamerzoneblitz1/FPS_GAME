@@ -9,7 +9,7 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 ## Was drin ist
 
 - **Kaufmenü im CS2-Stil** mit fünf Kategorien (Equipment, Pistols, Mid-Tier, Rifles, Grenades), Kaufzeit, Kaufzone, Geld, Weste/Helm und Loadout-Seitenleiste.
-- **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden. In der Ego-Ansicht wird jede Waffe sichtbar von behandschuhten Händen mit Unterarmen gehalten (reine Optik – Werte, Mündung und Rückstoß bleiben unverändert).
+- **19 Schusswaffen + Messer (20 Waffen)** – darunter **AK-47**, **M4A4**, **AWP** und **Desert Eagle** – mit T-/CT-Zuordnung wie in CS2, prozeduralen Modellen, zwei Loadout-Slots, Waffen-Drops und Aufheben am Boden. In der Ego-Ansicht wird jede Waffe sichtbar von behandschuhten Händen mit Unterarmen gehalten (reine Optik – Werte, Mündung und Rückstoß bleiben unverändert). Auch die Spielerfiguren in der Third-Person-Ansicht – andere Spieler, Bots und die Charakter-Vorschau – tragen an den Armenden behandschuhte Fäuste aus der Inventar-Faust, mit hellerem Leder für die Distanz statt dunkler Handboxen.
 - **Skins, Kisten und Inventar**: Jede der **20 Waffen** hat eigene Skin-Serien (auch die neuen Waffen ab Index 7); Skins werden im Code erzeugt, gehören zu genau einer Waffe oder zum Charakter und können aus Kisten gezogen werden. Das Inventar hat eine **3D-Inspect-Ansicht** (ziehen = drehen), in der die Waffe in behandschuhten Händen mit einzeln gegliederten Fingern und hellen Fingerspitzen liegt; an der Stützhand ist der Daumen sichtbar, beim Messer und Karambit bleibt der Fingerring frei.
 - **StatTrak™-Varianten**: Jeder Waffen- und Messer-Skin existiert zusätzlich als StatTrak™-Variante (gleiche Optik, eigener Gegenstand). Jede Kiste hat **10 % Chance** auf die StatTrak™-Variante. Der Kills-Zähler gehört zur jeweiligen StatTrak™-Variante (auch Messer), wird im Skin-Detail angezeigt und bleibt kosmetisch/lokal pro Spielername (nicht server-synchronisiert). Alte pro-Waffe-Zähler werden einmalig auf alle StatTrak™-Varianten dieser Waffe übertragen, weil der alte Stand die Variante nicht kannte.
 - **Sechs Messertypen** (Kampfmesser, Bajonett, Karambit, Butterfly, Dolch, Machete): im Loadout und im Skin-Detail wählbar, für alle Messer-Skins gemeinsam.
@@ -136,7 +136,7 @@ js/stattrak.js       StatTrak™-Zähler pro Variante inklusive v1-Migration
 js/error-box.js      Fehleranzeige: eigene Fehler mit Datei/Zeile, fremde "Script error." nur in der Konsole
 js/package.json      ESM-Marker für die Node-Tests der js/-Module
 js/weapon.js          Waffenwerte, Skin-UVs, Messer-Auswahl und Waffen-Manager
-js/hands.js           Handschuhe und Unterarme für Ego-Ansicht und Inventar-Inspect
+js/hands.js           Handschuhe für Ego-Ansicht, Inventar-Inspect und Spielerfiguren
 js/framing.js         Kamera-Fit und Zentrierung für die 3D-Vorschau (Körper und Hände)
 js/gunparts.js        Bausteine und Vertex-Schattierung für die Waffenmodelle
 js/gunmodels.js      Sammel-Export der Waffenmodelle

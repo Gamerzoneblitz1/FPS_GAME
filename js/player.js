@@ -1,5 +1,5 @@
 // player.js — eigener Spieler-Skin, komplett aus Code gebaut (kein FBX-Modell, keine externen Bibliotheken).
-// "Neon-Soldat": Helm mit Visier, Rüstung, Rucksack, Gewehr in den Händen, Neon-Akzente.
+// "Neon-Soldat": Helm mit Visier, Rüstung, Rucksack, Gewehr in behandschuhten Händen, Neon-Akzente.
 // Jeder Spieler bekommt anhand seiner ID eine feste Akzentfarbe. Lauf-Animation (Beine/Arme/Wippen)
 // läuft automatisch, sobald sich die Position ändert. Blickrichtung kommt vom Server (setPlayerFacing).
 //
@@ -8,6 +8,7 @@
 
 import { SKINS } from './skins.js';
 import { playerSkinMaterial } from './skintex.js';
+import { buildPlayerHand } from './hands.js';
 
 const FOOT_Y = -0.5;
 const PALETTE = [0x00f0ff, 0xff2bd6, 0xffaa00, 0x39ff14, 0x9d00ff, 0xff3355, 0xffee00, 0x3d7bff];
@@ -50,6 +51,24 @@ function hashId(id) {
     let h = 0;
     for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) | 0;
     return Math.abs(h);
+}
+
+// Setzt eine behandschuhte Faust aus hands.js ans Ende eines Armpivots (statt der alten dunklen
+// Handbox). Die Handfläche zeigt zur Waffe, die Griffachse läuft in Verlängerung des Unterarms:
+// rechts zeigt die +x-Achse der Faust zum Handgelenk, links ist sie gespiegelt und das Handgelenk
+// liegt am -x-Ende, deshalb dreht sich dort die Achse um. Die Armdrehung wird herausgerechnet, damit
+// die Faust ans Armende passt und die Wippe der Lauf-Animation mitmacht.
+function addGlovedHand(pivot, side) {
+    const armDir = new THREE.Vector3(0, -1, 0).applyQuaternion(pivot.quaternion);
+    const handX = side < 0 ? armDir : armDir.clone().negate();
+    const handZ = new THREE.Vector3().crossVectors(handX, new THREE.Vector3(0, 1, 0)).normalize();
+    const handY = new THREE.Vector3().crossVectors(handZ, handX).normalize();
+    const hand = buildPlayerHand(side < 0);
+    hand.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(handX, handY, handZ));
+    hand.quaternion.premultiply(pivot.quaternion.clone().invert());
+    hand.position.set(0, -0.68, 0);
+    hand.scale.setScalar(1.05);
+    pivot.add(hand);
 }
 
 // Baut den Körper (Rüstung, Kopf, Arme, Gewehr ...) passend zum Skin in "group" und gibt die animierten Teile zurück
@@ -114,7 +133,7 @@ function buildBody(group, id, skinId) {
         pivot.rotation.y = side * 0.42;
         part(pivot, 0.16, 0.34, 0.16, ARMOR, 0, -0.17, 0);            // Oberarm
         part(pivot, 0.15, 0.30, 0.15, ARMOR_MID, 0, -0.49, 0);        // Unterarm
-        part(pivot, 0.15, 0.15, 0.15, DARK, 0, -0.69, 0);             // Hand
+        addGlovedHand(pivot, side);                                    // behandschuhte Faust statt Box
         body.add(pivot);
         arms.push(pivot);
     }

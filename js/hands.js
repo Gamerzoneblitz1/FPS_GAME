@@ -1,8 +1,9 @@
-// hands.js — behandschuhte Hände für die Waffe: in der Ego-Ansicht im Spiel und in der 3D-Inspect-Ansicht
-// im Inventar. Eine Faust umschließt den Griff: die vier gegliederten Finger greifen von der Handrückenseite
-// über den Griff zur Handfläche, der Daumen liegt am linken Rand der Handflächenseite. Die Hand wird über eine
-// Tabelle an den Griffpunkt der jeweiligen Waffe gesetzt (Waffenlokal: Mündung -z, oben +y). In der Ego-Ansicht
-// kommen Unterarme dazu, die von unten aus dem Bild kommen — so ist sichtbar, dass die Waffe gehalten wird.
+// hands.js — behandschuhte Hände für die Waffe: in der Ego-Ansicht im Spiel, in der 3D-Inspect-Ansicht
+// im Inventar und am Spielermodell (andere Spieler, Bots und Charakter-Vorschau). Eine Faust umschließt
+// den Griff: die vier gegliederten Finger greifen von der Handrückenseite über den Griff zur Handfläche,
+// der Daumen liegt am linken Rand der Handflächenseite. Die Hand wird über eine Tabelle an den Griffpunkt
+// der jeweiligen Waffe gesetzt (Waffenlokal: Mündung -z, oben +y). In der Ego-Ansicht kommen Unterarme
+// dazu, die von unten aus dem Bild kommen — so ist sichtbar, dass die Waffe gehalten wird.
 import { box, cyl, sphere, mat, shadeGeometry } from './gunparts.js';
 
 // Zwei Paletten: Die Inventar-Vorschau steht vor einem dunklen Hintergrund und zeigt helles Leder.
@@ -15,6 +16,12 @@ export const PREVIEW_PALETTE = {
 };
 const VIEW_PALETTE = {
     glove: 0x6a5138, gloveL: 0x8a6a48, pad: 0xb89a6c, palm: 0x3a2b1d, cuff: 0x14100c, sleeve: 0x0d1014
+};
+// Dritte Person: Die Spielerfigur steht im Spiel einige Meter entfernt im Bild. Die Handschuhe
+// bekommen deshalb das hellere Leder der Vorschau mit kräftigen Polstern, damit Hand und Finger
+// auch auf Distanz lesbar bleiben. Den Unterarm stellt das Spielermodell, ein Ärmel entfällt hier.
+export const PLAYER_PALETTE = {
+    glove: 0x8a6a48, gloveL: 0x6f5439, pad: 0xc2a575, palm: 0x3a2b1d, cuff: 0x1a130d
 };
 
 // Pose nur für die Inventar-Vorschau. Die Ego-Hände (buildViewHands) behalten die alte Ausrichtung.
@@ -221,9 +228,13 @@ function markHands(g) {
 // Eine Faust wird pro Ausführung (Seite, Palette, Unterarm) einmal gebaut und dann geklont:
 // Klone teilen sich Geometrie und Material, nur Position/Drehung/Skalierung unterscheiden sich.
 const _handTemplates = new Map();
+const PALETTE_VARIANTS = new Map([[PREVIEW_PALETTE, 'preview'], [VIEW_PALETTE, 'view'], [PLAYER_PALETTE, 'player']]);
 function handTemplate(mirror, opts = {}) {
     const o = { arm: null, pal: PREVIEW_PALETTE, ...opts };
-    const variant = o.pal === VIEW_PALETTE ? 'view' : 'preview';
+    // Bekannte Paletten bekommen einen kurzen Namen; jede andere Palette (auch eine Kopie) einen
+    // eigenen Schlüssel aus ihren Farben, damit niemals versehentlich die Vorschau-Faust mit
+    // fremden Farben wiederverwendet wird.
+    const variant = PALETTE_VARIANTS.get(o.pal) || Object.values(o.pal).join('_');
     const armKey = o.arm ? o.arm.join(',') : 'noarm';
     const key = [mirror ? 'L' : 'R', variant, armKey].join('|');
     let t = _handTemplates.get(key);
@@ -266,6 +277,16 @@ export function buildWeaponHands(index, knife = false) {
         addHand(g, true, {}, lp, [0, -Math.PI / 2, 0], 0.88);   // Handschutz liegt längs
     }
     return markHands(g);
+}
+
+// Spielermodell (Third-Person): eine einzelne Faust ohne Unterarm — den Arm und die Schulter baut
+// player.js. Der Aufrufer setzt die Faust ans Armende und dreht sie zur Waffe. Die Faust wird wie die
+// Vorschau-Faust gebaut; Geometrie und Material sind je Palette gecacht und werden zwischen allen
+// Figuren geteilt (nur die Palette ist eine eigene, hellere für die Distanz).
+export function buildPlayerHand(mirror = false) {
+    const g = handTemplate(mirror, { pal: PLAYER_PALETTE }).clone(true);
+    g.userData.playerHand = true;
+    return g;
 }
 
 // Erste Person: gleiche Fäuste, dazu Unterarme. Die Arme laufen von der Hand nach unten aus dem Bild:

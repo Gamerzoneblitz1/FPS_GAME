@@ -195,7 +195,7 @@ const DEFS = [
     [19, 'Blood in the Water','c', 'frost',     ['#0a1a2a', '#3a8aff', '#ffffff'],                   0x9be9ff]
 ];
 
-// dunkle Variante der ersten Palettenfarbe (Stiefel/Hände des Soldaten)
+// dunkle Variante der ersten Palettenfarbe (Stiefel, Helm und Gürtel des Soldaten)
 function darkOf(css) {
     if (!css) return 0x111118;
     const r = Math.floor(parseInt(css.slice(1, 3), 16) * 0.55), g = Math.floor(parseInt(css.slice(3, 5), 16) * 0.55), b = Math.floor(parseInt(css.slice(5, 7), 16) * 0.55);

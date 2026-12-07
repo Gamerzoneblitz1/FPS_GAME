@@ -10,10 +10,10 @@ globalThis.window = globalThis;
 vm.runInThisContext(fs.readFileSync(new URL('../vendor/three.min.js', import.meta.url), 'utf8'), { filename: 'three.min.js' });
 assert.ok(globalThis.THREE, 'Three.js wurde nicht geladen');
 
-const { buildWeaponHands, GRIPS, PREVIEW_PALETTE } = await import('../js/hands.js');
+const { buildWeaponHands, GRIPS, PREVIEW_PALETTE, PLAYER_PALETTE } = await import('../js/hands.js');
 const { Weapon, buildPreviewWeapon, WEAPON_CONFIGS, KNIFE_INDEX, viewSettings, setKnifeVariant } = await import('../js/weapon.js');
 const { modelFit, centerObject, fitDistance, WEAPON_PITCH } = await import('../js/framing.js');
-const { resetPlayerIdle, updatePlayerAnimations } = await import('../js/player.js');
+const { resetPlayerIdle, updatePlayerAnimations, createPlayerMesh } = await import('../js/player.js');
 
 const countHands = (group) => {
     const hands = [];
@@ -477,5 +477,106 @@ test('Vorschau-Faust: vier Fingerspitzen und Daumenkuppe sind getrennt', () => {
     assert.equal(fingers.length, 4, 'nicht vier getrennte Fingerspitzen');
     for (let i = 1; i < fingers.length; i++) {
         assert.ok(fingers[i] - fingers[i - 1] > 0.01, `Fingerspitzen liegen zu dicht: ${fingers.map(x => x.toFixed(3)).join(', ')}`);
+    }
+});
+
+// ---------- Third-Person: behandschuhte Hände am Spielermodell ----------
+
+// Alle Hände einer Spielerfigur. Die Markierung unterscheidet sie von den Waffen-Händen
+// (userData.hands), die aus der Waffensilhouette herausgerechnet werden.
+const playerHands = (mesh) => {
+    const hands = [];
+    mesh.traverse(o => { if (o.userData && o.userData.playerHand) hands.push(o); });
+    return hands;
+};
+
+// Die alte Figur hatte an jedem Arm eine dunkle 0.15-Box als Hand. Jetzt muss an beiden Armen
+// eine Faust aus hands.js mit Lederhandschuh, Polstern und Fingern hängen — in der Farbe der
+// Spieler-Palette, nicht in der Rüstungsfarbe des Skins.
+test('Spielermodell: beide Arme enden in einer behandschuhten Faust', () => {
+    const mesh = createPlayerMesh('hands-player');
+    mesh.updateMatrixWorld(true);
+    const hands = playerHands(mesh);
+    assert.equal(hands.length, 2, 'Figur hat nicht zwei Hände');
+    const { arms } = mesh.userData.parts;
+    assert.deepEqual(hands.map(h => h.parent), arms, 'Hände hängen nicht an den beiden Armen');
+    const gloveColors = new Set([PLAYER_PALETTE.glove, PLAYER_PALETTE.gloveL, PLAYER_PALETTE.pad, PLAYER_PALETTE.palm, PLAYER_PALETTE.cuff]);
+    for (const [i, hand] of hands.entries()) {
+        assert.equal(hand.userData.playerHand, true);
+        assert.equal(hand.userData.hands, undefined, `Hand ${i} trägt die Waffen-Markierung`);
+        let meshes = 0;
+        hand.traverse(o => {
+            if (!o.isMesh) return;
+            meshes++;
+            assert.equal(o.userData.body, false, `Hand ${i}: Hand-Mesh zählt als Körper`);
+            assert.equal(o.material.vertexColors, true, `Hand ${i}: Handschuh ohne Vertex-Schattierung`);
+            assert.ok(gloveColors.has(o.material.color.getHex()), `Hand ${i}: Mesh ohne Handschuhfarbe (#${o.material.color.getHex().toString(16)})`);
+        });
+        // Keine einzelne Box mehr: Handrücken, Handfläche, Finger und Polster sind eigene Meshes.
+        assert.ok(meshes >= 4, `Hand ${i}: nur ${meshes} Handschuh-Meshes`);
+        const b = new THREE.Box3().setFromObject(hand);
+        const size = b.getSize(new THREE.Vector3());
+        assert.ok(size.x > 0.1 && size.y > 0.1 && size.z > 0.08, `Hand ${i} ist zu klein (${size.toArray().map(n => n.toFixed(3)).join(', ')})`);
+        assert.ok(size.x < 0.25 && size.y < 0.25 && size.z < 0.25, `Hand ${i} ist zu groß (${size.toArray().map(n => n.toFixed(3)).join(', ')})`);
+        // Die Faust muss am Unterarm-Ende sitzen, nicht daneben schweben: der Endpunkt des
+        // Unterarms (lokal y = -0.64) liegt höchstens 3 cm von der Handbox entfernt, die Handmitte
+        // höchstens 8 cm. Die Box allein ist zu großzügig, weil die gedrehte Faust ihre AABB
+        // aufbläht — eine 10 cm seitlich versetzte Hand fiele sonst noch durch.
+        const armEnd = arms[i].localToWorld(new THREE.Vector3(0, -0.64, 0));
+        const nearest = armEnd.clone().clamp(b.min, b.max);
+        assert.ok(nearest.distanceTo(armEnd) < 0.03, `Hand ${i} sitzt nicht am Unterarm-Ende (Abstand ${nearest.distanceTo(armEnd).toFixed(3)} m)`);
+        const handCenter = hand.getWorldPosition(new THREE.Vector3());
+        assert.ok(handCenter.distanceTo(armEnd) < 0.08, `Hand ${i} schwebt am Armende (Abstand ${handCenter.distanceTo(armEnd).toFixed(3)} m)`);
+    }
+});
+
+// Die Fäuste müssen die Waffe wirklich berühren: sonst schweben sie neben dem Gewehr, das die
+// Figur vor der Brust hält. Beide Hände sitzen an einer anderen Seite des Gewehrs.
+test('Spielermodell: die Fäuste umschließen das Gewehr', () => {
+    const mesh = createPlayerMesh('hands-grip');
+    mesh.updateMatrixWorld(true);
+    const rifleBox = new THREE.Box3().setFromObject(mesh.userData.parts.rifle);
+    const hands = playerHands(mesh);
+    const sides = hands.map(h => new THREE.Box3().setFromObject(h).getCenter(new THREE.Vector3()).x);
+    assert.ok(sides[0] < 0 && sides[1] > 0, 'beide Hände sitzen auf derselben Gewehrseite');
+    for (const [i, hand] of hands.entries()) {
+        const b = new THREE.Box3().setFromObject(hand);
+        assert.ok(b.intersectsBox(rifleBox), `Hand ${i} berührt das Gewehr nicht`);
+        assert.ok(b.min.z > rifleBox.min.z && b.max.z < rifleBox.max.z, `Hand ${i} liegt nicht an der Waffe entlang`);
+    }
+});
+
+// Die Hände hängen an den Armpivots und machen deren Wippe mit; die Lauf-Animation darf sie
+// weder abhängen noch verschieben.
+test('Spielermodell: Hände wippen mit den Armen der Lauf-Animation', () => {
+    const mesh = createPlayerMesh('hands-anim');
+    const hand = playerHands(mesh)[1];
+    const arm = hand.parent;
+    mesh.userData.blend = 1;
+    mesh.userData.phase = 0.4;
+    mesh.userData.lx = 0;
+    mesh.userData.lz = 0;
+    mesh.position.set(0.5, 0, 0);                       // Positionssprung => "läuft"
+    mesh.updateMatrixWorld(true);
+    const before = hand.getWorldPosition(new THREE.Vector3());
+    updatePlayerAnimations([mesh], 1 / 60);
+    mesh.updateMatrixWorld(true);
+    const after = hand.getWorldPosition(new THREE.Vector3());
+    assert.equal(hand.parent, arm, 'Hand wurde von ihrem Arm gelöst');
+    assert.ok(before.distanceTo(after) > 1e-4, 'Hand macht die Arm-Wippe nicht mit');
+    assert.equal(playerHands(mesh).length, 2, 'Animation hat Hände verloren oder verdoppelt');
+});
+
+// Dieselbe Faust wird für jede Figur geklont: Geometrie und Material sind geteilt, damit viele
+// Spieler und Bots nicht jeweils eigene Handschuh-Geometrien mitbringen.
+test('Spielermodell: Hände teilen Geometrie und Material zwischen Figuren', () => {
+    const a = playerHands(createPlayerMesh('hands-a'))[0];
+    const b = playerHands(createPlayerMesh('hands-b'))[0];
+    const meshesOf = (hand) => { const out = []; hand.traverse(o => { if (o.isMesh) out.push(o); }); return out; };
+    const ma = meshesOf(a), mb = meshesOf(b);
+    assert.equal(ma.length, mb.length, 'Hände haben unterschiedlich viele Meshes');
+    for (let i = 0; i < ma.length; i++) {
+        assert.equal(ma[i].geometry, mb[i].geometry, 'Hand-Geometrie wird nicht geteilt');
+        assert.equal(ma[i].material, mb[i].material, 'Hand-Material wird nicht geteilt');
     }
 });
