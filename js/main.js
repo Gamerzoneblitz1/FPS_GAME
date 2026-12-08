@@ -3,7 +3,7 @@ import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVarian
 import * as sfx from './audio.js';
 import { initEffects, createTracer, addBulletHole, spawnImpactSpark, spawnExplosion, spawnSmokeCloud, updateEffects } from './effects.js';
 import { GRENADES, NADE_KEYS, NADE_ICONS, MAX_THROW_DIST, emptyNades, nadeMax, nadeCanBuy, nadeThrowEnd } from './grenades.js';
-import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin } from './player.js';
+import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin, disposePlayerMesh } from './player.js';
 import { SKINS, RARITIES, rarityOf, skinFullName, rollCrate, CRATES, CRATE_POOLS, STATTRAK_CHANCE } from './skins.js';
 import { createStatTrak } from './stattrak.js';
 import { createPreview, createThumbMaker } from './preview.js';
@@ -1095,6 +1095,7 @@ function init() {
         if (otherPlayers[id]) {
             const index = playerMeshesList.indexOf(otherPlayers[id]);
             if (index > -1) playerMeshesList.splice(index, 1);
+            disposePlayerMesh(otherPlayers[id]);   // gebatchte Rüstungsgeometrien dieser Figur freigeben
             scene.remove(otherPlayers[id]);
             delete otherPlayers[id];
         }

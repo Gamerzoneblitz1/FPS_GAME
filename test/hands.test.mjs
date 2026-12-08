@@ -13,7 +13,8 @@ assert.ok(globalThis.THREE, 'Three.js wurde nicht geladen');
 const { buildWeaponHands, GRIPS, PREVIEW_PALETTE, PLAYER_PALETTE } = await import('../js/hands.js');
 const { Weapon, buildPreviewWeapon, WEAPON_CONFIGS, KNIFE_INDEX, viewSettings, setKnifeVariant } = await import('../js/weapon.js');
 const { modelFit, centerObject, fitDistance, WEAPON_PITCH } = await import('../js/framing.js');
-const { resetPlayerIdle, updatePlayerAnimations, createPlayerMesh } = await import('../js/player.js');
+const { resetPlayerIdle, updatePlayerAnimations, createPlayerMesh, disposePlayerMesh } = await import('../js/player.js');
+const { SKINS } = await import('../js/skins.js');
 
 const countHands = (group) => {
     const hands = [];
@@ -565,6 +566,163 @@ test('Spielermodell: Hände wippen mit den Armen der Lauf-Animation', () => {
     assert.equal(hand.parent, arm, 'Hand wurde von ihrem Arm gelöst');
     assert.ok(before.distanceTo(after) > 1e-4, 'Hand macht die Arm-Wippe nicht mit');
     assert.equal(playerHands(mesh).length, 2, 'Animation hat Hände verloren oder verdoppelt');
+});
+
+// ---------- Spielermodell: Aussehen der Figur ----------
+
+// Der alte Soldat war eine Sammlung von Quadern mit eckigem Kopf. Die Figur soll jetzt einen
+// gerundeten Helm, runde Schultern und Ellbogen-/Knieschoner haben — nicht nur andere Farben.
+test('Spielermodell: runder Helm und runde Schutzpolster statt reiner Boxen', () => {
+    const mesh = createPlayerMesh('look-shape');
+    mesh.updateMatrixWorld(true);
+    const spheres = [], cylinders = [];
+    mesh.traverse(o => {
+        if (!o.isMesh) return;
+        if (o.geometry.type === 'SphereGeometry') spheres.push(o);
+        if (o.geometry.type === 'CylinderGeometry') cylinders.push(o);
+    });
+    const radius = (o) => o.geometry.parameters.radius * Math.max(o.scale.x, o.scale.y, o.scale.z);
+    const helmet = spheres.find(o => o.getWorldPosition(new THREE.Vector3()).y > 1.45 && radius(o) > 0.2);
+    assert.ok(helmet, 'Helmkalotte fehlt');
+    assert.ok(radius(helmet) >= 0.22, `Helm ist zu klein (${radius(helmet).toFixed(3)})`);
+    // Helm + zwei Schultern + zwei Ellbogen + zwei Knie + Antennenspitze
+    assert.ok(spheres.length >= 7, `zu wenige gerundete Teile (${spheres.length})`);
+    assert.ok(cylinders.length >= 10, `zu wenige runde Gliedmaßen (${cylinders.length})`);
+});
+
+// Weste, Magazintaschen, Gürtelschloss und der leuchtende Visierschlitz machen die Figur aus
+// der Entfernung lesbar; das Visier und die Streifen müssen die Akzentfarbe des Spielers tragen.
+test('Spielermodell: Ausrüstung und leuchtende Akzente sind vorhanden', () => {
+    const mesh = createPlayerMesh('look-gear');
+    mesh.updateMatrixWorld(true);
+    let accentMeshes = 0, visor = false, buckle = false, shoulderStripes = 0;
+    mesh.traverse(o => {
+        if (!o.isMesh || !o.userData.accent) return;
+        accentMeshes++;
+        const p = o.getWorldPosition(new THREE.Vector3());
+        if (p.y > 1.48 && p.z < -0.24) visor = true;                   // Visierschlitz
+        if (p.y < 0.6 && p.z < -0.19) buckle = true;                   // Gürtelschloss
+        if (p.y > 1.1 && Math.abs(p.x) > 0.4) shoulderStripes++;       // Neonstreifen auf den Schultern
+    });
+    assert.ok(accentMeshes >= 5, `zu wenige Akzentteile (${accentMeshes})`);
+    assert.ok(visor, 'leuchtendes Visier fehlt');
+    assert.ok(buckle, 'Gürtelschloss fehlt');
+    assert.ok(shoulderStripes >= 2, `Schulterstreifen fehlen (${shoulderStripes})`);
+    // Gebatchte Rüstung: nicht die Zahl der Meshes, sondern die Ausrüstungsgeometrie zählt.
+    let triangles = 0;
+    mesh.traverse(o => { if (o.isMesh && o.geometry.attributes.position) triangles += o.geometry.attributes.position.count / 3; });
+    assert.ok(triangles >= 4000, `zu wenig Ausrüstungsgeometrie (${Math.round(triangles)} Dreiecke)`);
+});
+
+// Die Figur darf durch die neuen Teile nicht größer oder breiter werden (Kamera-Fit, Nametag und
+// die Kollision im Spiel hängen an den bisherigen Maßen).
+test('Spielermodell: Proportionen und Bodenkontakt bleiben erhalten', () => {
+    const mesh = createPlayerMesh('look-size');
+    mesh.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(mesh);
+    assert.ok(Math.abs(box.min.y + 0.5) < 0.02, `Füße nicht am Gruppen-Boden (${box.min.y.toFixed(3)})`);
+    assert.ok(box.max.y <= 1.95, `Figur zu hoch (${box.max.y.toFixed(3)})`);
+    assert.ok(box.max.x - box.min.x < 1.3, `Figur zu breit (${(box.max.x - box.min.x).toFixed(3)})`);
+    let helmetY = null;
+    mesh.traverse(o => {
+        if (!o.isMesh || o.geometry.type !== 'SphereGeometry') return;
+        if (o.geometry.parameters.radius < 0.2) return;
+        helmetY = o.getWorldPosition(new THREE.Vector3()).y;
+    });
+    assert.ok(helmetY !== null && Math.abs(helmetY - 1.55) < 0.06, `Kopfhöhe verschoben (${helmetY})`);
+});
+
+// Die runden Silhouette-Teile (Helm, Polster, Gliedmaßen) kommen aus den geteilten Caches; nur
+// die gebatchte Rüstung ist pro Figur eigen und wird beim Entfernen wieder freigegeben.
+test('Spielermodell: Rüstungsteile teilen Geometrie zwischen Figuren', () => {
+    const geos = (m) => {
+        const s = new Set();
+        m.traverse(o => { if (o.isMesh && o.geometry.type !== 'BufferGeometry') s.add(o.geometry); });
+        return s;
+    };
+    const a = geos(createPlayerMesh('share-a')), b = geos(createPlayerMesh('share-b'));
+    let shared = 0;
+    for (const g of a) if (b.has(g)) shared++;
+    assert.ok(a.size >= 10, `zu wenige einzelne Rüstungsgeometrien (${a.size})`);
+    assert.equal(shared, a.size, `nur ${shared} von ${a.size} Rüstungsgeometrien werden geteilt`);
+});
+
+// Die Rüstung ist je Material gebatcht: eine Figur bleibt bei ~60 Draw-Objekten, damit viele
+// Bots die Bildrate nicht auffressen (vorher: 103, alte Boxenfigur: 55).
+test('Spielermodell: Rüstung ist gebatcht (Draw-Objekte pro Figur)', () => {
+    const mesh = createPlayerMesh('batch');
+    let draw = 0;
+    mesh.traverse(o => { if (o.isMesh || o.isLineSegments) draw++; });
+    assert.ok(draw <= 65, `zu viele Draw-Objekte pro Figur (${draw})`);
+});
+
+// Ein Batch muss alle Vertex-Attribute behalten: ohne UV wurde aus Muster-Skins eine Fläche
+// in einer einzigen Farbe; ohne Farben verliert die Rüstung ihre gebackene Helligkeit.
+test('Spielermodell: gebatchte Rüstung behält Position, Normale, Farbe und UV', () => {
+    const mesh = createPlayerMesh('batch-attrs');
+    let checked = 0;
+    mesh.traverse(o => {
+        if (!o.isMesh || !o.geometry.userData || !o.geometry.userData.merged) return;
+        checked++;
+        const g = o.geometry, n = g.attributes.position.count;
+        assert.ok(n > 0, 'leerer Batch');
+        for (const name of ['normal', 'color', 'uv']) {
+            assert.ok(g.attributes[name], `Attribut ${name} fehlt im Batch`);
+            assert.equal(g.attributes[name].count, n, `Attribut ${name} hat eine andere Vertexzahl`);
+        }
+        for (const name of ['position', 'normal', 'color', 'uv']) {
+            const arr = g.attributes[name].array;
+            for (let i = 0; i < Math.min(arr.length, 24); i++) assert.ok(Number.isFinite(arr[i]), `${name} enthält ungültige Werte`);
+        }
+    });
+    assert.ok(checked >= 5, `zu wenige gebatchte Meshes (${checked})`);
+});
+
+// Pro Figur gebatchte Geometrien dürfen beim Skinwechsel/Disconnect nicht im Speicher bleiben;
+// die geteilten Hand- und Rundteil-Geometrien gehören weiterhin dem Cache.
+test('Spielermodell: Entfernen gibt nur die eigenen Batch-Geometrien frei', () => {
+    const mesh = createPlayerMesh('dispose-check');
+    const merged = [];
+    mesh.traverse(o => { if (o.geometry && o.geometry.userData && o.geometry.userData.merged) merged.push(o.geometry); });
+    assert.ok(merged.length >= 10, `zu wenige Batch-Geometrien (${merged.length})`);
+    let mergedDisposed = 0;
+    for (const g of merged) g.addEventListener('dispose', () => mergedDisposed++);
+    const handGeos = new Set();
+    mesh.traverse(o => { if (o.userData && o.userData.playerHand) o.traverse(h => { if (h.isMesh) handGeos.add(h.geometry); }); });
+    let handDisposed = 0;
+    for (const g of handGeos) g.addEventListener('dispose', () => handDisposed++);
+    disposePlayerMesh(mesh);
+    assert.equal(mergedDisposed, merged.length, `${mergedDisposed} von ${merged.length} Batch-Geometrien freigegeben`);
+    assert.equal(handDisposed, 0, 'geteilte Hand-Geometrien wurden freigegeben');
+});
+
+// Die dünnen Antennen sind reine Optik und dürfen nicht als Headshot-Ziel dienen.
+test('Spielermodell: Antennen sind nicht trefferbar', () => {
+    const mesh = createPlayerMesh('antenna');
+    mesh.updateMatrixWorld(true);
+    const thin = [];
+    mesh.traverse(o => {
+        if (!o.isMesh) return;
+        const veryThin = o.geometry.type === 'CylinderGeometry' && o.geometry.parameters.radiusTop < 0.01;
+        if (veryThin || o.getWorldPosition(new THREE.Vector3()).y > 1.78) thin.push(o);
+    });
+    assert.ok(thin.length >= 3, `Antennen nicht gefunden (${thin.length})`);  // Helm-, Funkantenne, Spitze
+    for (const o of thin) assert.notEqual(o.raycast, THREE.Mesh.prototype.raycast, 'Antenne nimmt an der Trefferprüfung teil');
+});
+
+// Die Charakter-Skins dürfen sich nicht nur in der Textur unterscheiden: drei Kits verändern
+// Helmaufsatz und Rucksack und sind über die Charakter-Skin-IDs auswählbar.
+test('Spielermodell: Charakter-Kits haben unterschiedliche Silhouetten', () => {
+    const box = (m) => new THREE.Box3().setFromObject(m);
+    const a = createPlayerMesh('kit-0', 0, 0), b = createPlayerMesh('kit-1', 0, 1), c = createPlayerMesh('kit-2', 0, 2);
+    const A = box(a), B = box(b), C = box(c);
+    assert.ok(A.max.y > B.max.y + 0.03, 'Späher hat noch die Helmantenne');
+    assert.ok(A.max.y > C.max.y + 0.03, 'Schwer hat noch die Helmantenne');
+    assert.ok(A.max.z > B.max.z + 0.03, 'Späher hat keinen schlankeren Rucksack');
+    assert.ok(C.max.z > A.max.z + 0.03, 'Schwer hat keinen größeren Rucksack');
+    const variants = new Set(SKINS.filter(s => s.target === 'char' && !s.statTrak).map(s => s.id % 3));
+    assert.deepEqual([...variants].sort(), [0, 1, 2], 'Charakter-Skins decken nicht alle Kits ab');
+    disposePlayerMesh(a); disposePlayerMesh(b); disposePlayerMesh(c);
 });
 
 // Dieselbe Faust wird für jede Figur geklont: Geometrie und Material sind geteilt, damit viele
