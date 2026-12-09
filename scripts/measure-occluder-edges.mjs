@@ -22,8 +22,7 @@ const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'
 // Diese Punkte lagen in leeren Zellen der früheren 0,5-m-Flächenboxen.
 // Der Regressionstest in test/occluders.test.mjs verwendet dieselben Fälle.
 const historicalFalseBlocks = {
-    italy: [{ x: -51.226333, z: 9.702667, top: 20.75, torso: 20.15 }],
-    'mirage-cs2': [{ x: -77.515667, z: -31.137667, top: 6.95, torso: 6.35 }]
+    italy: [{ x: -51.226333, z: 9.702667, top: 20.75, torso: 20.15 }]
 };
 // Stichprobe aus den alten 0,5-m-Flächenboxen: Die Punkte lagen in einer alten Box,
 // die exakte Tabelle hat dort aber kein Dreieck. Die Testsuite prüft dieselben Punkte.
@@ -35,14 +34,6 @@ const rasterFalseBlocks = {
         [-3.643, -93.214, 9.75, 8.65], [-3.643, -92.214, 9.75, 8.65],
         [-3.643, -84.714, 9.75, 8.65], [-3.393, -83.714, 9.75, 8.65],
         [-3.643, -119.214, 19.75, 18.65], [-0.643, -119.214, 19.75, 18.65]
-    ],
-    'mirage-cs2': [
-        [-77.349, -30.971, 7.45, 6.35], [-77.349, -34.471, 7.65, 6.55],
-        [46.651, 46.529, 7.65, 6.55], [-77.349, -36.471, 7.75, 6.65],
-        [14.901, 32.529, 7.85, 6.75], [21.651, 0.029, 7.85, 6.75],
-        [21.651, 1.529, 7.85, 6.75], [-77.349, -77.471, 8.65, 7.55],
-        [-77.349, -81.471, 8.55, 7.45], [-40.599, 1.029, 8.55, 7.45],
-        [-77.349, -85.971, 8.45, 7.35], [-77.349, -69.971, 8.45, 7.35]
     ]
 };
 

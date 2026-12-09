@@ -818,6 +818,7 @@ const FOUNDRY_MATS = {
     ember: { texture: 'ember', tile: 2.5 },
     stain: { texture: 'stain', tile: 8, transparent: true },
     rubber: { texture: 'rubber', tile: 1.6 },
+    board: { texture: 'board', tile: 3 },
     red: { color: 0x7e1d16, tile: 2 },
     teal: { color: 0x1d4d50, tile: 2 }
 };
@@ -839,6 +840,7 @@ const TERMINAL_MATS = {
     foliage: { texture: 'foliage', tile: 1.5 },
     board: { texture: 'board', tile: 3 },
     frame: { color: 0x39414a, tile: 2 },
+    red: { color: 0x8e2a22, tile: 2 },
     stain: { texture: 'stain', tile: 8, transparent: true }
 };
 
@@ -846,18 +848,36 @@ const TERMINAL_MATS = {
 function buildFoundry() {
     const b = createBuilder(FOUNDRY_MATS);
 
-    // --- Hülle ---
+    // --- Hülle: Haupthalle (64 x 48) und Westannex (30 x 48) ---
     b.floor('floor', 0, 0, 64, 48);
-    b.box('wall', 0, 6, -23.7, 64.6, 12, 0.6);
-    b.box('wall', 0, 6, 23.7, 64.6, 12, 0.6);
-    b.box('wall', -31.7, 6, 0, 0.6, 12, 47.4);
-    b.box('wall', 31.7, 6, 0, 0.6, 12, 47.4);
+    b.floor('floor', -47, 0, 30, 48);
+    b.box('wall', -15, 6, -23.7, 94.6, 12, 0.6);        // Nordwand über beide Hallen
+    b.box('wall', -15, 6, 23.7, 94.6, 12, 0.6);         // Südwand
+    b.box('wall', 31.7, 6, 0, 0.6, 12, 47.4);           // Ostwand
+    b.box('wall', -61.7, 5, 0, 0.6, 10, 47.4);          // Westwand des Annex
+    // Trennwand zwischen den Hallen, mit zwei 7 m breiten Durchgängen (z = -10 und z = 12).
+    b.box('wall', -31.7, 6, -18.6, 0.6, 12, 10.2);
+    b.box('wall', -31.7, 6, 1.0, 0.6, 12, 15.0);
+    b.box('wall', -31.7, 6, 19.6, 0.6, 12, 8.2);
+    for (const z of [-10, 12]) b.box('wall', -31.7, 8.5, z, 0.7, 7.0, 7.0);   // Sturz über dem Durchgang
 
-    // Sockelleiste und Pfeiler
-    for (const z of [-23.35, 23.35]) b.box('dark', 0, 0.22, z, 62.8, 0.44, 0.14);
-    for (const x of [-31.35, 31.35]) b.box('dark', x, 0.22, 0, 0.14, 0.44, 46.8);
-    for (const x of [-28, -20, -12, -4, 4, 12, 20, 28]) for (const z of [-23.15, 23.15]) b.box('steel', x, 6, z, 0.7, 12, 0.5);
-    for (const z of [-20, -12, -4, 4, 12, 20]) for (const x of [-31.15, 31.15]) b.box('steel', x, 6, z, 0.5, 12, 0.7);
+    // Sockelleisten und Pfeiler
+    for (const z of [-23.35, 23.35]) b.box('dark', -15, 0.22, z, 92.8, 0.44, 0.14);
+    for (const x of [-61.35, 31.35]) b.box('dark', x, 0.22, 0, 0.14, 0.44, 46.8);
+    for (const x of [-56, -48, -40, -28, -20, -12, -4, 4, 12, 20, 28]) for (const z of [-23.15, 23.15]) b.box('steel', x, 6, z, 0.7, 12, 0.5);
+    for (const z of [-20, -12, -4, 4, 12, 20]) b.box('steel', 31.15, 6, z, 0.5, 12, 0.7);
+    for (const z of [-20, -4, 4, 20]) b.box('steel', -31.15, 6, z, 0.5, 12, 0.7);
+    for (const z of [-20, -12, -4, 4, 12, 20]) b.box('steel', -61.15, 5, z, 0.5, 10, 0.7);
+
+    // --- Dach des Westannex: niedriger, mit durchgehendem Lichtband ---
+    b.box('steel', -56.4, 9.85, 0, 10.6, 0.3, 47.4);
+    b.box('steel', -37.8, 9.85, 0, 10.6, 0.3, 47.4);
+    b.box('glass', -47, 9.8, 0, 8.6, 0.16, 47.4);
+    for (const z of [-20, -12, -4, 4, 12, 20]) {
+        b.bar('dark', [-61.4, 9.7, z], [-32, 9.7, z], 0.22, 0.26);
+        b.box('steel', -47, 4.85, z, 0.35, 9.7, 0.35);
+    }
+    for (let z = -22; z <= 22; z += 4) b.box('dark', -47, 9.98, z, 8.6, 0.1, 0.12);
 
     // Obere Fensterbänder (Tageslicht in der Halle)
     for (const side of [-1, 1]) {
@@ -1107,6 +1127,103 @@ function buildFoundry() {
     b.decal('stain', -3, -19, 4, 3);
     b.decal('stain', 12, 6.5, 3.2, 2.4);
 
+    // --- Westannex: Verladerampe, Regale, Laufsteg und Werkstatt ---
+    // Rampe an der Westwand (1,1 m hoch), damit die Rolltore und Palettenstellplätze stimmen.
+    b.box('steel', -58.7, 0.55, -2, 5.2, 1.1, 32);
+    b.stairs('steel', -58.7, 14, 5.2, 0.157, 0.5, 7, '+z');
+    for (const x of [-61.2, -56.2]) {
+        b.bar('steel', [x, 2.2, 14], [x, 2.2, 17.5], 0.09, 0.09);
+        b.box('steel', x, 1.65, 14.1, 0.09, 1.1, 0.09);
+        b.box('steel', x, 1.65, 17.4, 0.09, 1.1, 0.09);
+    }
+    b.box('hazard', -58.7, 1.12, 14.0, 5.0, 0.04, 0.2);
+    // Drei geschlossene Rolltore mit Führungsschienen.
+    for (const z of [-12, 0, 12]) {
+        b.box('rubber', -61.35, 3.3, z, 0.12, 4.4, 5.6);
+        for (let y = 1.35; y < 5.4; y += 0.42) b.box('dark', -61.28, y, z, 0.06, 0.07, 5.3);
+        b.box('hazard', -61.26, 3.3, z, 0.05, 0.28, 5.6);
+        b.box('dark', -61.3, 3.3, z - 2.9, 0.14, 4.6, 0.16);
+        b.box('dark', -61.3, 3.3, z + 2.9, 0.14, 4.6, 0.16);
+    }
+    for (const z of [-15, -9, -3, 3, 9, 15]) b.box('rubber', -61.25, 0.62, z, 0.16, 0.25, 0.9);
+    // Paletten und Kisten auf der Rampe.
+    pallet(-59, -14, 1.1); pallet(-58.8, -14, 1.28);
+    crate(-59.1, 1.1, -6, 1.8); crate(-59.1, 1.1, 8, 1.6);
+    pallet(-59, 1, 1.1); pallet(-58.6, 4, 1.1);
+
+    // Zwei Regalstraßen, dazwischen breite Gassen.
+    const rack = (x, z0, z1) => {
+        const zc = (z0 + z1) / 2, len = z1 - z0;
+        for (const dz of [-len / 2, 0, len / 2]) for (const dx of [-1, 1]) b.box('steel', x + dx, 2, zc + dz, 0.14, 4, 0.14);
+        for (const y of [0.55, 1.55, 2.55, 3.55]) {
+            for (const dx of [-1, 1]) b.box('steel', x + dx, y, zc, 0.1, 0.1, len);
+            b.box('wood', x, y, zc, 2, 0.07, len);
+            for (let k = 0; k < 3; k++) {
+                const z = z0 + 2 + k * ((len - 4) / 2);
+                b.box(k % 2 ? 'wood' : 'rust', x, y + 0.32, z, 1.5, 0.6, 1.1);
+            }
+        }
+    };
+    rack(-50, -16, -4); rack(-50, 2, 16);
+    rack(-42.5, -16, -4); rack(-42.5, 2, 16);
+    b.box('hazard', -47, 0.02, 0, 0.4, 0.03, 44);
+    b.box('hazard', -46.5, 0.02, 0, 29, 0.03, 0.4);
+    b.box('hazard', -46.5, 0.02, 18, 29, 0.03, 0.4);
+
+    // Laufsteg über der Verladerampe, Treppe am Südende.
+    b.box('grate', -54.5, 4.22, 0, 3, 0.2, 24);
+    for (const z of [-12, -6, 0, 6, 12]) b.box('steel', -55.7, 2.11, z, 0.3, 4.2, 0.3);
+    b.railing('steel', -53, -12, -53, 12, 4.32, 1.1);
+    b.stairs('steel', -54.5, 22, 3, 0.21, 0.5, 20, '-z');
+    for (const x of [-56, -53]) {
+        b.bar('steel', [x, 1.1, 22], [x, 5.25, 12], 0.09, 0.09);
+        b.bar('steel', [x, 0.62, 22], [x, 4.7, 12], 0.06, 0.06);
+        for (let i = 0; i <= 4; i++) {
+            const t = i / 4;
+            b.box('steel', x, 1.0 + 4.1 * t + 0.5, 22 - 10 * t, 0.08, 1.0, 0.08);
+        }
+    }
+
+    // Werkstatt, Spinde und Kabeltrommeln im Südteil.
+    b.box('steel', -36, 1.05, 20.5, 0.55, 2.1, 6);
+    for (const z of [18, 19.4, 20.8, 22.2]) {
+        b.box('dark', -35.7, 1.05, z, 0.05, 1.9, 1.2);
+        b.box('dark', -35.68, 1.85, z, 0.03, 0.05, 0.9);
+    }
+    b.box('wood', -33.6, 0.46, 20.5, 0.6, 0.1, 5.2);
+    for (const z of [18.3, 22.6]) b.box('dark', -33.6, 0.23, z, 0.5, 0.44, 0.5);
+    b.box('steel', -44, 0.9, -21, 6, 0.12, 1.2);
+    for (const x of [-46, -42]) b.box('dark', x, 0.44, -21, 0.14, 0.88, 1);
+    b.box('red', -43.2, 1.1, -21, 0.7, 0.35, 0.4);
+    b.box('dark', -45.4, 1.18, -21, 0.5, 0.25, 0.3);
+    b.box('steel', -44, 1.75, -22.2, 6, 1.6, 0.09);
+    for (const [dx, dy] of [[-2, 0.25], [-1, 0.05], [0.4, 0.35], [1.6, 0.1]]) b.box('dark', -44 + dx, 1.75 + dy, -22.12, 0.3, dy + 0.4, 0.06);
+    for (const [x, z] of [[-38, 19.5], [-38.9, 19.5]]) {
+        b.pipe('wood', 'x', x, 0.95, z, 0.95, 1.7, 14);
+        b.pipe('dark', 'x', x, 0.95, z, 0.2, 1.85, 8);
+    }
+    b.box('hazard', -40.5, 0.7, 19.5, 1.8, 0.95, 2.4);
+    b.box('dark', -40.5, 1.3, 18.7, 1.5, 0.55, 0.9);
+    b.box('steel', -39.9, 1.6, 20.1, 0.16, 2.8, 0.2);
+    b.box('steel', -41.1, 1.6, 20.1, 0.16, 2.8, 0.2);
+
+    // Rohre, Leitungen und Lampen im Annex.
+    for (const y of [6.4, 6.95]) b.pipe('rust', 'z', -61.2, y, 0, 0.2, 46);
+    for (const z of [-16, -8, 0, 8, 16]) b.pipe('steel', 'z', -61.2, 6.4, z, 0.26, 0.14);
+    for (const x of [-54, -46, -38]) {
+        b.bar('dark', [x, 9.6, 0], [x, 7.8, 0], 0.05, 0.05);
+        b.cyl('dark', x, 0, 7.4, 7.8, 0.52, 10, 0.16);
+        b.cyl('lamp', x, 0, 7.34, 7.4, 0.32, 12);
+    }
+    for (const z of [-18, -6, 6, 18]) b.box('dark', -61.35, 6.6, z, 0.2, 0.3, 0.3);
+    for (const z of [-16, 0, 16]) b.box('board', -32.0, 2.7, z, 0.08, 1.2, 2.6);
+    b.box('hazard', -31.0, 5.1, -10, 0.1, 0.3, 7);
+    b.box('hazard', -31.0, 5.1, 12, 0.1, 0.3, 7);
+    b.decal('stain', -48, 8, 6, 5);
+    b.decal('stain', -57, -4, 4, 4.5);
+    b.decal('stain', -38, -12, 5, 3);
+    b.decal('grate', -47, -2, 0.55, 40, 0.013);
+
     return { id: 'foundry', file: 'maps/foundry.glb', parts: b.build() };
 }
 
@@ -1127,22 +1244,57 @@ function buildTerminal() {
         }
     };
 
-    // --- Hülle: unten massiv, oben Glasfassade, Satteldach mit Lichtbändern ---
+    // --- Hülle: Haupthalle (72 x 40) mit zwei Gate-Flügeln (je 20 x 40) ---
     b.floor('floor', 0, 0, 72, 40);
-    b.box('wall', -20.65, 2.1, 19.7, 31.3, 4.2, 0.6);
-    b.box('wall', 20.65, 2.1, 19.7, 31.3, 4.2, 0.6);
+    b.floor('floor', -46, 0, 20, 40);
+    b.floor('floor', 46, 0, 20, 40);
+    b.box('wall', -30.65, 2.1, 19.7, 51.3, 4.2, 0.6);
+    b.box('wall', 30.65, 2.1, 19.7, 51.3, 4.2, 0.6);
     b.box('wall', 0, 3.9, 19.7, 10, 0.6, 0.6);
-    b.box('wall', 0, 2.1, -19.7, 72.6, 4.2, 0.6);
-    b.box('wall', -35.7, 2.1, 0, 0.6, 4.2, 39.4);
-    b.box('wall', 35.7, 2.1, 0, 0.6, 4.2, 39.4);
-    for (const z of [-19.35, 19.35]) b.box('stone', 0, 0.1, z, 71.4, 0.2, 0.12);
-    for (const x of [-35.35, 35.35]) b.box('stone', x, 0.1, 0, 0.12, 0.2, 38.4);
+    b.box('wall', 0, 2.1, -19.7, 112.6, 4.2, 0.6);
+    // Die alte Seitenwand wird zur offenen Glaswand: zwei 6 m breite Durchgänge je Seite.
+    for (const x of [-35.7, 35.7]) {
+        b.box('wall', x, 2.1, -17.85, 0.6, 4.2, 3.7);
+        b.box('wall', x, 2.1, 0, 0.6, 4.2, 20);
+        b.box('wall', x, 2.1, 17.85, 0.6, 4.2, 3.7);
+    }
+    // Außenwände der Flügel: unten massiv, oben Fensterband.
+    for (const s of [-1, 1]) {
+        b.box('wall', s * 55.7, 2.1, 0, 0.6, 4.2, 39.4);
+        b.box('glass', s * 55.25, 5.5, 0, 0.1, 2.6, 38.6);
+        for (const z of [-19.3, 19.3]) b.box('steel', s * 55.3, 4.24, z, 0.22, 0.16, 1.1);
+        for (let z = -18; z <= 18; z += 6) b.box('frame', s * 55.2, 5.5, z, 0.12, 2.6, 0.1);
+        b.box('glass', s * 55.25, 6.95, 0, 0.1, 0.3, 38.6);
+        b.box('steel', s * 55.3, 7.12, 0, 0.22, 0.14, 39.4);
+    }
+    for (const z of [-19.35, 19.35]) b.box('stone', 0, 0.1, z, 111.4, 0.2, 0.12);
+    for (const x of [-55.35, -35.35, 35.35, 55.35]) b.box('stone', x, 0.1, 0, 0.12, 0.2, 38.4);
 
     for (const x of [-30, -20, -10, 0, 10, 20, 30]) {
         if (x !== 0) b.box('stone', x, 4.3, 19.15, 1.1, 8.6, 1.1);
         b.box('stone', x, 4.3, -19.15, 1.1, 8.6, 1.1);
     }
     for (const z of [-14, 0, 14]) for (const x of [-34.95, 34.95]) b.box('stone', x, 4.3, z, 1.1, 8.6, 1.1);
+    // Niedrigere Stützen in den Flügeln (Flügeldach liegt bei 7,3 m).
+    for (const x of [-50, -45, -40, 40, 45, 50]) for (const z of [-19.15, 19.15]) b.box('stone', x, 3.65, z, 1.1, 7.3, 1.1);
+    for (const z of [-14, 0, 14]) for (const x of [-55.15, 55.15]) b.box('stone', x, 3.65, z, 1.1, 7.3, 1.1);
+
+    // --- Flügeldächer mit langen Lichtbändern ---
+    for (const s of [-1, 1]) {
+        b.box('roof', s * 40.1, 7.3, 0, 8.6, 0.26, 40.6);
+        b.box('roof', s * 51.9, 7.3, 0, 8.6, 0.26, 40.6);
+        b.box('glass', s * 46, 7.28, 0, 8.4, 0.14, 38.6);
+        for (let z = -18; z <= 18; z += 4) b.box('steel', s * 46, 7.38, z, 8.4, 0.08, 0.12);
+        for (const z of [-12, 0, 12]) {
+            b.box('steel', s * 40, 7.42, z, 8.8, 0.18, 0.22);
+            b.box('steel', s * 52, 7.42, z, 8.8, 0.18, 0.22);
+        }
+        b.box('steel', s * 46, 6.9, 0, 0.35, 0.5, 38.6);
+        for (const z of [-12, 0, 12]) {
+            b.box('lamp', s * 45, 6.88, z, 0.3, 0.06, 10);
+            b.box('lamp', s * 50, 6.88, z, 0.3, 0.06, 10);
+        }
+    }
 
     const baysX = [[-35.4, -30], [-30, -20], [-20, -10], [-10, 0], [0, 10], [10, 20], [20, 30], [30, 35.4]];
     const glassBayZ = (x0, x1, z) => {
@@ -1388,6 +1540,122 @@ function buildTerminal() {
     b.decal('stain', 9, 5, 3.6, 3);
     b.decal('stain', -4, -8, 4.2, 3.2);
     b.decal('stain', 24, -4, 3, 2.6);
+
+    // --- Gate-Flügel: Fensterband über der niedrigen Außenwand ---
+    for (const s of [-1, 1]) {
+        b.box('glass', s * 46, 5.72, -19.55, 19.4, 3.0, 0.1);
+        b.box('glass', s * 46, 5.72, 19.55, 19.4, 3.0, 0.1);
+        for (const z of [-19.55, 19.55]) {
+            b.box('steel', s * 46, 4.28, z, 19.4, 0.16, 0.2);
+            b.box('steel', s * 46, 7.16, z, 19.4, 0.16, 0.2);
+            for (let x = 39; x <= 54; x += 6) b.box('frame', s * x, 5.72, z, 0.09, 3.0, 0.12);
+        }
+    }
+
+    // --- West-Flügel: Gate A/B mit Wartebereich, Café und Bordkarten-Schalter ---
+    for (const z of [-12, -8, -4, 0, 4, 8, 12]) {
+        bench(-52, z, 0, false);
+        bench(-48.5, z, 0, false);
+    }
+    for (const z of [-6, 0, 6]) b.bar('rubber', [-44.6, 0.92, z], [-44.6, 0.92, z + 6], 0.05, 0.06);
+    for (const z of [-6, 0, 6, 12]) b.box('steel', -44.6, 0.55, z, 0.09, 1.1, 0.09);
+    // Bordkarten-Schalter vor dem Gate.
+    b.box('stone', -54, 0.55, 8, 0.9, 1.1, 5);
+    b.box('teal', -53.52, 0.62, 8, 0.06, 0.5, 5);
+    b.box('stone', -54, 1.13, 8, 1.1, 0.08, 5.2);
+    for (const z of [6.5, 8, 9.5]) {
+        b.box('dark', -54, 1.32, z, 0.2, 0.28, 0.2);
+        b.box('dark', -54.08, 1.64, z, 0.12, 0.36, 0.5);
+    }
+    b.box('teal', -54, 3.1, 8, 0.1, 0.65, 5.8);
+    // Kaffee-Kiosk an der Nordseite.
+    b.box('stone', -40, 0.55, 14, 6, 1.1, 0.9);
+    b.box('stone', -40, 1.13, 14, 6.4, 0.08, 1.1);
+    b.box('wood', -40, 1.9, 16.4, 6.2, 1.6, 0.3);
+    for (const y of [1.55, 2.1]) b.box('wood', -40, y, 16.2, 5.4, 0.07, 0.42);
+    for (let i = 0; i < 8; i++) b.box('lamp', -42.2 + i * 0.62, 2.19, 16.2, 0.16, 0.11, 0.16);
+    b.box('dark', -42.2, 1.42, 14, 1.3, 0.58, 0.6);
+    b.box('glass', -38.8, 1.38, 14, 1.8, 0.5, 0.6);
+    b.box('teal', -40, 2.95, 16.45, 6.2, 0.4, 0.08);
+    for (const [x, z] of [[-42, 11.2], [-39, 11.6]]) {
+        b.cyl('wood', x, z, 0.72, 0.79, 0.55, 14);
+        b.cyl('dark', x, z, 0.05, 0.72, 0.07, 8);
+        b.cyl('dark', x, z, 0, 0.06, 0.3, 10);
+        for (const [dx, dz] of [[-0.9, 0], [0.9, 0]]) {
+            b.cyl('dark', x + dx, z + dz, 0.52, 0.58, 0.22, 10);
+            b.cyl('dark', x + dx, z + dz, 0.03, 0.52, 0.05, 8);
+        }
+    }
+    // Gepäckwagen, Bänke am Fenster, Pflanzen, Abfallbehälter.
+    for (const [x, z] of [[-43, -9], [-45, 3]]) {
+        b.box('steel', x, 0.55, z, 1.9, 0.1, 0.95);
+        b.box('dark', x, 0.95, z - 0.42, 1.9, 0.08, 0.08);
+        for (const dx of [-0.8, 0.8]) b.box('dark', x + dx, 0.75, z - 0.42, 0.06, 0.5, 0.06);
+        for (const [dx, dz] of [[-0.7, -0.28], [0.7, -0.28], [-0.7, 0.28], [0.7, 0.28]]) b.pipe('dark', 'x', x + dx, 0.2, z + dz, 0.14, 0.09, 8);
+    }
+    b.box('dark', -45, 3.5, -19.36, 7.6, 1.4, 0.06);
+    b.box('glass', -45, 3.5, -19.32, 7.4, 1.2, 0.1);
+    b.box('board', -45, 4.25, -19.12, 7.2, 0.5, 0.04);
+    for (let i = 0; i < 6; i++) b.box('lamp', -47.6 + i * 1.1, 3.5, -19.12, 0.6, 0.06, 0.03);
+    b.box('teal', -52, 1.5, 19.25, 5.6, 0.3, 0.1);
+    tree(-40, -15); tree(-53.5, 16);
+    for (const [x, z] of [[-38.5, 3], [-38.5, 6], [-38.5, 9]]) b.cyl('dark', x, z, 0, 0.9, 0.3, 10);
+    // Gate-Türen und Schilder in der Außenwand.
+    for (const z of [-8, 4]) {
+        b.box('dark', -55.35, 1.6, z, 0.12, 3.2, 4.2);
+        b.box('glass', -55.28, 2.3, z, 0.06, 1.1, 3.4);
+        b.box('steel', -55.25, 3.3, z, 0.1, 0.18, 4.4);
+        for (const dz of [-2, 2]) b.box('steel', -55.25, 1.6, z + dz, 0.1, 3.2, 0.16);
+        b.box('board', -55.18, 4.2, z, 0.05, 0.65, 2.6);
+        b.box('lamp', -55.15, 4.2, z, 0.03, 0.06, 1.6);
+    }
+
+    // --- Ost-Flügel: Gate C/D mit Shop, Sitzreihen und Kinderecke ---
+    for (const z of [-8, -4, 0, 4, 8, 12]) {
+        bench(48.5, z, 0, false);
+        bench(52, z, 0, false);
+    }
+    b.box('stone', 52, 0.55, 8, 4.4, 1.1, 0.9);
+    b.box('stone', 52, 1.13, 8, 4.8, 0.08, 1.1);
+    for (const x of [50.4, 52, 53.6]) {
+        b.box('dark', x, 1.32, 8, 0.2, 0.3, 0.2);
+        b.box('dark', x, 1.64, 8.1, 0.5, 0.36, 0.12);
+    }
+    b.box('teal', 52, 3.1, 8, 5.2, 0.65, 0.1);
+    // Kleiner Reise-Shop.
+    b.box('steel', 41.5, 0.55, -12, 5, 1.1, 4);
+    b.box('wood', 41.5, 0.6, -10.2, 4.6, 0.5, 0.1);
+    for (const y of [1.4, 2.1]) b.box('wood', 44.15, y, -12, 0.35, 0.06, 3.4);
+    for (let i = 0; i < 9; i++) b.box(i % 2 ? 'teal' : 'hazard', 44.15, 1.62 + (i % 3) * 0.7, -13.3 + (i % 4) * 0.9, 0.25, 0.28, 0.25);
+    b.box('glass', 40.2, 1.25, -14, 0.1, 1.5, 2.4);
+    b.box('teal', 41.5, 2.9, -14.15, 4.8, 0.4, 0.1);
+    // Kinderecke mit Matten und Bauklötzen.
+    b.box('rubber', 51, 0.04, -15, 6, 0.08, 5);
+    for (const [x, z, m] of [[49.5, -16, 'hazard'], [50.4, -15.2, 'red'], [51.8, -16.2, 'teal'], [52.6, -14.6, 'lamp'], [50.6, -14, 'red']]) b.box(m, x, 0.28, z, 0.55, 0.55, 0.55);
+    b.box('dark', 45, 3.5, -19.36, 7.6, 1.4, 0.06);
+    b.box('glass', 45, 3.5, -19.32, 7.4, 1.2, 0.1);
+    b.box('board', 45, 4.25, -19.12, 7.2, 0.5, 0.04);
+    for (let i = 0; i < 6; i++) b.box('lamp', 42.4 + i * 1.1, 3.5, -19.12, 0.6, 0.06, 0.03);
+    b.box('teal', 52, 1.5, 19.25, 5.6, 0.3, 0.1);
+    tree(40, 15); tree(53.5, -17);
+    for (const [x, z] of [[42, 2], [42, 5], [39, -2]]) b.cyl('dark', x, z, 0, 0.9, 0.3, 10);
+    for (const [x, z] of [[43, 9], [45, -6]]) {
+        b.box('steel', x, 0.55, z, 1.9, 0.1, 0.95);
+        b.box('dark', x, 0.95, z - 0.42, 1.9, 0.08, 0.08);
+        for (const dx of [-0.8, 0.8]) b.box('dark', x + dx, 0.75, z - 0.42, 0.06, 0.5, 0.06);
+    }
+    for (const z of [-8, 4]) {
+        b.box('dark', 55.35, 1.6, z, 0.12, 3.2, 4.2);
+        b.box('glass', 55.28, 2.3, z, 0.06, 1.1, 3.4);
+        b.box('steel', 55.25, 3.3, z, 0.1, 0.18, 4.4);
+        for (const dz of [-2, 2]) b.box('steel', 55.25, 1.6, z + dz, 0.1, 3.2, 0.16);
+        b.box('board', 55.18, 4.2, z, 0.05, 0.65, 2.6);
+        b.box('lamp', 55.15, 4.2, z, 0.03, 0.06, 1.6);
+    }
+    b.decal('floorLight', -46, 0, 4, 30, 0.012);
+    b.decal('floorLight', 46, 0, 4, 30, 0.012);
+    b.decal('stain', -47, 4, 5, 3.4);
+    b.decal('stain', 43, -4, 4, 3);
 
     return { id: 'terminal', file: 'maps/terminal.glb', parts: b.build() };
 }

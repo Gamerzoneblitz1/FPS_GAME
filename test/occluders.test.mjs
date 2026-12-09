@@ -241,7 +241,19 @@ function floorAt(t, x, z, yMin, yMax) {
     return false;
 }
 
-test('Arena-Spawns stehen auf Boden (Foundry und Terminal)', () => {
+// Volle Spielerfigur (Radius 0,45 m, Körper 0,35–1,70 m über dem Boden) gegen die Wandboxen.
+function bodyBlock(t, x, z, feetY = 0) {
+    const R = 0.45, lo = feetY + 0.35, hi = feetY + 1.7;
+    for (let i = 0; i < t.count; i++) {
+        const o = i * 6;
+        if (x + R > t.boxes[o] && x - R < t.boxes[o + 3] && z + R > t.boxes[o + 2] && z - R < t.boxes[o + 5] && lo < t.boxes[o + 4] && hi > t.boxes[o + 1]) {
+            return [t.boxes[o], t.boxes[o + 1], t.boxes[o + 2], t.boxes[o + 3], t.boxes[o + 4], t.boxes[o + 5]].map(v => +v.toFixed(2));
+        }
+    }
+    return null;
+}
+
+test('Arena-Spawns stehen frei auf Boden (Foundry und Terminal)', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb' || !Array.isArray(entry.spawns)) continue;
@@ -249,8 +261,42 @@ test('Arena-Spawns stehen auf Boden (Foundry und Terminal)', () => {
         assert.ok(t, 'Tabelle fehlt: ' + entry.id);
         for (const [x, , z] of entry.spawns) {
             assert.ok(floorAt(t, x, z, -0.05, 0.1), `${entry.id}: Spawn (${x}, ${z}) hat keinen Boden bei y = 0`);
+            const hit = bodyBlock(t, x, z);
+            assert.equal(hit, null, `${entry.id}: Spawn (${x}, ${z}) steckt in einer Box ${JSON.stringify(hit)}`);
         }
     }
+});
+
+test('Foundry und Terminal: neue Flügel sind über offene Durchgänge erreichbar', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
+    const wallAt = (t, x, z, y = 1.5) => {
+        for (let i = 0; i < t.count; i++) {
+            const o = i * 6;
+            if (x > t.boxes[o] && x < t.boxes[o + 3] && z > t.boxes[o + 2] && z < t.boxes[o + 5] && y > t.boxes[o + 1] && y < t.boxes[o + 4]) return true;
+        }
+        return false;
+    };
+    const foundry = manifest.maps.find(e => e.id === 'foundry');
+    const terminal = manifest.maps.find(e => e.id === 'terminal');
+    assert.ok(foundry && terminal);
+    const ft = loadTable(path.join(ROOT, 'maps', 'foundry.occluders.json'), 'foundry');
+    const tt = loadTable(path.join(ROOT, 'maps', 'terminal.occluders.json'), 'terminal');
+    assert.ok(ft && tt);
+
+    // Foundry: beide Durchgänge sind an beiden Wandseiten offen, die Trennwand dazwischen bleibt zu.
+    // Nach dem Zentrieren liegt die Trennwand bei x = -16,7 (Außenkanten -17,0 und -16,4).
+    for (const z of [-10, 12]) {
+        for (const x of [-17.0, -16.4]) assert.equal(wallAt(ft, x, z), false, `Foundry-Durchgang bei (${x}, ${z}) ist zu`);
+    }
+    assert.ok(wallAt(ft, -17.0, 0) || wallAt(ft, -16.4, 0), 'Foundry-Trennwand bei z = 0 fehlt');
+    // Terminal: je zwei Durchgänge pro Seite; die Wandmitte bleibt zu.
+    for (const x of [-36.0, -35.4, 35.4, 36.0]) {
+        for (const z of [-13, 13]) assert.equal(wallAt(tt, x, z), false, `Terminal-Durchgang bei (${x}, ${z}) ist zu`);
+        assert.ok(wallAt(tt, x, 0), `Terminal-Trennwand bei (${x}, 0) fehlt`);
+    }
+    // Flügelböden liegen auf y = 0.
+    for (const [x, z] of [[-37, -20], [-22, 22]]) assert.ok(floorAt(ft, x, z, -0.05, 0.1), `Foundry-Flügelboden fehlt bei (${x}, ${z})`);
+    for (const [x, z] of [[-48, -17], [48, 17]]) assert.ok(floorAt(tt, x, z, -0.05, 0.1), `Terminal-Flügelboden fehlt bei (${x}, ${z})`);
 });
 
 test('Terminal: Rampe und Treppe schließen lückenlos an das Mezzanin an', () => {
@@ -401,8 +447,7 @@ test('Regression: freie Bodenflächen werden nicht durch das grobe Flächenraste
     // Die zwei historischen Diagnosepunkte lagen in leeren Zellen der früheren
     // 0,5-m-Flächenboxen. Der HE-Strahl darf dort keine Fläche treffen.
     const cases = [
-        { map: 'italy', x: -51.226333, z: 9.702667, top: 20.75, torso: 20.15 },
-        { map: 'mirage-cs2', x: -77.515667, z: -31.137667, top: 6.95, torso: 6.35 }
+        { map: 'italy', x: -51.226333, z: 9.702667, top: 20.75, torso: 20.15 }
     ];
     for (const c of cases) {
         const t = loadTable(path.join(ROOT, 'maps', c.map + '.occluders.json'), c.map);
@@ -425,14 +470,6 @@ test('Regression: freie Bodenflächen werden nicht durch das grobe Flächenraste
             [-3.643, -93.214, 9.75, 8.65], [-3.643, -92.214, 9.75, 8.65],
             [-3.643, -84.714, 9.75, 8.65], [-3.393, -83.714, 9.75, 8.65],
             [-3.643, -119.214, 19.75, 18.65], [-0.643, -119.214, 19.75, 18.65]
-        ],
-        'mirage-cs2': [
-            [-77.349, -30.971, 7.45, 6.35], [-77.349, -34.471, 7.65, 6.55],
-            [46.651, 46.529, 7.65, 6.55], [-77.349, -36.471, 7.75, 6.65],
-            [14.901, 32.529, 7.85, 6.75], [21.651, 0.029, 7.85, 6.75],
-            [21.651, 1.529, 7.85, 6.75], [-77.349, -77.471, 8.65, 7.55],
-            [-77.349, -81.471, 8.55, 7.45], [-40.599, 1.029, 8.55, 7.45],
-            [-77.349, -85.971, 8.45, 7.35], [-77.349, -69.971, 8.45, 7.35]
         ]
     };
     for (const [map, points] of Object.entries(rasterCases)) {
@@ -451,10 +488,9 @@ test('Regression: freie Bodenflächen werden nicht durch das grobe Flächenraste
 test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     const expected = {
-        'mirage-cs2': { wall: 7114, floor: 39123, slope: 25928, total: 7114 },
         italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
-        foundry: { wall: 917, floor: 6852, slope: 764, total: 917 },
-        terminal: { wall: 514, floor: 6812, slope: 374, total: 514 }
+        foundry: { wall: 1077, floor: 10176, slope: 868, total: 1077 },
+        terminal: { wall: 711, floor: 10908, slope: 614, total: 711 }
     };
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;

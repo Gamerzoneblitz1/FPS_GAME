@@ -3081,8 +3081,7 @@ function setPlayEnabled(on) {
 }
 const MODE_LIST = [['dm', 'Deathmatch'], ['bomb', 'Bombplant'], ['rescue', 'Rettungsmission']];
 const mapSupports = (e, mode) => !Array.isArray(e.modes) || !e.modes.length || e.modes.includes(mode);
-// Kartenliste: immer ALLE Karten (Italy und Mirage), unabhängig vom Modus. Vorher war die Liste nach Modus gefiltert -
-// im Deathmatch blieb nur Italy übrig, Mirage war über das Menü nicht erreichbar. Wählt man eine Karte, die den
+// Kartenliste: immer ALLE Karten, unabhängig vom Modus. Wählt man eine Karte, die den
 // aktuellen Modus nicht kann, stellt fillModeSelect() automatisch einen passenden Modus ein.
 function fillMapSelect(mode, keep) {
     const sel = document.getElementById('map-select');
@@ -3091,7 +3090,7 @@ function fillMapSelect(mode, keep) {
     sel.innerHTML = options.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
     sel.value = options.some(e => e.id === keep) ? keep : options[0].id;
 }
-// Modusliste gehört zur Karte: Mirage kann Bombe/Rettung, Italy nur Deathmatch.
+// Modusliste gehört zur Karte: jeder Eintrag in maps/index.json nennt seine Modi.
 function fillModeSelect(mapId, keep) {
     const ms = document.getElementById('mode-select');
     if (!ms || !mapManifest) return;

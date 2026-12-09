@@ -79,10 +79,11 @@ in die Tabelle. Die Scan-Kosten von `losBlocked` misst `npm run bench:occluders`
 im GLB eingebettet): Beton, rostiges Wellblech, Stahlplatten, Ziegel, Holz, Fliesen- und
 Metallböden, Glas, Lampen und Markierungen. Es gibt keine fremden Assets und keinen Download.
 
-Foundry hat drei Ebenen (Boden, Deck, Laufsteg) und drei Treppen. Terminal hat zwei Ebenen
-(Boden, Mezzanin) mit breiter Rampe und Treppe. Dazu kommen Schmelzofen mit Kamin,
-Walzstraße, Portalkran, Rohre, Regale, Bänke, Gepäckband, Café, Check-in und
-Sicherheitsschleusen.
+Foundry ist 94 × 48 m groß: drei Ebenen (Boden, Deck, Laufsteg), drei Treppen und ein
+Westannex mit Verladerampe, Regalen und eigenem Laufsteg. Terminal ist 112 × 40 m groß:
+zwei Ebenen (Boden, Mezzanin) mit breiter Rampe und Treppe sowie zwei Gate-Flügel mit
+Sitzreihen, Schaltern, Café und Shop. Dazu kommen Schmelzofen mit Kamin, Walzstraße,
+Portalkran, Rohre, Regale, Bänke, Gepäckband, Café, Check-in und Sicherheitsschleusen.
 
 ```bash
 npm run build:arena       # schreibt beide GLB neu

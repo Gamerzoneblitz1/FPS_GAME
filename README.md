@@ -14,7 +14,7 @@ Ein CS2-inspirierter Ego-Shooter, der komplett im Browser läuft: **Three.js** f
 - **StatTrak™-Varianten**: Jeder Waffen- und Messer-Skin existiert zusätzlich als StatTrak™-Variante (gleiche Optik, eigener Gegenstand). Jede Kiste hat **10 % Chance** auf die StatTrak™-Variante. Der Kills-Zähler gehört zur jeweiligen StatTrak™-Variante (auch Messer), wird im Skin-Detail angezeigt und bleibt kosmetisch/lokal pro Spielername (nicht server-synchronisiert). Alte pro-Waffe-Zähler werden einmalig auf alle StatTrak™-Varianten dieser Waffe übertragen, weil der alte Stand die Variante nicht kannte.
 - **Sechs Messertypen** (Kampfmesser, Bajonett, Karambit, Butterfly, Dolch, Machete): im Loadout und im Skin-Detail wählbar, für alle Messer-Skins gemeinsam.
 - **Fortschritt**: XP, Level, eine Kiste pro Level, Inventar und Loadout pro Spielername.
-- **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl. **Die Bots schießen auf dich**, suchen echte Spieler auch über größere Entfernung und reagieren auf Schüsse in der Nähe (Standard: 10 Bots, `BOT_COUNT` steuert die Anzahl).
+- **Drei Spielmodi**: Deathmatch, Bombplant und Rettungsmission – inklusive Bots, Kartenrotation und Kartenwahl. **Die Bots kämpfen gegen dich und gegeneinander**, suchen Gegner auch über größere Entfernung und reagieren auf Schüsse in der Nähe (Standard: 10 Bots, `BOT_COUNT` steuert die Anzahl).
 - **Granaten**: HE-, Blend- und Rauchgranate, im Kaufmenü per Karten-Klick kaufen und im Spiel mit **4/5/6** (oder Klick auf den HUD-Slot) werfen. HE macht Schaden im Umkreis, Blitz blendet (auch die Bots), Rauch blockiert die Sicht – für Spieler und Bots. Werte, Anzahl und Wurfweite prüft der Server (wie bei den Waffen). **Alle drei Granaten laufen serverseitig durch denselben strikt fail-closed Impact-/Bounds-Pfad**: Ohne gültige Occluder-Tabelle wird kein Wurf angenommen, das Ziel muss in der Kartenbox liegen, und die Bahn wird vom serverseitigen Auge am ersten Treffer an Wänden, Böden, Decken und schrägen Flächen gekappt. Die Occluder stammen aus derselben GLB wie die Client-Kollision; nur die Wirkung bleibt typabhängig (HE-Schaden mit Sichtlinienprüfung, Blitz, Rauch). Wurf- und Waffenwerte bleiben unverändert.
 - **Server-autoritative Kampf- und Wirtschaftslogik**: Der Server berechnet Schaden, Feuerrate, Magazine, Geld und Weste selbst; der Client meldet nur Absichten.
 - **Multiplayer** über Socket.IO, inklusive Reconnect-Schutz für Geld, Weste, Loadout und Punktestand.
@@ -37,7 +37,7 @@ npm start
 Danach **http://localhost:3000** öffnen, einen Spielernamen eintragen, Modus und Karte wählen und auf **SPIELEN** klicken.
 
 - Ein zweiter Browser-Tab ist ein zweiter Spieler.
-- Bots werden automatisch gestartet (Standard: 10); der erste menschliche Spieler hostet ihre KI. Die Bots greifen dich an, sobald sie dich sehen oder hören.
+- Bots werden automatisch gestartet (Standard: 10); der erste menschliche Spieler hostet ihre KI. Die Bots greifen dich und andere Bots an, sobald sie einen Gegner sehen oder hören.
 - Anderer Port: `PORT=4000 npm start`.
 
 ## Steuerung
@@ -66,7 +66,7 @@ Im Kaufmenü kaufen die Tasten **1–9** die jeweilige Schnellkauf-Waffe und **0
 
 | Modus | Karte | Ziel |
 |---|---|---|
-| Deathmatch | Italy, Mirage, Foundry, Terminal | Jeder gegen jeden; Käufe sind gratis, schnelle Respawns |
+| Deathmatch | Italy, Foundry, Terminal | Jeder gegen jeden; Käufe sind gratis, schnelle Respawns |
 | Bombplant | – | Terroristen legen die Bombe, Anti-Terror entschärft sie |
 | Rettungsmission | – | Anti-Terror bringt die Geiseln zur Rettungszone |
 
@@ -102,7 +102,7 @@ Der Server liest folgende Umgebungsvariablen:
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `PORT` | `3000` | HTTP- und Socket.IO-Port |
-| `MAP` | `italy` | Startkarte (`italy`, `mirage-cs2`, `foundry` oder `terminal`) |
+| `MAP` | `italy` | Startkarte (`italy`, `foundry` oder `terminal`) |
 | `MODE` | `dm` | Startmodus (`dm`, `bomb`, `rescue`); muss zur Karte passen |
 | `ROUND_MINUTES` | `5` | Minuten pro Rotation; `0` schaltet die Rotation ab |
 | `BOT_COUNT` | `10` | Anzahl Bots (0–20) |
@@ -172,14 +172,13 @@ test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige, Start-
 - Es gibt **keinen Bundler und keinen Build-Schritt**. Der Client besteht aus nativen ES-Modulen; Änderungen an `js/` oder `css/` sind nach einem Reload aktiv.
 - Three.js (r128) und der Socket.IO-Client liegen unter `vendor/` und werden vom Express-Server ausgeliefert; das Spiel lädt keine Skripte von Fremd-Hosts.
 - **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration, die Fehleranzeige aus `index.html`, die Start-Queue, die Granaten-Werte, die Granaten-Occluder inklusive exakter Boden-/Deckenflächen und Slope-Dreiecken (inkl. Abgleich mit der GLB und einem Regressionstest gegen das frühere 0,5-m-Raster), den gemeinsamen Granaten-Serverpfad (HE, Blitz, Rauch) per Socket.IO sowie Hände, Viewmodels, Vorschau-Fit und Figuren-Pose mit dem eingebauten Node-Testrunner. `npm test` enthält bewusst **keine** Timing-Messungen.
-- **Occluder-Benchmark-Gate:** `npm run bench:occluders` misst den Worst-Case-Scan von `losBlocked` separat und beendet sich bei einer Regression mit Exit-Code 1. Standard: 3 Runden × 1.200 Iterationen; geprüft wird der **Median der Runden-p95-Werte** gegen ein Kartenbudget (Italy **0,30 ms**, Mirage-CS2 **0,75 ms**, ca. 4–8× Reserve). Zusätzlich läuft ein **senkrechter Flächen-Exact-Scan** ohne Broad-Phase durch alle Flächen-Dreiecke (Italy **1,00 ms**, Mirage-CS2 **4,00 ms**), ein **Slope-Scan ohne globale Abkürzung** durch alle Slope-AABBs (Italy **0,60 ms**, Mirage-CS2 **1,20 ms**) und ein **Slope-Exact-Scan** ohne AABB-Abkürzung durch alle Slope-Dreiecke (Italy **0,50 ms**, Mirage-CS2 **4,00 ms**). `BENCH_MAX_P95_MS` überschreibt das Box-Budget, `BENCH_FLOOR_EXACT_MAX_P95_MS` das Flächen-Budget, `BENCH_SLOPE_MAX_P95_MS` das Slope-Budget, `BENCH_SLOPE_EXACT_MAX_P95_MS` das Exact-Budget; `BENCH_ROUNDS` und `BENCH_ITERATIONS` ändern die Messung. Einzelne Scheduling-Ausreißer kippen das Gate nicht. Derselbe Befehl läuft als eigener Job in `.github/workflows/occluder-bench.yml` auf Push/PR; die normalen Tests bleiben davon unberührt.
+- **Occluder-Benchmark-Gate:** `npm run bench:occluders` misst den Worst-Case-Scan von `losBlocked` separat und beendet sich bei einer Regression mit Exit-Code 1. Standard: 3 Runden × 1.200 Iterationen; geprüft wird der **Median der Runden-p95-Werte** gegen ein Kartenbudget (Italy, Foundry und Terminal je **0,30 ms**, ca. 4–8× Reserve). Zusätzlich läuft ein **senkrechter Flächen-Exact-Scan** ohne Broad-Phase durch alle Flächen-Dreiecke (je **1,00 ms**), ein **Slope-Scan ohne globale Abkürzung** durch alle Slope-AABBs (je **0,60 ms**) und ein **Slope-Exact-Scan** ohne AABB-Abkürzung durch alle Slope-Dreiecke (je **0,50 ms**). `BENCH_MAX_P95_MS` überschreibt das Box-Budget, `BENCH_FLOOR_EXACT_MAX_P95_MS` das Flächen-Budget, `BENCH_SLOPE_MAX_P95_MS` das Slope-Budget, `BENCH_SLOPE_EXACT_MAX_P95_MS` das Exact-Budget; `BENCH_ROUNDS` und `BENCH_ITERATIONS` ändern die Messung. Einzelne Scheduling-Ausreißer kippen das Gate nicht. Derselbe Befehl läuft als eigener Job in `.github/workflows/occluder-bench.yml` auf Push/PR; die normalen Tests bleiben davon unberührt.
 - **Neue Arena?** `npm run build:arena` schreibt `maps/foundry.glb` und `maps/terminal.glb` aus `scripts/build-arena-glb.mjs`; danach `npm run build:occluders` für die Granaten-Occluder.
 - **Karte geändert?** `npm run build:occluders` erzeugt `maps/<id>.occluders.json` neu. Die Tabellen enthalten Wandboxen sowie exakte Dreiecke für horizontale Böden/Decken und für Rampen/schräge Decken; alle schirmen die gemeinsame Granaten-Geometrie serverseitig ab. Jede Tabelle trägt `formatVersion: 3`, `generatorVersion`, einen SHA-256-`sourceHash` aus GLB und Platzierungsparametern sowie einen `contentHash` über Boxen, Flächen, Slopes und Metadaten. Fehlt eine gültige Tabelle, hat sie ein altes Format, passt der Quellhash nicht zur aktuellen GLB oder wurde der Inhalt verändert/abgeschnitten, lehnt der Server alle Granatenwürfe ab (fail closed), statt sie ungeprüft durch Wände zuzulassen. Ziele außerhalb der GLB-Kartenbox werden ebenfalls abgelehnt, weil die vier unsichtbaren Außengrenzen des Clients keine Wände sind. Die Scan-Kosten prüft das separate `npm run bench:occluders`-Gate (siehe oben).
 - Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
 
 ## Credits und Lizenzen
 
-- **Mirage-Karte:** “Mirage CS2 FPS” von [frostychaos144](https://sketchfab.com/frostychaos144), lizenziert unter [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/). Der vollständige Hinweis liegt in [`maps/mirage_cs2_LICENSE.txt`](maps/mirage_cs2_LICENSE.txt).
 - **Foundry und Terminal:** Diese beiden Arenen erzeugt `scripts/build-arena-glb.mjs` im Code (`npm run build:arena`); sie enthalten keine fremden Assets.
 - **Three.js** (MIT), **Socket.IO** (MIT) und **Express** (MIT) sind die zentralen Bibliotheken.
 - Waffenmodelle und Skins werden im Code erzeugt; es werden keine Valve-Skin-Assets verwendet.

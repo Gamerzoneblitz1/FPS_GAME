@@ -13,9 +13,8 @@
 // Overrides: BENCH_ROUNDS, BENCH_ITERATIONS, BENCH_MAX_P95_MS, BENCH_FLOOR_EXACT_MAX_P95_MS,
 // BENCH_SLOPE_MAX_P95_MS, BENCH_SLOPE_EXACT_MAX_P95_MS.
 // Default-Budgets (Median-p95, ca. 2–8x Reserve gegenüber den lokalen Messwerten):
-// Italy 0,30 ms, Mirage-CS2 0,75 ms; Flächen-Exact-Scan Italy 1,00 ms, Mirage-CS2 4,00 ms;
-// Slope-Scan Italy 0,60 ms, Mirage-CS2 1,20 ms;
-// Slope-Exact-Scan (alle Dreiecke) Italy 0,50 ms, Mirage-CS2 4,00 ms.
+// Wand-Scan 0,30 ms, Flächen-Exact-Scan 1,00 ms, Slope-Scan 0,60 ms und
+// Slope-Exact-Scan 0,50 ms je Karte.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -28,10 +27,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ROUNDS = Math.max(1, Math.floor(Number(process.env.BENCH_ROUNDS) || 3));
 const ITERATIONS = Math.max(100, Math.floor(Number(process.env.BENCH_ITERATIONS) || 1200));
 const WARMUP = Math.min(200, Math.floor(ITERATIONS / 5));
-const P95_BUDGET_MS = { 'italy': 0.30, 'mirage-cs2': 0.75, 'foundry': 0.30, 'terminal': 0.30 };
-const FLOOR_EXACT_P95_BUDGET_MS = { 'italy': 1.00, 'mirage-cs2': 4.00, 'foundry': 1.00, 'terminal': 1.00 };
-const SLOPE_P95_BUDGET_MS = { 'italy': 0.60, 'mirage-cs2': 1.20, 'foundry': 0.60, 'terminal': 0.60 };
-const SLOPE_EXACT_P95_BUDGET_MS = { 'italy': 0.50, 'mirage-cs2': 4.00, 'foundry': 0.50, 'terminal': 0.50 };
+const P95_BUDGET_MS = { 'italy': 0.30, 'foundry': 0.30, 'terminal': 0.30 };
+const FLOOR_EXACT_P95_BUDGET_MS = { 'italy': 1.00, 'foundry': 1.00, 'terminal': 1.00 };
+const SLOPE_P95_BUDGET_MS = { 'italy': 0.60, 'foundry': 0.60, 'terminal': 0.60 };
+const SLOPE_EXACT_P95_BUDGET_MS = { 'italy': 0.50, 'foundry': 0.50, 'terminal': 0.50 };
 const DEFAULT_P95_MS = 1;
 const GLOBAL_MAX_P95_MS = Number(process.env.BENCH_MAX_P95_MS);
 const GLOBAL_FLOOR_EXACT_MAX_P95_MS = Number(process.env.BENCH_FLOOR_EXACT_MAX_P95_MS);

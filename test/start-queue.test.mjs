@@ -7,7 +7,7 @@ const base = {
     pending: { mapId: 'italy', mode: 'dm', at: 1000 },
     hasEntered: false,
     mapLoading: false,
-    currentMapId: 'mirage-cs2',
+    currentMapId: 'foundry',
     curModeId: 'dm',
     now: 2000
 };

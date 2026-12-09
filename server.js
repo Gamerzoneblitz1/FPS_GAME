@@ -784,7 +784,7 @@ function finishMapVote() {
     mapVote = null;
     roundEndsAt = Date.now() + ROUND_MS;
     // Karte muss den neuen Modus unterstuetzen, sonst laufen Karte und Modus auseinander
-    // (z.B. Mirage im Deathmatch) und das Karten-Dropdown bleibt leer.
+    // (z.B. eine Karte im Deathmatch) und das Karten-Dropdown bleibt leer.
     if (!mapModes(currentMapId).includes(nextMode)) {
         const passend = MANIFEST.maps.filter((m) => mapModes(m.id).includes(nextMode));
         if (passend.length) currentMapId = passend[0].id;

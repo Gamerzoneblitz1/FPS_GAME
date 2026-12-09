@@ -261,19 +261,18 @@ export function createBotHost(api) {
     }
 
     // Punkt, der weit weg von allen anderen (Bots, Spieler) liegt: Bestes aus mehreren Zufallskandidaten
-    function spreadNode(selfId, list, tries = 10, minHuman = 0) {
+    function spreadNode(selfId, list, tries = 10) {
         let best = null, bs = -1;
         for (let i = 0; i < tries; i++) {
             const n = randomNode();
             if (!n) return null;
-            let d = Infinity, dh = Infinity;
-            for (const t of list) { if (t.id === selfId) continue; const dd = Math.hypot(t.x - n.x, t.z - n.z); d = Math.min(d, dd); if (!t.bot) dh = Math.min(dh, dd); }
+            let d = Infinity;
+            for (const t of list) { if (t.id === selfId) continue; d = Math.min(d, Math.hypot(t.x - n.x, t.z - n.z)); }
             for (const o of bots.values()) {
                 if (o.id === selfId) continue;
                 if (o.alive) d = Math.min(d, Math.hypot(o.x - n.x, o.z - n.z));
                 if (o.dest) d = Math.min(d, Math.hypot(o.dest.x - n.x, o.dest.z - n.z) * 1.2);   // auch Ziele anderer Bots meiden
             }
-            if (dh < minHuman) d *= 0.2;
             if (d > bs) { bs = d; best = n; }
         }
         return best;
@@ -322,7 +321,7 @@ export function createBotHost(api) {
     function respawn(b, list) {
         let p = teamBase(b);
         if (!p && nav.ready) {
-            const n = spreadNode(b.id, list, 14, 35);
+            const n = spreadNode(b.id, list, 14);
             if (n) p = { x: n.x, y: n.y, z: n.z };
         }
         if (!p) {
@@ -402,31 +401,23 @@ export function createBotHost(api) {
         return { x: tx * 0.3 - tz * 0.7 * side, z: tz * 0.3 + tx * 0.7 * side };
     }
 
-    // Nächster echter Spieler (nicht Bot), auch außerhalb der Sichtweite. Damit laufen Bots
-    // gezielt zum Menschen, statt nur irgendwo untereinander zu kämpfen.
-    function nearestHuman(b, list) {
-        let best = null, bd = Infinity;
-        for (const t of list) {
-            if (t.id === b.id || t.bot) continue;
-            const mt = api.teamOf(b.id);
-            if (mt && api.teamOf(t.id) === mt) continue;      // im Teammodus keine Kameraden jagen
-            const d = Math.hypot(t.x - b.x, t.z - b.z);
-            if (d < bd) { bd = d; best = t; }
-        }
-        return best;
+    // Ist t ein Gegner? Im Deathmatch jedes andere Ziel, im Teammodus nur das andere Team.
+    function isFoe(b, t) {
+        if (t.id === b.id) return false;
+        const mt = api.teamOf(b.id);
+        return !(mt && api.teamOf(t.id) === mt);
     }
 
     function pickTarget(b, now, list) {
         if (now < (b.blindUntil || 0)) { b.losOk = false; return null; }   // Blendgranate: kurz keine Ziele
         let best = null, bestScore = Infinity;
         for (const t of list) {
-            if (t.id === b.id) continue;
-            const mt = api.teamOf(b.id);
-            if (mt && api.teamOf(t.id) === mt) continue;             // keine Teamkameraden
+            if (!isFoe(b, t)) continue;                              // keine Teamkameraden
             const d = Math.hypot(t.x - b.x, t.z - b.z);
-            const reach = t.bot ? SIGHT : SIGHT * 2.2;      // echte Spieler (du) werden schon von weitem gesucht
-            if (d > reach) continue;
-            const score = d * (t.bot ? 2.4 : 0.5);          // Spieler klar bevorzugen, nicht nur unter Bots kämpfen
+            if (d > SIGHT) continue;
+            // Bots und Menschen sind gleichwertige Ziele. Nur das gerade verfolgte Ziel
+            // bekommt einen kleinen Bonus, damit die Auswahl nicht jede Sekunde springt.
+            const score = d * (b.target && b.target.id === t.id ? 0.75 : 1);
             if (score < bestScore) { bestScore = score; best = { t, d }; }
         }
         if (!best) { b.losOk = false; return null; }
@@ -436,7 +427,7 @@ export function createBotHost(api) {
             b.losAt = now;
             if (b.losOk && prevId !== best.t.id && !(b.mode === 'fight')) b.seenAt = now;
         }
-        return (b.losOk || best.d <= SIGHT * 1.6) ? best : null;   // Menschen auch ohne Sichtlinie verfolgen (schießen erst mit LOS)
+        return best;   // Ziele auch ohne Sichtlinie verfolgen (geschossen wird erst mit LOS)
     }
 
     // Ziel für Bots im Bombplant-/Rettungsmodus; null = normal patrouillieren
@@ -557,25 +548,13 @@ export function createBotHost(api) {
                 if (!og.hold) b.holdWanted = false;
             } else if (b.mode === 'patrol') {
                 if (!b.path || now > b.repathAt + 8000) {
-                    const human = nearestHuman(b, list);
-                    const hd = human ? Math.hypot(human.x - b.x, human.z - b.z) : 0;
-                    if (human && hd > 16) {
-                        if (!goTo(b, human.x, human.y, human.z, now)) {                // kein Weg (Netz fehlt/blockiert): Richtung Mensch
-                            const tx = (human.x - b.x) / (hd || 1), tz = (human.z - b.z) / (hd || 1);
-                            b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-tx, -tz))));
-                            if (nav.ready) { const fd = flankDir(b, tx, tz, dt); dirX = fd.x; dirZ = fd.z; }
-                        }
-                    } else {
-                        const n = spreadNode(b.id, list, 8, 0);
-                        if (n) goTo(b, n.x, n.y, n.z, now);
-                        else if (!nav.ready) {                                        // keine Knoten: Richtung Mensch, sonst Zufallsziel
-                            if (human) {
-                                b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-(human.x - b.x), -(human.z - b.z)))));
-                            } else {
-                                if (!b.wp || Math.hypot(b.wp.x - b.x, b.wp.z - b.z) < 2.5) b.wp = { x: b.x + rnd(-30, 30), z: b.z + rnd(-30, 30) };
-                                b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-(b.wp.x - b.x), -(b.wp.z - b.z)))));
-                            }
-                        }
+                    // Kein Ziel in Reichweite: über die Karte verteilen. Kommt ein Ziel in Sichtweite,
+                    // übernimmt pickTarget die Verfolgung (auch durch Wände, geschossen wird mit LOS).
+                    const n = spreadNode(b.id, list, 8);
+                    if (n) goTo(b, n.x, n.y, n.z, now);
+                    else if (!nav.ready) {                                        // keine Knoten: Zufallsziel
+                        if (!b.wp || Math.hypot(b.wp.x - b.x, b.wp.z - b.z) < 2.5) b.wp = { x: b.x + rnd(-30, 30), z: b.z + rnd(-30, 30) };
+                        b.ry += Math.max(-3 * dt, Math.min(3 * dt, angDiff(b.ry, Math.atan2(-(b.wp.x - b.x), -(b.wp.z - b.z)))));
                     }
                 }
             }

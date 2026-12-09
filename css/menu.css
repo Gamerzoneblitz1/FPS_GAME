@@ -696,7 +696,7 @@
     --side-color: var(--t);
     background:
         linear-gradient(180deg, rgba(58, 45, 22, 0.22), rgba(11, 9, 5, 0.9) 76%),
-        url("../img/menu/map-mirage.jpg") center 36% / cover no-repeat;
+        url("../img/menu/map-foundry.jpg") center 36% / cover no-repeat;
 }
 .cs2-lo-layout[data-team="ct"] .cs2-lo-side.ct { opacity: 1; box-shadow: inset 0 0 60px rgba(36, 78, 122, 0.2); }
 .cs2-lo-layout[data-team="ct"] .cs2-lo-side.t { opacity: 0.56; filter: saturate(0.5) brightness(0.72); }
@@ -1034,8 +1034,6 @@
     text-shadow: 0 1px 3px #000;
     box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.09);
 }
-.cs2-map-logo.mirage { border-radius: 10px; transform: translateX(-50%) rotate(45deg); }
-.cs2-map-logo.mirage span { transform: rotate(-45deg); }
 .cs2-map-logo.italy { border-radius: 50% 50% 50% 6px; transform: translateX(-50%) rotate(-45deg); }
 .cs2-map-logo.italy span { transform: rotate(45deg); }
 .cs2-map-logo span { display: block; }

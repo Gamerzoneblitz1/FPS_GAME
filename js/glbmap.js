@@ -187,7 +187,7 @@ function buildColliders(meshes, bbox, size, wallNy, stepH = 0) {
 
 // ---------- Spawns automatisch finden ----------
 // Wichtig: NICHT "alles unter bbox.min + 10 % Höhe" und auch nicht einfach die niedrigste Fläche. Karten wie
-// Mirage haben einen Geländesockel unter dem Spielfeld; die niedrigste Fläche liegt dann AUSSERHALB der Karte,
+// Manche Karten haben einen Geländesockel unter dem Spielfeld; die niedrigste Fläche liegt dann AUSSERHALB der Karte,
 // und der Spieler stand auf dem grossen Hilfsboden neben der Map. Genauso falsch: ein festes Höhenband, denn
 // grosse Flachdächer liegen im selben Band wie die Strassen.
 // Jetzt wird ein Raster über die Karte gelegt, begehbare Flächen werden nach Schritt-Höhe verbunden (wie das

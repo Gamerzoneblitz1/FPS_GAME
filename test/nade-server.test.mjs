@@ -46,7 +46,7 @@ function httpOk(url) {
     });
 }
 
-async function startServer(mapId = 'mirage-cs2', extraEnv = {}) {
+async function startServer(mapId = 'italy', extraEnv = {}) {
     const port = await freePort();
     const child = spawn(process.execPath, ['server.js'], {
         cwd: ROOT,
@@ -218,7 +218,7 @@ async function runPlateTest(t, mapId, direction) {
     }
 }
 
-async function expectOccluderDenial(srv, mapId = 'mirage-cs2') {
+async function expectOccluderDenial(srv, mapId = 'italy') {
     assert.match(srv.log(), new RegExp('keine gültige Occluder-Tabelle für ' + mapId), 'Server meldet die fehlende Tabelle');
     const c = await connect(srv.port);
     try {
@@ -304,10 +304,10 @@ function findTestSlope(table, normalYSign = 0) {
 
 test('HE, Blitz und Rauch nutzen denselben gekappten Impact-Punkt', async (t) => {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
-    const table = loadTable(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'mirage-cs2');
-    assert.ok(table, 'Mirage-Occluder fehlen');
+    const table = loadTable(path.join(ROOT, 'maps', 'italy.occluders.json'), 'italy');
+    assert.ok(table, 'Italy-Occluder fehlen');
     const wall = findTestWall(table);
-    assert.ok(wall, 'keine geeignete Testwand in Mirage');
+    assert.ok(wall, 'keine geeignete Testwand in Italy');
 
     const srv = await startServer();
     t.after(() => stopServer(srv));
@@ -362,7 +362,7 @@ test('HE, Blitz und Rauch nutzen denselben gekappten Impact-Punkt', async (t) =>
     }
 });
 
-for (const mapId of ['mirage-cs2', 'italy']) {
+for (const mapId of ['italy', 'foundry']) {
     for (const [kind, normalYSign] of [['Rampe', 1], ['schräge Decke', -1]]) {
     test(`HE-Abschirmung an einer echten ${kind === 'Rampe' ? 'Rampe' : 'schrägen Decke'} (${mapId}): Detonationsseite trifft, Rückseite bleibt frei`, async (t) => {
         assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
@@ -406,10 +406,10 @@ for (const mapId of ['mirage-cs2', 'italy']) {
 
 test('HE-Abschirmung: echter Server kappt Wurf, schützt Opfer dahinter und trifft davor', async (t) => {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
-    const table = loadTable(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'mirage-cs2');
-    assert.ok(table, 'Mirage-Occluder fehlen');
+    const table = loadTable(path.join(ROOT, 'maps', 'italy.occluders.json'), 'italy');
+    assert.ok(table, 'Italy-Occluder fehlen');
     const wall = findTestWall(table);
-    assert.ok(wall, 'keine geeignete Testwand in Mirage');
+    assert.ok(wall, 'keine geeignete Testwand in Italy');
 
     const srv = await startServer();
     t.after(() => stopServer(srv));
@@ -455,7 +455,7 @@ test('HE-Abschirmung: echter Server kappt Wurf, schützt Opfer dahinter und trif
     }
 });
 
-for (const mapId of ['mirage-cs2', 'italy']) {
+for (const mapId of ['italy', 'foundry']) {
     test(`HE-Abschirmung über einer echten horizontalen Fläche (${mapId}): Detonationsseite trifft, Unterseite bleibt frei`, async (t) => {
         await runPlateTest(t, mapId, 'above');
     });
@@ -467,7 +467,7 @@ for (const mapId of ['mirage-cs2', 'italy']) {
 test('Granaten werden bei fehlender Occluder-Tabelle fail-closed abgelehnt', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'occluders-missing-'));
     try {
-        const srv = await startServer('mirage-cs2', { OCCLUDERS_DIR: dir });
+        const srv = await startServer('italy', { OCCLUDERS_DIR: dir });
         try {
             await expectOccluderDenial(srv);
         } finally {
@@ -482,12 +482,12 @@ test('Granaten werden bei veralteter reiner Wandtabelle fail-closed abgelehnt', 
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'occluders-stale-'));
     try {
         // Echte Wandtabelle aus der Zeit vor den Flächenmetadaten nachbauen.
-        const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'utf8'));
+        const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'italy.occluders.json'), 'utf8'));
         const stale = { ...current, boxes: current.boxes.slice(0, current.wallCount), count: current.wallCount };
         for (const key of ['wallCount', 'floorCount', 'floors', 'floorSlope']) delete stale[key];
-        fs.writeFileSync(path.join(dir, 'mirage-cs2.occluders.json'), JSON.stringify(stale));
+        fs.writeFileSync(path.join(dir, 'italy.occluders.json'), JSON.stringify(stale));
 
-        const srv = await startServer('mirage-cs2', { OCCLUDERS_DIR: dir });
+        const srv = await startServer('italy', { OCCLUDERS_DIR: dir });
         try {
             await expectOccluderDenial(srv);
         } finally {
@@ -501,10 +501,10 @@ test('Granaten werden bei veralteter reiner Wandtabelle fail-closed abgelehnt', 
 test('Granaten werden bei falschem Quellhash fail-closed abgelehnt', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'occluders-hash-'));
     try {
-        const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'utf8'));
-        fs.writeFileSync(path.join(dir, 'mirage-cs2.occluders.json'), JSON.stringify({ ...current, sourceHash: '0'.repeat(64) }));
+        const current = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'italy.occluders.json'), 'utf8'));
+        fs.writeFileSync(path.join(dir, 'italy.occluders.json'), JSON.stringify({ ...current, sourceHash: '0'.repeat(64) }));
 
-        const srv = await startServer('mirage-cs2', { OCCLUDERS_DIR: dir });
+        const srv = await startServer('italy', { OCCLUDERS_DIR: dir });
         try {
             await expectOccluderDenial(srv);
         } finally {
@@ -517,7 +517,7 @@ test('Granaten werden bei falschem Quellhash fail-closed abgelehnt', async () =>
 
 test('Granaten-Randprüfung: Client-Boden akzeptiert, Ziel außerhalb der Kartenbox abgelehnt', async (t) => {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
-    const table = loadTable(path.join(ROOT, 'maps', 'mirage-cs2.occluders.json'), 'mirage-cs2');
+    const table = loadTable(path.join(ROOT, 'maps', 'italy.occluders.json'), 'italy');
     assert.ok(table && table.bounds);
     const srv = await startServer();
     t.after(() => stopServer(srv));
@@ -556,7 +556,7 @@ test('Granaten-Randprüfung: Client-Boden akzeptiert, Ziel außerhalb der Karten
 
 test('Kartenwechsel lädt die passende Occluder-Tabelle für den gemeinsamen Impact-Pfad', async (t) => {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
-    const srv = await startServer();
+    const srv = await startServer('foundry');
     t.after(() => stopServer(srv));
     const c = await connect(srv.port);
     try {

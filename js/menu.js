@@ -17,12 +17,12 @@ const MODE_SHORT = { dm: 'DM', bomb: 'BOMB', rescue: 'RESCUE' };
 const MODE_ORDER = ['dm', 'bomb', 'rescue'];
 const RARITY_RANK = Object.fromEntries(RARITIES.map((r, i) => [r.key, i]));
 const MAP_ART = {
-    italy: 'img/menu/map-italy.jpg', mirage: 'img/menu/map-mirage.jpg', 'mirage-cs2': 'img/menu/map-mirage.jpg',
+    italy: 'img/menu/map-italy.jpg',
     foundry: 'img/menu/map-foundry.jpg', terminal: 'img/menu/map-terminal.jpg'
 };
 const FALLBACK_MAPS = [
     { id: 'italy', name: 'Italy', modes: ['dm'] },
-    { id: 'mirage', name: 'Mirage', modes: ['bomb', 'rescue'] }
+    { id: 'foundry', name: 'Foundry', modes: ['dm'] }
 ];
 
 const targetName = (target) => target === 'char' ? 'Soldat' : (WEAPON_CONFIGS[target] ? WEAPON_CONFIGS[target].name : 'Waffe');
@@ -652,8 +652,8 @@ function renderPlay() {
         const visible = visiblePlaylists();
         cards.innerHTML = visible.map((p) => {
             const selected = p.mapId === selection.mapId && p.mode === selection.mode;
-            const logo = p.mapId === 'italy' ? 'IT' : (p.mapId === 'mirage' || p.mapId === 'mirage-cs2') ? 'MI' : p.mapName.slice(0, 2).toUpperCase();
-            const logoClass = p.mapId === 'italy' ? 'italy' : (p.mapId === 'mirage' || p.mapId === 'mirage-cs2') ? 'mirage' : '';
+            const logo = p.mapId === 'italy' ? 'IT' : p.mapName.slice(0, 2).toUpperCase();
+            const logoClass = p.mapId === 'italy' ? 'italy' : '';
             return `<button class="cs2-map-card${selected ? ' selected' : ''}" data-map="${esc(p.mapId)}" data-mode="${esc(p.mode)}" aria-pressed="${selected}">
                 <img src="${esc(p.art)}" alt="${esc(p.mapName)}" loading="lazy">
                 <span class="cs2-map-badge">${MODE_SHORT[p.mode] || 'MODE'}</span>
