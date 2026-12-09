@@ -125,7 +125,7 @@ function activeSpawnPoints() {
 // ---- Kartenrotation: alle ROUND_MINUTES Minuten (Standard 5) stimmen die Spieler über die nächste Karte ab ----
 // Läuft nur, wenn mindestens 2 Karten in maps/index.json stehen. Umgebungsvariable ROUND_MINUTES=0 schaltet es ab.
 const ROUND_MS = (process.env.ROUND_MINUTES !== undefined ? Number(process.env.ROUND_MINUTES) : 5) * 60000;
-const VOTE_MS = 15000;
+const VOTE_MS = process.env.VOTE_MS !== undefined ? Number(process.env.VOTE_MS) : 15000;
 const rotationOn = () => ROUND_MS > 0;   // Modus wechselt immer, Karte nur bei 2+ Karten wählbar
 let roundEndsAt = Date.now() + ROUND_MS;
 let mapVote = null; // { options: [id], votes: { socketId: mapId }, endsAt }
@@ -774,25 +774,31 @@ function startMapVote() {
     mapVote = { options: all.slice(0, 2), votes: {}, endsAt: Date.now() + VOTE_MS, nextMode };   // 2 Karten zur Auswahl (nur Karten, die den Modus können)
     io.emit('mapVote', votePayload());
 }
+// Eine Karte für alle Spieler laden. Eine laufende Kartenabstimmung endet damit:
+// die manuelle Wahl darf nicht später von der Rotation überschrieben werden.
+function changeMap(id, mode, reason = 'Karte gewechselt') {
+    currentMapId = id;
+    mapVote = null;
+    roundEndsAt = Date.now() + ROUND_MS;
+    console.log(reason + ':', currentMapId, '| Modus:', mode);
+    resetBots();
+    startMode(mode);
+    io.emit('mapChanged', mapInfoPayload());
+}
 function finishMapVote() {
     const tally = {};
     for (const id of Object.values(mapVote.votes)) tally[id] = (tally[id] || 0) + 1;
     const best = Math.max(0, ...mapVote.options.map(id => tally[id] || 0));
     const top = mapVote.options.filter(id => (tally[id] || 0) === best);
-    currentMapId = top[Math.floor(Math.random() * top.length)];
+    let nextMap = top[Math.floor(Math.random() * top.length)];
     const nextMode = mapVote.nextMode;
-    mapVote = null;
-    roundEndsAt = Date.now() + ROUND_MS;
     // Karte muss den neuen Modus unterstuetzen, sonst laufen Karte und Modus auseinander
     // (z.B. eine Karte im Deathmatch) und das Karten-Dropdown bleibt leer.
-    if (!mapModes(currentMapId).includes(nextMode)) {
+    if (!mapModes(nextMap).includes(nextMode)) {
         const passend = MANIFEST.maps.filter((m) => mapModes(m.id).includes(nextMode));
-        if (passend.length) currentMapId = passend[0].id;
+        if (passend.length) nextMap = passend[0].id;
     }
-    console.log('Rotation -> Karte:', currentMapId, '| Modus:', nextMode);
-    resetBots();
-    startMode(nextMode);
-    io.emit('mapChanged', mapInfoPayload());
+    changeMap(nextMap, nextMode, 'Rotation -> Karte');
 }
 setInterval(() => {
     if (!rotationOn()) return;
@@ -1105,7 +1111,7 @@ io.on('connection', (socket) => {
     socket.broadcast.emit('newPlayer', { id: socket.id, position: players[socket.id], name: players[socket.id].name });
     broadcastLeaderboard();
 
-    // Karte wählen: nur wenn man allein auf dem Server ist (sonst würden Spieler in verschiedenen Welten stehen)
+    // Karte wählen: der Wechsel gilt für alle Spieler (jeder Client lädt die neue Karte).
     socket.on('selectMap', (d) => {
         const id = typeof d === 'string' ? d : d && d.id;
         const mode = d && typeof d === 'object' && MODES.includes(d.mode) ? d.mode : currentMode;
@@ -1113,13 +1119,7 @@ io.on('connection', (socket) => {
         if (!entry) return;
         if (!mapModes(entry.id).includes(mode)) { socket.emit('mapDenied', { id: currentMapId, reason: 'mode' }); return; }
         if (entry.id === currentMapId && mode === currentMode) { socket.emit('mapInfo', mapInfoPayload()); return; }
-        if (humanIds().length > 1) { socket.emit('mapDenied', { id: currentMapId, reason: 'players' }); return; }
-        currentMapId = entry.id;
-        roundEndsAt = Date.now() + ROUND_MS;
-        console.log('Karte gewechselt:', currentMapId, '| Modus:', mode);
-        resetBots();
-        startMode(mode);
-        io.emit('mapChanged', mapInfoPayload());
+        changeMap(entry.id, mode);
     });
     socket.on('mapVoteCast', (id) => {
         if (!mapVote || !mapVote.options.includes(id)) return;

@@ -554,6 +554,42 @@ test('Granaten-Randprüfung: Client-Boden akzeptiert, Ziel außerhalb der Karten
     }
 });
 
+test('Kartenwechsel gilt auch mit zwei Spielern für beide', async (t) => {
+    assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
+    const srv = await startServer('italy');
+    t.after(() => stopServer(srv));
+    const a = await connect(srv.port);
+    const b = await connect(srv.port);
+    try {
+        a.send('selectMap', { id: 'terminal', mode: 'dm' });
+        const [ca, cb] = await Promise.all([a.waitFor('mapChanged', 3000), b.waitFor('mapChanged', 3000)]);
+        assert.ok(ca, 'erster Client bekommt mapChanged');
+        assert.ok(cb, 'zweiter Client bekommt mapChanged');
+        assert.equal(ca.id, 'terminal');
+        assert.equal(cb.id, 'terminal');
+        assert.equal(await a.waitFor('mapDenied', 300, d => d && d.reason === 'players'), null, 'kein Ablehnungsgrund players');
+    } finally {
+        a.close();
+        b.close();
+    }
+});
+
+test('manueller Kartenwechsel beendet eine laufende Kartenabstimmung', async (t) => {
+    assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
+    const srv = await startServer('italy', { ROUND_MINUTES: '0.05', VOTE_MS: '1000' });
+    t.after(() => stopServer(srv));
+    const c = await connect(srv.port);
+    try {
+        assert.ok(await c.waitFor('mapVote', 5000), 'Kartenabstimmung startet');
+        c.send('selectMap', { id: 'terminal', mode: 'dm' });
+        const changed = await c.waitFor('mapChanged', 2000);
+        assert.ok(changed && changed.id === 'terminal', 'manuelle Karte wird geladen');
+        assert.equal(await c.waitFor('mapChanged', 1500), null, 'keine zweite Kartenänderung nach der manuellen Wahl');
+    } finally {
+        c.close();
+    }
+});
+
 test('Kartenwechsel lädt die passende Occluder-Tabelle für den gemeinsamen Impact-Pfad', async (t) => {
     assert.equal(typeof WS, 'function', 'Node mit WebSocket-Unterstützung erforderlich');
     const srv = await startServer('foundry');

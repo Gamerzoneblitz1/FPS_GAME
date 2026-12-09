@@ -1,6 +1,6 @@
 // start-queue.js — entscheidet, wann ein per PLAY vorgemerkter Start ausgeführt werden darf.
 // Solange die Karte lädt, wird der Start nie verworfen: Auf langsamen Verbindungen trifft die
-// Server-Ablehnung ("nur allein auf dem Server") oder das Zeitlimit während des Ladens ein.
+// Server-Ablehnung (z. B. Modus nicht verfügbar) oder das Zeitlimit während des Ladens ein.
 // Ohne diese Regel passiert nach dem Laden nichts mehr, obwohl PLAY gedrückt wurde.
 export function pendingStartAction({ pending, hasEntered, mapLoading, currentMapId, curModeId, now, limitMs = 14000 }) {
     if (!pending) return 'none';

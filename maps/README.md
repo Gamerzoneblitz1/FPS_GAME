@@ -1,7 +1,7 @@
 # Karten (maps/)
 
 Das Spiel liest die Kartenliste aus `maps/index.json`. Im Hauptmenü gibt es eine Auswahl „KARTE“.
-(Kartenwechsel geht nur, wenn du allein auf dem Server bist – alle Spieler spielen immer dieselbe Karte.)
+(Ein Kartenwechsel lädt die Karte für alle Spieler.)
 
 ## Neue Karte hinzufügen (.glb)
 

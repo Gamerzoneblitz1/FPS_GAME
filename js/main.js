@@ -891,7 +891,7 @@ function init() {
     socket.on('mapVote', (v) => showVote(v));
     socket.on('mapVoteUpdate', (v) => showVote(v));
     socket.on('mapDenied', (d) => {
-        const msg = d && d.reason === 'mode' ? 'Dieser Modus ist auf der Karte nicht verfügbar' : 'Kartenwechsel nur möglich, wenn du allein auf dem Server bist';
+        const msg = d && d.reason === 'mode' ? 'Dieser Modus ist auf der Karte nicht verfügbar' : 'Kartenwechsel nicht möglich';
         showNotice(msg);
         if (!hasEntered) setMapStatus('⚠ ' + msg);                   // im Menü sichtbar, nicht nur im Kill-Feed
         syncMapSelect();
@@ -3123,7 +3123,7 @@ async function initMaps() {
     const sel = document.getElementById('map-select'), msel = document.getElementById('mode-select');
     if (sel) {
         const choose = () => {
-            // Mit Server: er entscheidet (nur allein möglich) und meldet 'mapChanged'/'mapDenied'. Ohne Server: lokal wechseln.
+            // Mit Server: er entscheidet und meldet 'mapChanged'/'mapDenied'. Ohne Server: lokal wechseln.
             const mode = msel ? msel.value : 'dm';
             if (socket.connected) socket.emit('selectMap', { id: sel.value, mode }); else switchMap(sel.value);
             const mapName = sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text : sel.value;
