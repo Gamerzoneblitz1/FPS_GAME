@@ -1,4 +1,5 @@
 import { weaponSkinMaterial, shadeForColor, scrollSkinTextures } from './skintex.js';
+import { SprayState, sprayResetFor } from './spray.js';
 import { buildWeaponHands, buildViewHands } from './hands.js';
 import {
     buildAK47Model, buildDesertEagleModel, buildAWPModel, buildMp5Model, buildNovaModel, buildR8Model,
@@ -68,6 +69,8 @@ function buildKnifeModel(g) { return KNIFE_TYPES[knifeVariant].build(g); }
 // drawTime = Dauer der Zieh-Animation in Sekunden (Waffe kann währenddessen nicht schießen/zielen)
 // color      = Neon-Farbe für Tracer, Einschlagsfunken, Bullet Holes, Mündungsfeuer
 // kick/kickRot = Rückstoß (Rückwärtsversatz / Hochschlag in rad); holeSize = Größe des Einschussloches
+// spray = festes Muster aus spray.js. Nur Waffen mit schnellen Folgeschüssen haben eins;
+//   AWP/SSG 08 (Einzelschuss) und Shotguns (eigene Streuung) bleiben ohne Muster.
 export const WEAPON_CONFIGS = [
     // Reihenfolge 0..6 bleibt fest (Skins/Spielstände in data/progress.json hängen an den Indizes!), Messer = 6.
     {
@@ -76,6 +79,7 @@ export const WEAPON_CONFIGS = [
         color: 0xffa53a, tracerWidth: 0.03, tracerLife: 0.09, holeSize: 0.28,
         kick: 0.07, kickRot: 0.065,
         aimFov: 55, aimPos: [0, -0.172, -0.30], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.45, unlockLevel: 1,
+        spray: 'ak47',
         buildModel: buildAK47Model
     },
     {
@@ -84,6 +88,7 @@ export const WEAPON_CONFIGS = [
         color: 0xffd27a, tracerWidth: 0.03, tracerLife: 0.1, holeSize: 0.28,
         kick: 0.16, kickRot: 0.24,
         aimFov: 60, aimPos: [0, -0.105, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.36, unlockLevel: 1,
+        spray: 'deagle',
         buildModel: buildDesertEagleModel
     },
     {
@@ -100,6 +105,7 @@ export const WEAPON_CONFIGS = [
         color: 0x00f0ff, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
         kick: 0.035, kickRot: 0.035,
         aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 11, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        spray: 'mp5',
         buildModel: buildMp5Model
     },
     {
@@ -116,6 +122,7 @@ export const WEAPON_CONFIGS = [
         color: 0xff3355, tracerWidth: 0.045, tracerLife: 0.16, holeSize: 0.3,
         kick: 0.12, kickRot: 0.15,
         aimFov: 50, aimPos: [0, -0.098, -0.36], aimSpeed: 10, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.38, unlockLevel: 1,
+        spray: 'r8',
         buildModel: buildR8Model
     },
     {
@@ -133,6 +140,7 @@ export const WEAPON_CONFIGS = [
         color: 0xffd24a, tracerWidth: 0.026, tracerLife: 0.1, holeSize: 0.24,
         kick: 0.06, kickRot: 0.06,
         aimFov: 60, aimPos: [0, -0.105, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.30, unlockLevel: 1,
+        spray: 'glock',
         buildModel: buildGlockModel
     },
     {
@@ -141,6 +149,7 @@ export const WEAPON_CONFIGS = [
         color: 0x8ae6ff, tracerWidth: 0.026, tracerLife: 0.1, holeSize: 0.24,
         kick: 0.07, kickRot: 0.07,
         aimFov: 58, aimPos: [0, -0.108, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        spray: 'usp',
         buildModel: buildUspModel
     },
     {
@@ -149,6 +158,7 @@ export const WEAPON_CONFIGS = [
         color: 0x7affd4, tracerWidth: 0.026, tracerLife: 0.1, holeSize: 0.24,
         kick: 0.08, kickRot: 0.08,
         aimFov: 58, aimPos: [0, -0.11, -0.36], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        spray: 'p250',
         buildModel: buildP250Model
     },
     {
@@ -157,6 +167,7 @@ export const WEAPON_CONFIGS = [
         color: 0x7fd9ff, tracerWidth: 0.028, tracerLife: 0.1, holeSize: 0.28,
         kick: 0.065, kickRot: 0.06,
         aimFov: 60, aimPos: [0, -0.172, -0.30], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.45, unlockLevel: 1,
+        spray: 'm4a4',
         buildModel: buildM4A4Model
     },
     {
@@ -165,6 +176,7 @@ export const WEAPON_CONFIGS = [
         color: 0x9bdcff, tracerWidth: 0.024, tracerLife: 0.1, holeSize: 0.26,
         kick: 0.05, kickRot: 0.05,
         aimFov: 60, aimPos: [0, -0.172, -0.30], aimSpeed: 9, aimMoveFactor: 0.8, scopeOverlay: false, drawTime: 0.45, unlockLevel: 1,
+        spray: 'm4a1s',
         buildModel: buildM4A1SModel
     },
     {
@@ -173,6 +185,7 @@ export const WEAPON_CONFIGS = [
         color: 0xffa53a, tracerWidth: 0.03, tracerLife: 0.1, holeSize: 0.28,
         kick: 0.065, kickRot: 0.06,
         aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 10, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.42, unlockLevel: 1,
+        spray: 'galil',
         buildModel: buildGalilModel
     },
     {
@@ -181,6 +194,7 @@ export const WEAPON_CONFIGS = [
         color: 0x8ad9ff, tracerWidth: 0.028, tracerLife: 0.1, holeSize: 0.28,
         kick: 0.06, kickRot: 0.05,
         aimFov: 20, aimPos: [0, -0.15, -0.40], aimSpeed: 8, aimMoveFactor: 0.6, scopeOverlay: true, drawTime: 0.45, unlockLevel: 1,
+        spray: 'aug',
         buildModel: buildAugModel
     },
     {
@@ -189,6 +203,7 @@ export const WEAPON_CONFIGS = [
         color: 0xff9a2a, tracerWidth: 0.028, tracerLife: 0.1, holeSize: 0.28,
         kick: 0.065, kickRot: 0.055,
         aimFov: 20, aimPos: [0, -0.15, -0.40], aimSpeed: 8, aimMoveFactor: 0.6, scopeOverlay: true, drawTime: 0.45, unlockLevel: 1,
+        spray: 'sg553',
         buildModel: buildSg553Model
     },
     {
@@ -197,6 +212,7 @@ export const WEAPON_CONFIGS = [
         color: 0xff7a1a, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
         kick: 0.035, kickRot: 0.035,
         aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        spray: 'mac10',
         buildModel: buildMac10Model
     },
     {
@@ -205,6 +221,7 @@ export const WEAPON_CONFIGS = [
         color: 0x8affb0, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
         kick: 0.03, kickRot: 0.03,
         aimFov: 60, aimPos: [0, -0.16, -0.32], aimSpeed: 11, aimMoveFactor: 0.9, scopeOverlay: false, drawTime: 0.32, unlockLevel: 1,
+        spray: 'mp9',
         buildModel: buildMp9Model
     },
     {
@@ -213,6 +230,7 @@ export const WEAPON_CONFIGS = [
         color: 0x00f0ff, tracerWidth: 0.022, tracerLife: 0.08, holeSize: 0.2,
         kick: 0.035, kickRot: 0.03,
         aimFov: 60, aimPos: [0, -0.15, -0.32], aimSpeed: 11, aimMoveFactor: 0.85, scopeOverlay: false, drawTime: 0.4, unlockLevel: 1,
+        spray: 'p90',
         buildModel: buildP90Model
     },
     {
@@ -307,6 +325,7 @@ export class Weapon {
         this.recoilDecay = config.recoilDecay ?? 10;
         this.pellets = config.pellets ?? 1;
         this.spread = config.spread ?? 0;
+        this.sprayState = new SprayState(config.spray ?? null, sprayResetFor(this.fireCooldown));
         this.rainbow = false;
         this._hue = 0;
 
@@ -508,6 +527,7 @@ export class Weapon {
         }
 
         this.lastShotTime = now;
+        this.sprayState.fire(now); // erster Schuss exakt, danach feste Bahn
 
         if (!this.infiniteAmmo) {
             this.ammoInMag -= 1;
@@ -533,6 +553,7 @@ export class Weapon {
         if (this.drawT < 0.75) return; // erst fertig ziehen
 
         this.isReloading = true;
+        this.resetSpray();
         this._reloadStart = performance.now();
         this._notifyAmmoChange();
         this._emit('reloadStart');
@@ -562,9 +583,17 @@ export class Weapon {
         this._notifyAmmoChange();
     }
 
+    resetSpray() {
+        this.sprayState.reset();
+    }
+
+    get sprayX() { return this.sprayState.x; }
+    get sprayY() { return this.sprayState.y; }
+
     // Volle Munition (Respawn)
     refill() {
         this.cancelReload();
+        this.resetSpray();
         this.ammoInMag = this.magSize;
         this.reserveAmmo = this.maxReserve;
         this._notifyAmmoChange();
@@ -572,6 +601,7 @@ export class Weapon {
 
     // Rücksetzen beim Waffenwechsel (sonst bliebe ein halber Rückstoß "stehen")
     resetAnimation() {
+        this.resetSpray();
         this.recoil = 0; this.dryNudge = 0; this.flashTimer = 0;
         this.aiming = false; this.aimT = 0; this.aimE = 0;
         this.flash.visible = false;
@@ -774,6 +804,8 @@ export class WeaponManager {
     get automatic() { return this.current.automatic; }
     get pellets() { return this.current.pellets; }
     get spread() { return this.current.spread; }
+    get sprayX() { return this.current.sprayX; }
+    get sprayY() { return this.current.sprayY; }
 
     // Freischaltung nach Spieler-Level
     isUnlocked(i) { return !!(this.weapons[i] && this.weapons[i].unlocked); }

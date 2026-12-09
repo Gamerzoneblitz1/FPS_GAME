@@ -1119,6 +1119,16 @@ function handleShooting() {
     const reach = weapon.current.melee || 0;                         // Messer: kurze Reichweite, kein Tracer
     const startPos = reach ? camera.position.clone() : weapon.getMuzzleWorldPosition(new THREE.Vector3());
     const baseDir = camera.getWorldDirection(new THREE.Vector3());
+    // Festes Rückstoßmuster: Die Kugeln folgen der Waffe, nicht dem Visier. Der erste Schuss
+    // sitzt exakt; danach steigt die Bahn und pendelt. Zielen dämpft das Muster leicht.
+    const sprayDir = baseDir.clone();
+    const sprayX = weapon.sprayX * (1 - 0.35 * weapon.aimAmount);
+    const sprayY = weapon.sprayY * (1 - 0.35 * weapon.aimAmount);
+    if (sprayX || sprayY) {
+        _pRight.crossVectors(sprayDir, camera.up).normalize();
+        _pUp.crossVectors(_pRight, sprayDir).normalize();
+        sprayDir.addScaledVector(_pRight, Math.tan(sprayX)).addScaledVector(_pUp, Math.tan(sprayY)).normalize();
+    }
 
     const pellets = weapon.pellets;                                  // 1 bei normalen Waffen, 8 bei der Shotgun
     const spread = weapon.spread * (1 - 0.45 * weapon.aimAmount);   // Zielen verengt die Streuung
@@ -1127,7 +1137,7 @@ function handleShooting() {
     const hitsByTarget = {};                                         // Schrot: Anzahl getroffener Kugeln pro Ziel (den Schaden berechnet der Server)
 
     for (let p = 0; p < pellets; p++) {
-        const dir = baseDir.clone();
+        const dir = sprayDir.clone();
         if (spread > 0) {
             // zufälliger Punkt im Streukegel
             _pRight.crossVectors(dir, camera.up).normalize();

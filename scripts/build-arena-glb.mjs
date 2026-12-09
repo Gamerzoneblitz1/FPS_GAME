@@ -1613,7 +1613,7 @@ function buildTerminal() {
     // --- Ost-Flügel: Gate C/D mit Shop, Sitzreihen und Kinderecke ---
     for (const z of [-8, -4, 0, 4, 8, 12]) {
         bench(48.5, z, 0, false);
-        bench(52, z, 0, false);
+        if (z !== 8) bench(52, z, 0, false); // Gate-Tresen steht bei z=8
     }
     b.box('stone', 52, 0.55, 8, 4.4, 1.1, 0.9);
     b.box('stone', 52, 1.13, 8, 4.8, 0.08, 1.1);
@@ -1622,12 +1622,15 @@ function buildTerminal() {
         b.box('dark', x, 1.64, 8.1, 0.5, 0.36, 0.12);
     }
     b.box('teal', 52, 3.1, 8, 5.2, 0.65, 0.1);
-    // Kleiner Reise-Shop.
+    // Kleiner Reise-Shop: Theke mit sichtbarer Holzplatte, Schaufenster davor.
     b.box('steel', 41.5, 0.55, -12, 5, 1.1, 4);
-    b.box('wood', 41.5, 0.6, -10.2, 4.6, 0.5, 0.1);
-    for (const y of [1.4, 2.1]) b.box('wood', 44.15, y, -12, 0.35, 0.06, 3.4);
+    b.box('wood', 41.5, 1.16, -12, 4.8, 0.12, 3.8);   // Arbeitsplatte liegt jetzt auf der Theke
+    b.box('wood', 41.5, 0.6, -9.95, 4.6, 0.5, 0.1);   // Blende an der Nordseite, nicht davor
+    for (const y of [1.4, 2.1, 2.8]) b.box('wood', 44.15, y, -12, 0.35, 0.06, 3.4);
     for (let i = 0; i < 9; i++) b.box(i % 2 ? 'teal' : 'hazard', 44.15, 1.62 + (i % 3) * 0.7, -13.3 + (i % 4) * 0.9, 0.25, 0.28, 0.25);
-    b.box('glass', 40.2, 1.25, -14, 0.1, 1.5, 2.4);
+    for (const [y, h] of [[1.18, 0.1], [2.92, 0.1]]) b.box('steel', 38.95, y, -12, 0.14, h, 3.6);
+    for (const z of [-13.7, -10.3]) b.box('steel', 38.95, 2.05, z, 0.14, 1.7, 0.12);
+    b.box('glass', 38.95, 2.05, -12, 0.1, 1.6, 3.4);
     b.box('teal', 41.5, 2.9, -14.15, 4.8, 0.4, 0.1);
     // Kinderecke mit Matten und Bauklötzen.
     b.box('rubber', 51, 0.04, -15, 6, 0.08, 5);
@@ -1637,7 +1640,7 @@ function buildTerminal() {
     b.box('board', 45, 4.25, -19.12, 7.2, 0.5, 0.04);
     for (let i = 0; i < 6; i++) b.box('lamp', 42.4 + i * 1.1, 3.5, -19.12, 0.6, 0.06, 0.03);
     b.box('teal', 52, 1.5, 19.25, 5.6, 0.3, 0.1);
-    tree(40, 15); tree(53.5, -17);
+    tree(40, 15); tree(46.5, -17.6); // Baum steht frei neben Matte, Shop und Südwand
     for (const [x, z] of [[42, 2], [42, 5], [39, -2]]) b.cyl('dark', x, z, 0, 0.9, 0.3, 10);
     for (const [x, z] of [[43, 9], [45, -6]]) {
         b.box('steel', x, 0.55, z, 1.9, 0.1, 0.95);

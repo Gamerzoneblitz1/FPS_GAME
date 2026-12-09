@@ -490,7 +490,7 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
     const expected = {
         italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
         foundry: { wall: 1077, floor: 10176, slope: 868, total: 1077 },
-        terminal: { wall: 711, floor: 10908, slope: 614, total: 711 }
+        terminal: { wall: 709, floor: 10920, slope: 614, total: 709 }
     };
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;
