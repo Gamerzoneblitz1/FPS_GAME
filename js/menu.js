@@ -16,7 +16,10 @@ const MODE_LABEL = { dm: 'DEATHMATCH', bomb: 'BOMBPLANT', rescue: 'RETTUNG' };
 const MODE_SHORT = { dm: 'DM', bomb: 'BOMB', rescue: 'RESCUE' };
 const MODE_ORDER = ['dm', 'bomb', 'rescue'];
 const RARITY_RANK = Object.fromEntries(RARITIES.map((r, i) => [r.key, i]));
-const MAP_ART = { italy: 'img/menu/map-italy.jpg', mirage: 'img/menu/map-mirage.jpg', 'mirage-cs2': 'img/menu/map-mirage.jpg' };
+const MAP_ART = {
+    italy: 'img/menu/map-italy.jpg', mirage: 'img/menu/map-mirage.jpg', 'mirage-cs2': 'img/menu/map-mirage.jpg',
+    foundry: 'img/menu/map-foundry.jpg', terminal: 'img/menu/map-terminal.jpg'
+};
 const FALLBACK_MAPS = [
     { id: 'italy', name: 'Italy', modes: ['dm'] },
     { id: 'mirage', name: 'Mirage', modes: ['bomb', 'rescue'] }

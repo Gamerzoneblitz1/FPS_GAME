@@ -18,6 +18,8 @@ Das Spiel liest die Kartenliste aus `maps/index.json`. Im Hauptmenü gibt es ein
 }
 ```
 
+Danach `npm run build:occluders` ausführen, damit die Granaten auf der neuen Karte funktionieren.
+
 3. Server neu starten (er liest die Liste beim Start), Seite neu laden, Karte im Menü wählen.
 
 ## Skalierung (wichtig)
@@ -69,6 +71,19 @@ zur aktuellen GLB oder wurde der Inhalt verändert/abgeschnitten, schreibt der S
 Warnung ins Log und lehnt alle Granatenwürfe ab (fail closed), statt sie ungeprüft durch Wände zuzulassen. Ziele außerhalb der
 GLB-Box werden abgelehnt; die vier unsichtbaren Außengrenzen des Clients gehören bewusst nicht
 in die Tabelle. Die Scan-Kosten von `losBlocked` misst `npm run bench:occluders`.
+
+## Arenen aus dem Generator (Foundry, Terminal)
+
+`maps/foundry.glb` und `maps/terminal.glb` sind selbst erzeugte Arenen. Die Quelle ist
+`scripts/build-arena-glb.mjs` (Boxen und Rampen, keine Texturen, keine fremden Assets).
+
+```bash
+npm run build:arena       # schreibt beide GLB neu
+npm run build:occluders   # schreibt die Occluder-Tabellen dazu
+```
+
+Maße, Farben und Deckung stehen als Aufrufe in `buildFoundry()` bzw. `buildTerminal()`.
+Die Spawnpunkte stehen nur in `maps/index.json`; der Build gibt sie zur Kontrolle aus.
 
 ## Hinweise
 

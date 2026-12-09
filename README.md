@@ -66,9 +66,11 @@ Im Kaufmenü kaufen die Tasten **1–9** die jeweilige Schnellkauf-Waffe und **0
 
 | Modus | Karte | Ziel |
 |---|---|---|
-| Deathmatch | Italy | Jeder gegen jeden; Käufe sind gratis, schnelle Respawns |
-| Bombplant | Mirage | Terroristen legen die Bombe, Anti-Terror entschärft sie |
-| Rettungsmission | Mirage | Anti-Terror bringt die Geiseln zur Rettungszone |
+| Deathmatch | Italy, Mirage, Foundry, Terminal | Jeder gegen jeden; Käufe sind gratis, schnelle Respawns |
+| Bombplant | – | Terroristen legen die Bombe, Anti-Terror entschärft sie |
+| Rettungsmission | – | Anti-Terror bringt die Geiseln zur Rettungszone |
+
+Bombplant und Rettung brauchen eine Karte mit diesen Modi. Im Moment steht in `maps/index.json` nur Deathmatch.
 
 Standardmäßig wechselt der Modus alle **5 Minuten**; vorher stimmen die Spieler 15 Sekunden lang über die nächste Karte ab. Karten können nur Modi spielen, die in `maps/index.json` eingetragen sind. Mit `ROUND_MINUTES=0` wird die Rotation abgeschaltet. Wie du eigene Karten hinzufügst, steht in [`maps/README.md`](maps/README.md).
 
@@ -100,7 +102,7 @@ Der Server liest folgende Umgebungsvariablen:
 | Variable | Standard | Bedeutung |
 |---|---|---|
 | `PORT` | `3000` | HTTP- und Socket.IO-Port |
-| `MAP` | `italy` | Startkarte (`italy` oder `mirage-cs2`) |
+| `MAP` | `italy` | Startkarte (`italy`, `mirage-cs2`, `foundry` oder `terminal`) |
 | `MODE` | `dm` | Startmodus (`dm`, `bomb`, `rescue`); muss zur Karte passen |
 | `ROUND_MINUTES` | `5` | Minuten pro Rotation; `0` schaltet die Rotation ab |
 | `BOT_COUNT` | `10` | Anzahl Bots (0–20) |
@@ -148,7 +150,7 @@ js/player.js         Spielerfigur (Helm, Rüstung, Ausrüstung), Animationen und
 js/bots.js           Bot-KI (läuft im Browser des Bot-Hosts)
 js/grenades.js       Granaten-Werte (Preis, Zündzeit, Radius, Schaden) und Wurf-Helfer
 server/occluders.js  GLB-Parser, Wandboxen, exakte Flächen-/Slope-Dreiecke und Segment-/Sichtlinientests für den gemeinsamen Granaten-Impact (HE, Blitz, Rauch)
-scripts/             Entwickler-Werkzeuge (build-occluders.mjs erzeugt die Occluder-Tabellen)
+scripts/             Entwickler-Werkzeuge (build-arena-glb.mjs baut die Arenen, build-occluders.mjs erzeugt die Occluder-Tabellen)
 js/modes.js          HUD und 3D-Objekte für Bombplant/Rettungsmission
 js/maps.js           Kartenliste und Laden der GLB-/Grid-Karten
 js/glbmap.js         GLB-Karte, Kollisionen und Spawnpunkte
@@ -171,12 +173,14 @@ test/                Node-Tests für StatTrak™-Speicher, Fehleranzeige, Start-
 - Three.js (r128) und der Socket.IO-Client liegen unter `vendor/` und werden vom Express-Server ausgeliefert; das Spiel lädt keine Skripte von Fremd-Hosts.
 - **`npm test`** prüft den StatTrak™-Speicher pro Variante, die v1-Migration, die Fehleranzeige aus `index.html`, die Start-Queue, die Granaten-Werte, die Granaten-Occluder inklusive exakter Boden-/Deckenflächen und Slope-Dreiecken (inkl. Abgleich mit der GLB und einem Regressionstest gegen das frühere 0,5-m-Raster), den gemeinsamen Granaten-Serverpfad (HE, Blitz, Rauch) per Socket.IO sowie Hände, Viewmodels, Vorschau-Fit und Figuren-Pose mit dem eingebauten Node-Testrunner. `npm test` enthält bewusst **keine** Timing-Messungen.
 - **Occluder-Benchmark-Gate:** `npm run bench:occluders` misst den Worst-Case-Scan von `losBlocked` separat und beendet sich bei einer Regression mit Exit-Code 1. Standard: 3 Runden × 1.200 Iterationen; geprüft wird der **Median der Runden-p95-Werte** gegen ein Kartenbudget (Italy **0,30 ms**, Mirage-CS2 **0,75 ms**, ca. 4–8× Reserve). Zusätzlich läuft ein **senkrechter Flächen-Exact-Scan** ohne Broad-Phase durch alle Flächen-Dreiecke (Italy **1,00 ms**, Mirage-CS2 **4,00 ms**), ein **Slope-Scan ohne globale Abkürzung** durch alle Slope-AABBs (Italy **0,60 ms**, Mirage-CS2 **1,20 ms**) und ein **Slope-Exact-Scan** ohne AABB-Abkürzung durch alle Slope-Dreiecke (Italy **0,50 ms**, Mirage-CS2 **4,00 ms**). `BENCH_MAX_P95_MS` überschreibt das Box-Budget, `BENCH_FLOOR_EXACT_MAX_P95_MS` das Flächen-Budget, `BENCH_SLOPE_MAX_P95_MS` das Slope-Budget, `BENCH_SLOPE_EXACT_MAX_P95_MS` das Exact-Budget; `BENCH_ROUNDS` und `BENCH_ITERATIONS` ändern die Messung. Einzelne Scheduling-Ausreißer kippen das Gate nicht. Derselbe Befehl läuft als eigener Job in `.github/workflows/occluder-bench.yml` auf Push/PR; die normalen Tests bleiben davon unberührt.
+- **Neue Arena?** `npm run build:arena` schreibt `maps/foundry.glb` und `maps/terminal.glb` aus `scripts/build-arena-glb.mjs`; danach `npm run build:occluders` für die Granaten-Occluder.
 - **Karte geändert?** `npm run build:occluders` erzeugt `maps/<id>.occluders.json` neu. Die Tabellen enthalten Wandboxen sowie exakte Dreiecke für horizontale Böden/Decken und für Rampen/schräge Decken; alle schirmen die gemeinsame Granaten-Geometrie serverseitig ab. Jede Tabelle trägt `formatVersion: 3`, `generatorVersion`, einen SHA-256-`sourceHash` aus GLB und Platzierungsparametern sowie einen `contentHash` über Boxen, Flächen, Slopes und Metadaten. Fehlt eine gültige Tabelle, hat sie ein altes Format, passt der Quellhash nicht zur aktuellen GLB oder wurde der Inhalt verändert/abgeschnitten, lehnt der Server alle Granatenwürfe ab (fail closed), statt sie ungeprüft durch Wände zuzulassen. Ziele außerhalb der GLB-Kartenbox werden ebenfalls abgelehnt, weil die vier unsichtbaren Außengrenzen des Clients keine Wände sind. Die Scan-Kosten prüft das separate `npm run bench:occluders`-Gate (siehe oben).
 - Der Server ist für ein öffentliches Hobby-Spiel gedacht, aber nicht gehärtet: Es gibt keine Passwörter oder echte Konten, XP werden im Client berechnet, und der Bot-Host ist ein normaler Browser. Für kompetitives Spiel sollten diese Punkte angegangen werden.
 
 ## Credits und Lizenzen
 
 - **Mirage-Karte:** “Mirage CS2 FPS” von [frostychaos144](https://sketchfab.com/frostychaos144), lizenziert unter [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/). Der vollständige Hinweis liegt in [`maps/mirage_cs2_LICENSE.txt`](maps/mirage_cs2_LICENSE.txt).
+- **Foundry und Terminal:** Diese beiden Arenen erzeugt `scripts/build-arena-glb.mjs` im Code (`npm run build:arena`); sie enthalten keine fremden Assets.
 - **Three.js** (MIT), **Socket.IO** (MIT) und **Express** (MIT) sind die zentralen Bibliotheken.
 - Waffenmodelle und Skins werden im Code erzeugt; es werden keine Valve-Skin-Assets verwendet.
 - Für die Italy-Karte liegt im Repository keine eigene Lizenzdatei. Vor einer Weiterverbreitung die Quelle und Rechte prüfen.

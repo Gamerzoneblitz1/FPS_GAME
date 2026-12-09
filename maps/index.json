@@ -56,6 +56,82 @@
       "skyHorizon": "#e8dcc6",
       "groundColor": "#cbb894",
       "fogDensity": 0.0012
+    },
+    {
+      "id": "foundry",
+      "name": "Foundry",
+      "type": "glb",
+      "file": "maps/foundry.glb",
+      "scale": 1,
+      "stepHeight": 0.8,
+      "modes": [
+        "dm"
+      ],
+      "wallColor": "#a09788",
+      "sun": 1.9,
+      "sunColor": "#ffe4c0",
+      "sunDir": [
+        0.35,
+        0.85,
+        0.4
+      ],
+      "ambient": 0.5,
+      "hemisphere": 0.8,
+      "skyTop": "#3c4a58",
+      "skyHorizon": "#9aa7b4",
+      "groundColor": "#5d5548",
+      "background": "#6d7480",
+      "fogDensity": 0.004,
+      "spawns": [
+        [-26, 2, -18],
+        [8, 2, -19],
+        [26, 2, -18],
+        [-26, 2, -8],
+        [26, 2, 0],
+        [-26, 2, 18],
+        [8, 2, 19],
+        [26, 2, 18],
+        [-10, 2, 10],
+        [10, 2, -10]
+      ]
+    },
+    {
+      "id": "terminal",
+      "name": "Terminal",
+      "type": "glb",
+      "file": "maps/terminal.glb",
+      "scale": 1,
+      "stepHeight": 0.8,
+      "modes": [
+        "dm"
+      ],
+      "wallColor": "#b0a89c",
+      "sun": 2.0,
+      "sunColor": "#fff0d6",
+      "sunDir": [
+        0.52,
+        0.78,
+        0.34
+      ],
+      "ambient": 0.55,
+      "hemisphere": 0.85,
+      "skyTop": "#4f83b8",
+      "skyHorizon": "#d6dee4",
+      "groundColor": "#6a6a66",
+      "background": "#9fb6c8",
+      "fogDensity": 0.003,
+      "spawns": [
+        [-30, 2, -14],
+        [30, 2, -14],
+        [-30, 2, 14],
+        [30, 2, 14],
+        [0, 2, 14],
+        [-12, 2, 14],
+        [12, 2, 14],
+        [0, 2, -6],
+        [-22, 2, 0],
+        [22, 2, 0]
+      ]
     }
   ]
 }

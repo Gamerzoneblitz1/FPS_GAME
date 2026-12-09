@@ -392,7 +392,9 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     const expected = {
         'mirage-cs2': { wall: 7114, floor: 39123, slope: 25928, total: 7114 },
-        italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 }
+        italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
+        foundry: { wall: 234, floor: 904, slope: 16, total: 234 },
+        terminal: { wall: 189, floor: 894, slope: 16, total: 189 }
     };
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;
