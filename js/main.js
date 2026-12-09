@@ -3,7 +3,7 @@ import { WeaponManager, WEAPON_CONFIGS, KNIFE_INDEX, KNIFE_TYPES, setKnifeVarian
 import * as sfx from './audio.js';
 import { initEffects, createTracer, addBulletHole, spawnImpactSpark, spawnExplosion, spawnSmokeCloud, updateEffects } from './effects.js';
 import { GRENADES, NADE_KEYS, NADE_ICONS, MAX_THROW_DIST, emptyNades, nadeMax, nadeCanBuy, nadeThrowEnd } from './grenades.js';
-import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin, disposePlayerMesh } from './player.js';
+import { createPlayerMesh, updatePlayerAnimations, setPlayerFacing, applySkin, disposePlayerMesh, playerHitPart } from './player.js';
 import { SKINS, RARITIES, rarityOf, skinFullName, rollCrate, CRATES, CRATE_POOLS, STATTRAK_CHANCE } from './skins.js';
 import { createStatTrak } from './stattrak.js';
 import { createPreview, createThumbMaker } from './preview.js';
@@ -1158,9 +1158,9 @@ function handleShooting() {
             while (hitGroup.parent && !hitGroup.userData.id) hitGroup = hitGroup.parent;
             if (hitGroup.userData.id) {
                 const tid = hitGroup.userData.id;
-                // Trefferzone über die Höhe des Einschlags über den Füßen (Kopf/Brust/Bauch/Beine)
-                const rel = nearestPlayerHit.point.y - hitGroup.position.y;
-                const part = rel > 1.45 ? 'head' : rel > 1.0 ? 'chest' : rel > 0.6 ? 'stomach' : 'legs';
+                // Trefferzone (Kopf/Brust/Bauch/Beine): Kopftreffer zählt nur die gemeinsame
+                // Kopfkugel; Helm, Kappe und Kapuze sind größer und dürfen kein leichteres Ziel sein.
+                const part = playerHitPart(raycaster, hitGroup, nearestPlayerHit.point);
                 const rank = { legs: 0, stomach: 1, chest: 2, head: 3 };
                 const rec = hitsByTarget[tid] || (hitsByTarget[tid] = { n: 0, part: 'legs' });
                 rec.n++;

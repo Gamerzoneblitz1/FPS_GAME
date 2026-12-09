@@ -81,7 +81,7 @@ export function createPreview(canvas) {
             else applySkin(charMesh, skinId);
             // Bei jedem Öffnen neu ausrichten; setObject zentriert über den Wrap, damit die
             // Idle-Animation den Versatz nicht als Laufbewegung deutet und den Rücken zeigt.
-            charMesh.rotation.set(0, Math.PI, 0);              // Soldat schaut sonst nach -Z
+            charMesh.rotation.set(0, Math.PI - 0.22, 0);       // leichte 3/4-Ansicht zeigt Helm, Brust und Rucksack-Tiefe
             resetPlayerIdle(charMesh);
             yaw = 0;
             pivot.rotation.set(0, 0, 0);

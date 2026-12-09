@@ -170,6 +170,17 @@ function fist(mirror = false, { arm = null, pal = PREVIEW_PALETTE } = {}) {
     // dunkler Daumennagel auf der Kuppe: unterscheidet den Daumen auch klein von den hellen Knöchelpolstern
     add(0.007, 0.010, 0.002, pal.cuff, tC[0], tC[1] + 0.002, 0.0428, { edge: null });
 
+    // Unsichtbare Landmarken für die Pose-Prüfung am Spielermodell: Daumen- und Zeigefinger-
+    // Spitze in Handkoordinaten. Sie kosten keine Draw-Calls und werden mit der Hand geklont.
+    const thumbTip = new THREE.Object3D();
+    thumbTip.name = 'thumbTip';
+    thumbTip.position.set(-0.052 * s, 0.026, 0.030);
+    h.add(thumbTip);
+    const indexTip = new THREE.Object3D();
+    indexTip.name = 'indexTip';
+    indexTip.position.set(-0.0342 * s, 0.018, 0.0105);
+    h.add(indexTip);
+
     // Keine Manschette in der Vorschau: die Hand endet am Handgelenk, in der Ego-Ansicht übernimmt
     // der Unterarm die Stulpe.
     if (arm) addArm(h, arm, pal, mirror);

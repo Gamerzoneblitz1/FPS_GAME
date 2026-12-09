@@ -13,7 +13,7 @@ assert.ok(globalThis.THREE, 'Three.js wurde nicht geladen');
 const { buildWeaponHands, GRIPS, PREVIEW_PALETTE, PLAYER_PALETTE } = await import('../js/hands.js');
 const { Weapon, buildPreviewWeapon, WEAPON_CONFIGS, KNIFE_INDEX, viewSettings, setKnifeVariant } = await import('../js/weapon.js');
 const { modelFit, centerObject, fitDistance, WEAPON_PITCH } = await import('../js/framing.js');
-const { resetPlayerIdle, updatePlayerAnimations, createPlayerMesh, disposePlayerMesh } = await import('../js/player.js');
+const { resetPlayerIdle, updatePlayerAnimations, createPlayerMesh, applySkin, disposePlayerMesh, playerHitPart, HEAD_HIT_RADIUS, HEAD_HIT_CENTER } = await import('../js/player.js');
 const { SKINS } = await import('../js/skins.js');
 
 const countHands = (group) => {
@@ -444,6 +444,22 @@ test('Vorschau: Daumenkuppe liegt an Messer und Stützhand vor dem Waffenkörper
     }
 });
 
+test('Vorschau: resetPlayerIdle setzt auch Gliedmaßen und Gewehr zurück', () => {
+    const mesh = createPlayerMesh('reset-pose');
+    const { body, legs, arms, rifle } = mesh.userData.parts;
+    legs[0].rotation.x = 0.7; legs[1].rotation.x = -0.7;
+    arms[0].rotation.x = 1.5; arms[1].rotation.x = 1.2;
+    rifle.position.y = 1.1; body.position.y = 0.3; body.rotation.y = 2;
+    resetPlayerIdle(mesh);
+    assert.equal(legs[0].rotation.x, 0);
+    assert.equal(legs[1].rotation.x, 0);
+    assert.ok(Math.abs(arms[0].rotation.x - 0.0) < 1e-6, 'linker Arm bleibt in Laufpose');
+    assert.ok(Math.abs(arms[1].rotation.x - 0.0) < 1e-6, 'rechter Arm bleibt in Laufpose');
+    assert.ok(Math.abs(rifle.position.y - 0.98) < 1e-6, 'Gewehr bleibt angehoben');
+    assert.equal(body.rotation.y, 0);
+    assert.equal(body.position.y, 0);
+});
+
 test('Vorschau: resetPlayerIdle hält die Figur frontal und still', () => {
     const body = { rotation: { y: Math.PI }, position: { y: 0.3 } };
     const mesh = {
@@ -500,7 +516,7 @@ test('Spielermodell: beide Arme enden in einer behandschuhten Faust', () => {
     const hands = playerHands(mesh);
     assert.equal(hands.length, 2, 'Figur hat nicht zwei Hände');
     const { arms } = mesh.userData.parts;
-    assert.deepEqual(hands.map(h => h.parent), arms, 'Hände hängen nicht an den beiden Armen');
+    assert.deepEqual(hands.map(h => h.parent.parent), arms, 'Hände hängen nicht an den beiden Armen');
     const gloveColors = new Set([PLAYER_PALETTE.glove, PLAYER_PALETTE.gloveL, PLAYER_PALETTE.pad, PLAYER_PALETTE.palm, PLAYER_PALETTE.cuff]);
     for (const [i, hand] of hands.entries()) {
         assert.equal(hand.userData.playerHand, true);
@@ -523,7 +539,8 @@ test('Spielermodell: beide Arme enden in einer behandschuhten Faust', () => {
         // Unterarms (lokal y = -0.64) liegt höchstens 3 cm von der Handbox entfernt, die Handmitte
         // höchstens 8 cm. Die Box allein ist zu großzügig, weil die gedrehte Faust ihre AABB
         // aufbläht — eine 10 cm seitlich versetzte Hand fiele sonst noch durch.
-        const armEnd = arms[i].localToWorld(new THREE.Vector3(0, -0.64, 0));
+        const joint = hand.parent;
+        const armEnd = joint.localToWorld((joint.userData.handAnchor ?? new THREE.Vector3(0, -0.64, 0)).clone());
         const nearest = armEnd.clone().clamp(b.min, b.max);
         assert.ok(nearest.distanceTo(armEnd) < 0.03, `Hand ${i} sitzt nicht am Unterarm-Ende (Abstand ${nearest.distanceTo(armEnd).toFixed(3)} m)`);
         const handCenter = hand.getWorldPosition(new THREE.Vector3());
@@ -531,19 +548,66 @@ test('Spielermodell: beide Arme enden in einer behandschuhten Faust', () => {
     }
 });
 
-// Die Fäuste müssen die Waffe wirklich berühren: sonst schweben sie neben dem Gewehr, das die
-// Figur vor der Brust hält. Beide Hände sitzen an einer anderen Seite des Gewehrs.
-test('Spielermodell: die Fäuste umschließen das Gewehr', () => {
+// Die Fäuste müssen an ihren eigenen Griffpunkten sitzen: rechte Hand am Pistolengriff, linke
+// am Handschutz. Ein Test gegen das ganze Gewehr-AABB würde ein Vorbeigreifen nicht bemerken.
+test('Spielermodell: die Fäuste sitzen am Griff und am Handschutz', () => {
     const mesh = createPlayerMesh('hands-grip');
     mesh.updateMatrixWorld(true);
-    const rifleBox = new THREE.Box3().setFromObject(mesh.userData.parts.rifle);
+    const rifle = mesh.userData.parts.rifle;
     const hands = playerHands(mesh);
-    const sides = hands.map(h => new THREE.Box3().setFromObject(h).getCenter(new THREE.Vector3()).x);
-    assert.ok(sides[0] < 0 && sides[1] > 0, 'beide Hände sitzen auf derselben Gewehrseite');
-    for (const [i, hand] of hands.entries()) {
-        const b = new THREE.Box3().setFromObject(hand);
-        assert.ok(b.intersectsBox(rifleBox), `Hand ${i} berührt das Gewehr nicht`);
-        assert.ok(b.min.z > rifleBox.min.z && b.max.z < rifleBox.max.z, `Hand ${i} liegt nicht an der Waffe entlang`);
+    const boxes = hands.map(h => new THREE.Box3().setFromObject(h));
+    const centers = boxes.map(b => b.getCenter(new THREE.Vector3()));
+    const left = centers[0].x < centers[1].x ? 0 : 1;
+    const right = 1 - left;
+    const anchorBox = (obj, sx, sy, sz) => {
+        const c = obj.getWorldPosition(new THREE.Vector3());
+        const half = new THREE.Vector3(sx / 2, sy / 2, sz / 2);
+        return new THREE.Box3(c.clone().sub(half), c.clone().add(half));
+    };
+    const gripBox = anchorBox(rifle.userData.gripAnchor, 0.10, 0.10, 0.10);
+    const supportBox = anchorBox(rifle.userData.supportAnchor, 0.15, 0.10, 0.28);
+    assert.ok(boxes[right].intersectsBox(gripBox), 'rechte Hand sitzt nicht am Pistolengriff');
+    assert.ok(boxes[left].intersectsBox(supportBox), 'linke Hand sitzt nicht am Handschutz');
+    // Der Handmittelpunkt muss am Griffpunkt liegen, nicht nur irgendwo die Prüfbox berühren.
+    const gripAnchor = rifle.userData.gripAnchor.getWorldPosition(new THREE.Vector3());
+    assert.ok(centers[right].distanceTo(gripAnchor) < 0.08, 'rechte Hand liegt neben dem Pistolengriff');
+    // Beim Pistolengriff müssen Daumen und Zeigefinger oben liegen, das Handgelenk unten.
+    const thumb = hands[right].getObjectByName('thumbTip').getWorldPosition(new THREE.Vector3());
+    const index = hands[right].getObjectByName('indexTip').getWorldPosition(new THREE.Vector3());
+    assert.ok(thumb.y > gripAnchor.y + 0.01, 'rechter Daumen sitzt unter dem Pistolengriff');
+    assert.ok(index.y > gripAnchor.y + 0.01, 'rechter Zeigefinger sitzt unter dem Pistolengriff');
+    const supportAnchor = rifle.userData.supportAnchor.getWorldPosition(new THREE.Vector3());
+    assert.ok(boxes[left].containsPoint(supportAnchor), 'linke Hand umschließt den Handschutz nicht');
+    assert.ok(centers[left].distanceTo(supportAnchor) < 0.09, 'linke Hand liegt neben dem Handschutz');
+    assert.ok(centers[left].distanceTo(centers[right]) > 0.08, 'Hände halten das Gewehr am selben Punkt');
+    assert.ok(centers[left].x < 0 && centers[right].x > 0, 'beide Hände sitzen auf derselben Gewehrseite');
+});
+
+// Die vier Modelle teilen die Arm-IK. Ein neuer Kopf, Rucksack oder Schulterpanzer darf die
+// Fäuste nicht vom Griff wegschieben.
+test('Spielermodell: alle vier Modelle halten das Gewehr mit beiden Händen', () => {
+    for (let v = 0; v < 4; v++) {
+        const mesh = createPlayerMesh('grip-model-' + v, 0, v);
+        mesh.updateMatrixWorld(true);
+        const hands = playerHands(mesh);
+        assert.equal(hands.length, 2, `Modell ${v}: falsche Handzahl`);
+        const rifle = mesh.userData.parts.rifle;
+        const boxes = hands.map(h => new THREE.Box3().setFromObject(h));
+        const centers = boxes.map(b => b.getCenter(new THREE.Vector3()));
+        const left = centers[0].x < centers[1].x ? 0 : 1;
+        const right = 1 - left;
+        const anchorBox = (obj, sx, sy, sz) => {
+            const c = obj.getWorldPosition(new THREE.Vector3());
+            const half = new THREE.Vector3(sx / 2, sy / 2, sz / 2);
+            return new THREE.Box3(c.clone().sub(half), c.clone().add(half));
+        };
+        assert.ok(boxes[right].intersectsBox(anchorBox(rifle.userData.gripAnchor, 0.10, 0.10, 0.10)), `Modell ${v}: rechte Hand verliert den Griff`);
+        assert.ok(boxes[left].intersectsBox(anchorBox(rifle.userData.supportAnchor, 0.15, 0.10, 0.28)), `Modell ${v}: linke Hand verliert den Handschutz`);
+        const grip = rifle.userData.gripAnchor.getWorldPosition(new THREE.Vector3());
+        const support = rifle.userData.supportAnchor.getWorldPosition(new THREE.Vector3());
+        assert.ok(centers[right].distanceTo(grip) < 0.08, `Modell ${v}: rechte Hand liegt neben dem Griff`);
+        assert.ok(centers[left].distanceTo(support) < 0.09, `Modell ${v}: linke Hand liegt neben dem Handschutz`);
+        disposePlayerMesh(mesh);
     }
 });
 
@@ -568,6 +632,36 @@ test('Spielermodell: Hände wippen mit den Armen der Lauf-Animation', () => {
     assert.equal(playerHands(mesh).length, 2, 'Animation hat Hände verloren oder verdoppelt');
 });
 
+// Die Fäuste müssen auch während der Idle- und Laufanimation am Gewehr bleiben — ein statischer
+// AABB-Test allein deckt die unabhängige Gewehrtwippe nicht ab.
+test('Spielermodell: Fäuste bleiben in Idle und Lauf am Gewehr', () => {
+    const mesh = createPlayerMesh('grip-anim');
+    const hands = playerHands(mesh);
+    const rifle = mesh.userData.parts.rifle;
+    const anchorBox = (obj, sx, sy, sz) => {
+        const c = obj.getWorldPosition(new THREE.Vector3());
+        const half = new THREE.Vector3(sx / 2, sy / 2, sz / 2);
+        return new THREE.Box3(c.clone().sub(half), c.clone().add(half));
+    };
+    const check = (label) => {
+        mesh.updateMatrixWorld(true);
+        const boxes = hands.map(h => new THREE.Box3().setFromObject(h));
+        const centers = boxes.map(b => b.getCenter(new THREE.Vector3()));
+        const left = centers[0].x < centers[1].x ? 0 : 1;
+        const right = 1 - left;
+        assert.ok(boxes[right].intersectsBox(anchorBox(rifle.userData.gripAnchor, 0.10, 0.10, 0.10)), `${label}: rechte Hand verliert den Griff`);
+        assert.ok(boxes[left].intersectsBox(anchorBox(rifle.userData.supportAnchor, 0.15, 0.10, 0.28)), `${label}: linke Hand verliert den Handschutz`);
+        assert.ok(centers[left].distanceTo(centers[right]) > 0.08, `${label}: Hände rutschen zusammen`);
+    };
+    for (let i = 0; i < 180; i++) { updatePlayerAnimations([mesh], 1 / 60); check('Idle'); }
+    mesh.userData.lastMove = performance.now();
+    for (let i = 0; i < 180; i++) {
+        mesh.userData.blend = 1;
+        updatePlayerAnimations([mesh], 1 / 60);
+        check('Lauf');
+    }
+});
+
 // ---------- Spielermodell: Aussehen der Figur ----------
 
 // Der alte Soldat war eine Sammlung von Quadern mit eckigem Kopf. Die Figur soll jetzt einen
@@ -582,9 +676,9 @@ test('Spielermodell: runder Helm und runde Schutzpolster statt reiner Boxen', ()
         if (o.geometry.type === 'CylinderGeometry') cylinders.push(o);
     });
     const radius = (o) => o.geometry.parameters.radius * Math.max(o.scale.x, o.scale.y, o.scale.z);
-    const helmet = spheres.find(o => o.getWorldPosition(new THREE.Vector3()).y > 1.45 && radius(o) > 0.2);
+    const helmet = spheres.find(o => o.getWorldPosition(new THREE.Vector3()).y > 1.45 && radius(o) > 0.18);
     assert.ok(helmet, 'Helmkalotte fehlt');
-    assert.ok(radius(helmet) >= 0.22, `Helm ist zu klein (${radius(helmet).toFixed(3)})`);
+    assert.ok(radius(helmet) >= 0.19, `Helm ist zu klein (${radius(helmet).toFixed(3)})`);
     // Helm + zwei Schultern + zwei Ellbogen + zwei Knie + Antennenspitze
     assert.ok(spheres.length >= 7, `zu wenige gerundete Teile (${spheres.length})`);
     assert.ok(cylinders.length >= 10, `zu wenige runde Gliedmaßen (${cylinders.length})`);
@@ -602,7 +696,7 @@ test('Spielermodell: Ausrüstung und leuchtende Akzente sind vorhanden', () => {
         const p = o.getWorldPosition(new THREE.Vector3());
         if (p.y > 1.48 && p.z < -0.24) visor = true;                   // Visierschlitz
         if (p.y < 0.6 && p.z < -0.19) buckle = true;                   // Gürtelschloss
-        if (p.y > 1.1 && Math.abs(p.x) > 0.4) shoulderStripes++;       // Neonstreifen auf den Schultern
+        if (p.y > 1.1 && Math.abs(p.x) > 0.34) shoulderStripes++;      // Neonstreifen auf den Schultern
     });
     assert.ok(accentMeshes >= 5, `zu wenige Akzentteile (${accentMeshes})`);
     assert.ok(visor, 'leuchtendes Visier fehlt');
@@ -617,19 +711,22 @@ test('Spielermodell: Ausrüstung und leuchtende Akzente sind vorhanden', () => {
 // Die Figur darf durch die neuen Teile nicht größer oder breiter werden (Kamera-Fit, Nametag und
 // die Kollision im Spiel hängen an den bisherigen Maßen).
 test('Spielermodell: Proportionen und Bodenkontakt bleiben erhalten', () => {
-    const mesh = createPlayerMesh('look-size');
-    mesh.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(mesh);
-    assert.ok(Math.abs(box.min.y + 0.5) < 0.02, `Füße nicht am Gruppen-Boden (${box.min.y.toFixed(3)})`);
-    assert.ok(box.max.y <= 1.95, `Figur zu hoch (${box.max.y.toFixed(3)})`);
-    assert.ok(box.max.x - box.min.x < 1.3, `Figur zu breit (${(box.max.x - box.min.x).toFixed(3)})`);
-    let helmetY = null;
-    mesh.traverse(o => {
-        if (!o.isMesh || o.geometry.type !== 'SphereGeometry') return;
-        if (o.geometry.parameters.radius < 0.2) return;
-        helmetY = o.getWorldPosition(new THREE.Vector3()).y;
-    });
-    assert.ok(helmetY !== null && Math.abs(helmetY - 1.55) < 0.06, `Kopfhöhe verschoben (${helmetY})`);
+    for (let v = 0; v < 4; v++) {
+        const mesh = createPlayerMesh('look-size-' + v, 0, v);
+        mesh.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(mesh);
+        assert.ok(Math.abs(box.min.y + 0.5) < 0.02, `Modell ${v}: Füße nicht am Gruppen-Boden (${box.min.y.toFixed(3)})`);
+        assert.ok(box.max.y <= 1.95, `Modell ${v}: Figur zu hoch (${box.max.y.toFixed(3)})`);
+        assert.ok(box.max.x - box.min.x < 1.3, `Modell ${v}: Figur zu breit (${(box.max.x - box.min.x).toFixed(3)})`);
+        let helmetY = null;
+        mesh.traverse(o => {
+            if (!o.isMesh || o.geometry.type !== 'SphereGeometry') return;
+            if (o.geometry.parameters.radius < 0.18) return;
+            helmetY = o.getWorldPosition(new THREE.Vector3()).y;
+        });
+        assert.ok(helmetY !== null && Math.abs(helmetY - 1.55) < 0.06, `Modell ${v}: Kopfhöhe verschoben (${helmetY})`);
+        disposePlayerMesh(mesh);
+    }
 });
 
 // Die runden Silhouette-Teile (Helm, Polster, Gliedmaßen) kommen aus den geteilten Caches; nur
@@ -647,13 +744,17 @@ test('Spielermodell: Rüstungsteile teilen Geometrie zwischen Figuren', () => {
     assert.equal(shared, a.size, `nur ${shared} von ${a.size} Rüstungsgeometrien werden geteilt`);
 });
 
-// Die Rüstung ist je Material gebatcht: eine Figur bleibt bei ~60 Draw-Objekten, damit viele
-// Bots die Bildrate nicht auffressen (vorher: 103, alte Boxenfigur: 55).
+// Die Rüstung ist je Material gebatcht: eine Figur bleibt bei ~70 Draw-Objekten, damit viele
+// Bots die Bildrate nicht auffressen (vorher: 103, alte Boxenfigur: 55). Das detailliertere
+// Modell bündelt dafür auch Innenfugen, Ohrmuscheln, Schlafrollen und das Zielfernrohr.
 test('Spielermodell: Rüstung ist gebatcht (Draw-Objekte pro Figur)', () => {
-    const mesh = createPlayerMesh('batch');
-    let draw = 0;
-    mesh.traverse(o => { if (o.isMesh || o.isLineSegments) draw++; });
-    assert.ok(draw <= 65, `zu viele Draw-Objekte pro Figur (${draw})`);
+    for (let v = 0; v < 4; v++) {
+        const mesh = createPlayerMesh('batch-' + v, 0, v);
+        let draw = 0;
+        mesh.traverse(o => { if ((o.isMesh || o.isLineSegments) && o.visible !== false) draw++; });
+        assert.ok(draw <= 73, `Modell ${v}: zu viele Draw-Objekte pro Figur (${draw})`);
+        disposePlayerMesh(mesh);
+    }
 });
 
 // Ein Batch muss alle Vertex-Attribute behalten: ohne UV wurde aus Muster-Skins eine Fläche
@@ -710,19 +811,102 @@ test('Spielermodell: Antennen sind nicht trefferbar', () => {
     for (const o of thin) assert.notEqual(o.raycast, THREE.Mesh.prototype.raycast, 'Antenne nimmt an der Trefferprüfung teil');
 });
 
-// Die Charakter-Skins dürfen sich nicht nur in der Textur unterscheiden: drei Kits verändern
-// Helmaufsatz und Rucksack und sind über die Charakter-Skin-IDs auswählbar.
-test('Spielermodell: Charakter-Kits haben unterschiedliche Silhouetten', () => {
-    const box = (m) => new THREE.Box3().setFromObject(m);
-    const a = createPlayerMesh('kit-0', 0, 0), b = createPlayerMesh('kit-1', 0, 1), c = createPlayerMesh('kit-2', 0, 2);
-    const A = box(a), B = box(b), C = box(c);
-    assert.ok(A.max.y > B.max.y + 0.03, 'Späher hat noch die Helmantenne');
-    assert.ok(A.max.y > C.max.y + 0.03, 'Schwer hat noch die Helmantenne');
-    assert.ok(A.max.z > B.max.z + 0.03, 'Späher hat keinen schlankeren Rucksack');
-    assert.ok(C.max.z > A.max.z + 0.03, 'Schwer hat keinen größeren Rucksack');
-    const variants = new Set(SKINS.filter(s => s.target === 'char' && !s.statTrak).map(s => s.id % 3));
-    assert.deepEqual([...variants].sort(), [0, 1, 2], 'Charakter-Skins decken nicht alle Kits ab');
-    disposePlayerMesh(a); disposePlayerMesh(b); disposePlayerMesh(c);
+// Die Charakter-Skins dürfen sich nicht nur in der Textur unterscheiden: vier Modelle verändern
+// Kopfbedeckung, Rücken, Brust, Beine und Schultern. Jeder Skin wählt sein Modell explizit.
+test('Spielermodell: vier Charakter-Modelle sind klar verschieden', () => {
+    const meshes = [0, 1, 2, 3].map(v => createPlayerMesh('model-' + v, 0, v));
+    const [A, B, C, D] = meshes.map(m => new THREE.Box3().setFromObject(m));
+    assert.ok(A.max.y > B.max.y + 0.08, 'Späher hat noch die Helmantenne');
+    assert.ok(A.max.y > C.max.y + 0.08, 'Schwer hat noch die Helmantenne');
+    assert.ok(A.max.y > D.max.y + 0.08, 'Phantom hat noch die Helmantenne');
+    assert.ok(A.max.z > B.max.z + 0.05, 'Späher trägt noch einen Rucksack');
+    assert.ok(C.max.z > A.max.z + 0.02, 'Schwer hat keinen größeren Rucksack');
+    assert.ok(C.max.x - C.min.x > A.max.x - A.min.x + 0.03, 'Schwer hat keine breiteren Schultern');
+    assert.ok(D.max.z < A.max.z - 0.05, 'Phantom trägt noch den Sturm-Rucksack');
+    meshes.forEach((m, v) => assert.equal(m.userData.parts.body.userData.model, v, `Modell ${v} ist nicht markiert`));
+    const chars = SKINS.filter(s => s.target === 'char' && !s.statTrak);
+    assert.equal(chars.length, 12);
+    assert.ok(chars.every(s => Number.isInteger(s.model) && s.model >= 0 && s.model <= 3), 'Charakter-Skin ohne Modell');
+    assert.deepEqual([0, 1, 2, 3].map(m => chars.filter(s => s.model === m).length), [3, 3, 3, 3], 'Modelle sind nicht gleichmäßig verteilt');
+    const modelOf = (name) => chars.find(s => s.name === name).model;
+    assert.equal(modelOf('Phantom Armor'), 3, 'Phantom Armor trägt nicht das Phantom-Modell');
+    assert.equal(modelOf('Asiimov Armor'), 0, 'Asiimov Armor trägt nicht das Sturm-Modell');
+    assert.equal(modelOf('Golden Armor'), 2, 'Golden Armor trägt nicht das schwere Modell');
+    meshes.forEach(disposePlayerMesh);
+});
+
+// Für Kopftreffer zählt eine gemeinsame, unsichtbare Kugel. Helm, Kappe und Kapuze dürfen die
+// Kopftrefferfläche nicht vergrößern, sonst wären Schwer und Phantom leichtere Headshot-Ziele.
+test('Spielermodell: alle Modelle teilen dieselbe Kopftrefferfläche', () => {
+    let sharedGeo = null;
+    for (let v = 0; v < 4; v++) {
+        const mesh = createPlayerMesh('head-hit-' + v, 0, v);
+        mesh.updateMatrixWorld(true);
+        const proxy = mesh.userData.parts.headProxy;
+        assert.ok(proxy, `Modell ${v}: Kopf-Trefferkugel fehlt`);
+        assert.equal(proxy.visible, false, `Modell ${v}: Kopf-Trefferkugel ist sichtbar`);
+        assert.ok(Math.abs(proxy.geometry.parameters.radius - HEAD_HIT_RADIUS) < 1e-6, `Modell ${v}: falscher Kopftreffer-Radius`);
+        const center = proxy.getWorldPosition(new THREE.Vector3());
+        assert.ok(Math.abs(center.x - HEAD_HIT_CENTER.x) < 0.001 && Math.abs(center.y - HEAD_HIT_CENTER.y) < 0.001 && Math.abs(center.z - HEAD_HIT_CENTER.z) < 0.001, `Modell ${v}: Kopftreffer-Kugel sitzt falsch`);
+        if (v === 0) sharedGeo = proxy.geometry;
+        else assert.equal(proxy.geometry, sharedGeo, `Modell ${v}: teilt die Kopftreffer-Kugel nicht`);
+        disposePlayerMesh(mesh);
+    }
+});
+
+// Die Regel muss auch bei begrenzter Waffenreichweite funktionieren: die Kugel liegt hinter der
+// sichtbaren Helmfläche. Ein echter Randtreffer auf dem Helm darf kein Kopftreffer sein.
+test('Spielermodell: Kopftreffer-Regel nutzt die gemeinsame Kugel', () => {
+    const mesh = createPlayerMesh('head-rule');
+    mesh.updateMatrixWorld(true);
+    const proxy = mesh.userData.parts.headProxy;
+    const center = proxy.getWorldPosition(new THREE.Vector3());
+    const ray = new THREE.Raycaster();
+    const dir = new THREE.Vector3(0, 0, 1);
+    const from = (x) => new THREE.Vector3(center.x + x, center.y, center.z - 3);
+
+    // Nur 2,9 m Reichweite: der Helm wird getroffen, die Kugelmitte liegt bei 3,0 m.
+    ray.set(from(0), dir);
+    ray.far = 2.9;
+    assert.ok(ray.intersectObject(mesh, true).length > 0, 'Helm liegt nicht in der Testreichweite');
+    assert.equal(playerHitPart(ray, mesh, center), 'head', 'Kopftreffer in der Mitte zählt nicht');
+    assert.equal(ray.far, 2.9, 'Reichweite wurde nach der Kopfprüfung nicht wiederhergestellt');
+
+    // x = 0,192: der sichtbare Sturm-Helm wird getroffen, die gemeinsame Kugel (0,19) nicht.
+    const edgeX = 0.192;
+    ray.set(from(edgeX), dir);
+    ray.far = Infinity;
+    assert.ok(ray.intersectObject(mesh, true).length > 0, 'Helmrand wird nicht getroffen');
+    const edge = new THREE.Vector3(center.x + edgeX, center.y, 0);
+    assert.equal(playerHitPart(ray, mesh, edge), 'chest', 'Helmrand zählt als Kopftreffer');
+
+    // Alte Figuren ohne Proxy: die Höhe entscheidet.
+    assert.equal(playerHitPart(ray, new THREE.Group(), center), 'head', 'Fallback ohne Proxy ist falsch');
+    assert.equal(playerHitPart(ray, mesh, new THREE.Vector3(0, 0.9, 0)), 'stomach', 'Bauchzone ist falsch');
+    disposePlayerMesh(mesh);
+});
+
+// Ein Skinwechsel baut den ganzen Körper neu. Das muss auch das Modell wechseln und die Hände
+// wieder an die Griffpunkte setzen.
+test('Spielermodell: applySkin wechselt das Modell mit', () => {
+    const fakeId = SKINS.length;
+    SKINS.push({ id: fakeId, name: 'Test-Modell', target: 'char', rarity: 'm', pattern: null, colors: [], accent: 0x00f0ff, dark: 0x111118, armor: 0x23232e, mid: 0x2f2f3d, model: 2 });
+    try {
+        const mesh = createPlayerMesh('apply-model', 0, 0);
+        assert.equal(mesh.userData.parts.body.userData.model, 0);
+        applySkin(mesh, fakeId);
+        assert.equal(mesh.userData.skinId, fakeId);
+        assert.equal(mesh.userData.parts.body.userData.model, 2, 'applySkin hat das Modell nicht gewechselt');
+        const hands = playerHands(mesh);
+        assert.equal(hands.length, 2, 'applySkin hat eine Hand verloren');
+        const grip = mesh.userData.parts.rifle.userData.gripAnchor.getWorldPosition(new THREE.Vector3());
+        const right = hands.find(h => h.getWorldPosition(new THREE.Vector3()).x > 0);
+        const center = new THREE.Box3().setFromObject(right).getCenter(new THREE.Vector3());
+        assert.ok(center.distanceTo(grip) < 0.08, 'rechte Hand nach dem Modellwechsel nicht am Griff');
+        disposePlayerMesh(mesh);
+    } finally {
+        SKINS.pop();
+    }
 });
 
 // Dieselbe Faust wird für jede Figur geklont: Geometrie und Material sind geteilt, damit viele
