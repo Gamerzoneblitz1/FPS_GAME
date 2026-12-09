@@ -18,11 +18,16 @@ const MODE_ORDER = ['dm', 'bomb', 'rescue'];
 const RARITY_RANK = Object.fromEntries(RARITIES.map((r, i) => [r.key, i]));
 const MAP_ART = {
     italy: 'img/menu/map-italy.jpg',
-    foundry: 'img/menu/map-foundry.jpg', terminal: 'img/menu/map-terminal.jpg'
+    foundry: 'img/menu/map-foundry.jpg', terminal: 'img/menu/map-terminal.jpg',
+    dust2: 'img/menu/map-dust2.jpg', vertigo: 'img/menu/map-vertigo.jpg', arid: 'img/menu/map-arid.jpg'
 };
 const FALLBACK_MAPS = [
     { id: 'italy', name: 'Italy', modes: ['dm'] },
-    { id: 'foundry', name: 'Foundry', modes: ['dm'] }
+    { id: 'foundry', name: 'Foundry', modes: ['dm'] },
+    { id: 'terminal', name: 'Terminal', modes: ['dm'] },
+    { id: 'dust2', name: 'Dust2', modes: ['dm', 'bomb'] },
+    { id: 'vertigo', name: 'Vertigo', modes: ['dm', 'bomb'] },
+    { id: 'arid', name: 'Arid', modes: ['dm', 'bomb'] }
 ];
 
 const targetName = (target) => target === 'char' ? 'Soldat' : (WEAPON_CONFIGS[target] ? WEAPON_CONFIGS[target].name : 'Waffe');

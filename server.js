@@ -901,7 +901,9 @@ function teamSpawnPos(p) {                       // Füße-Position an der Basis
 }
 const alive = (p) => p && !p.dead;
 const teamAlive = (team) => Object.values(players).filter(p => p.team === team && alive(p));
-const near = (p, q, r) => Math.hypot(p.x - q.x, p.z - q.z) <= r && Math.abs(p.y - q.y) < 3;
+// Höhe zählt: Bombenplätze und Geiseln dürfen nicht durch die Decke bedient werden.
+// 0,8 m lässt normale Bodenkanten zu, aber kein Pflanzen/Entschärfen von der Etage darunter.
+const near = (p, q, r) => Math.hypot(p.x - q.x, p.z - q.z) <= r && Math.abs(p.y - q.y) < 0.8;
 
 function modeStatePayload() {
     const now = Date.now();

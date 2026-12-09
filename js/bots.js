@@ -225,11 +225,52 @@ export function createBotHost(api) {
         }
         return out;
     }
-    // Kartenvermessung für Bombplant/Rettung: T-Basis und CT-Basis weit auseinander, 2 Plätze dazwischen, 2 Geiseln bei T
+    // Kartenvermessung für Bombplant/Rettung: T-Basis und CT-Basis weit auseinander, 2 Plätze dazwischen, 2 Geiseln bei T.
+    // Karten mit "bombLayout" in maps/index.json liefern die exakten Basen, A/B-Plätze und Teams-Spawns.
+    // Diese Punkte werden trotzdem gegen Boden und Kollision geprüft; bei Fehlern greift die Vermessung.
     function computeLayout() {
         if (!nav.ready) return null;
         const usable = nav.nodes.filter(n => nodeClear(n));
         if (usable.length < 8) return null;
+        const pt = (n) => ({ x: +n.x.toFixed(2), y: +n.y.toFixed(2), z: +n.z.toFixed(2) });
+        const snap = (p, r) => {
+            if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return null;
+            const y = snapToFloor(p.x, p.y, p.z);
+            if (y === null || Math.abs(y - p.y) > 1.6) return null;
+            const n = { x: p.x, y, z: p.z };
+            return nodeClear(n, r) ? n : null;
+        };
+        const raw = api.bombLayout ? api.bombLayout() : null;
+        if (raw) {
+            const t = snap(raw.t, 0.6), ct = snap(raw.ct, 0.6);
+            const sites = Array.isArray(raw.sites) ? raw.sites.slice(0, 2).map(s => snap(s, 1.1)) : [];
+            const valid = t && ct && sites.length === 2 && sites.every(Boolean)
+                && Math.hypot(t.x - ct.x, t.z - ct.z) >= 30
+                && Math.hypot(sites[0].x - sites[1].x, sites[0].z - sites[1].z) >= 30;
+            if (valid) {
+                const spawns = (list, base) => {
+                    const out = [];
+                    for (const p of (Array.isArray(list) ? list : [])) {
+                        const n = snap(p, 0.6);
+                        if (n && !out.some(o => Math.hypot(o.x - n.x, o.z - n.z) < 1.2)) out.push(pt(n));
+                    }
+                    return out.length >= 2 ? out.slice(0, 12) : spreadAround(base, usable, 8, 9);
+                };
+                const hs = [];
+                for (let i = 0; i < 80 && hs.length < 2; i++) {
+                    const n = nodeNear(t.x, t.z, 16);
+                    if (n && nodeClear(n) && Math.hypot(n.x - t.x, n.z - t.z) >= 4 && hs.every(h => Math.hypot(h.x - n.x, h.z - n.z) >= 4)) hs.push(n);
+                }
+                if (hs.length < 2) hs.push(t);
+                const L = {
+                    t: pt(t), ct: pt(ct), sites: sites.map(pt), hostages: hs.map(pt),
+                    tSpawns: spawns(raw.tSpawns, t), ctSpawns: spawns(raw.ctSpawns, ct)
+                };
+                console.info('[Modus-Layout]', api.mapId(), 'Karte', 'T', L.t, 'CT', L.ct, 'A', L.sites[0], 'B', L.sites[1]);
+                return L;
+            }
+            console.warn('[Modus-Layout] Kartenlayout ungültig, nutze Vermessung:', api.mapId());
+        }
         let pair = null, bd = 0;
         for (let i = 0; i < 160; i++) {
             const a = usable[Math.floor(Math.random() * usable.length)], c = usable[Math.floor(Math.random() * usable.length)];
@@ -251,7 +292,6 @@ export function createBotHost(api) {
             if (n && nodeClear(n) && hyp(n, t) >= 4 && hs.every(h => hyp(h, n) >= 4)) hs.push(n);
         }
         if (hs.length < 2) hs.push(t);
-        const pt = (n) => ({ x: +n.x.toFixed(2), y: +n.y.toFixed(2), z: +n.z.toFixed(2) });
         const L = {
             t: pt(t), ct: pt(ct), sites: [pt(A), pt(B)], hostages: hs.map(pt),
             tSpawns: spreadAround(t, usable, 8, 9), ctSpawns: spreadAround(ct, usable, 8, 9)

@@ -241,6 +241,46 @@ function floorAt(t, x, z, yMin, yMax) {
     return false;
 }
 
+// Alle begehbaren Flächen an (x, z), höchste zuerst.
+function floorsAt(t, x, z) {
+    const out = [];
+    for (const [arr, n] of [[t.floors, t.floorCount], [t.slopes, t.slopeCount]]) {
+        for (let i = 0; i < n; i++) {
+            const y = triYAt(arr, i * 9, x, z);
+            if (y !== null) out.push(y);
+        }
+    }
+    out.sort((a, b) => b - a);
+    return out.filter((y, i) => i === 0 || Math.abs(out[i - 1] - y) > 0.2);
+}
+
+// Grobe Erreichbarkeit auf einem 1-m-Raster. Prüft T→A/B/CT, nicht die Feinheiten der Rampe.
+function reachable(t, from, to) {
+    const startY = floorsAt(t, from.x, from.z).find(y => Math.abs(y - from.y) < 1.6);
+    if (startY === undefined) return false;
+    const key = (x, y, z) => x + '|' + y.toFixed(1) + '|' + z;
+    const q = [[from.x, startY, from.z]];
+    const seen = new Set([key(from.x, startY, from.z)]);
+    for (let head = 0; head < q.length && head < 120000; head++) {
+        const [x, y, z] = q[head];
+        if (Math.hypot(x - to.x, z - to.z) <= 2.2 && Math.abs(y - to.y) <= 1.2) return true;
+        for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+            const nx = x + dx, nz = z + dz;
+            const fs = floorsAt(t, nx, nz);
+            for (const ny of fs) {
+                if (ny < y - 0.85 || ny > y + 0.85 || bodyBlock(t, nx, nz, ny)) continue;
+                // Kopfraum: eine Fläche zwischen Körperunterkante und Kopfhöhe blockiert.
+                if (fs.some(f => f > ny + 0.35 && f < ny + 1.7)) continue;
+                const k = key(nx, ny, nz);
+                if (seen.has(k)) continue;
+                seen.add(k);
+                q.push([nx, ny, nz]);
+            }
+        }
+    }
+    return false;
+}
+
 // Volle Spielerfigur (Radius 0,45 m, Körper 0,35–1,70 m über dem Boden) gegen die Wandboxen.
 function bodyBlock(t, x, z, feetY = 0) {
     const R = 0.45, lo = feetY + 0.35, hi = feetY + 1.7;
@@ -253,16 +293,42 @@ function bodyBlock(t, x, z, feetY = 0) {
     return null;
 }
 
-test('Arena-Spawns stehen frei auf Boden (Foundry und Terminal)', () => {
+test('Arena-Spawns stehen frei auf Boden (alle GLB-Karten)', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb' || !Array.isArray(entry.spawns)) continue;
         const t = loadTable(path.join(ROOT, 'maps', entry.id + '.occluders.json'), entry.id);
         assert.ok(t, 'Tabelle fehlt: ' + entry.id);
-        for (const [x, , z] of entry.spawns) {
-            assert.ok(floorAt(t, x, z, -0.05, 0.1), `${entry.id}: Spawn (${x}, ${z}) hat keinen Boden bei y = 0`);
-            const hit = bodyBlock(t, x, z);
-            assert.equal(hit, null, `${entry.id}: Spawn (${x}, ${z}) steckt in einer Box ${JSON.stringify(hit)}`);
+        for (const [x, y, z] of entry.spawns) {
+            const feet = y - 2;   // Manifest-Spawns sind Augenhöhe (2 m über dem Boden).
+            assert.ok(floorAt(t, x, z, feet - 0.15, feet + 0.15), `${entry.id}: Spawn (${x}, ${y}, ${z}) hat keinen Boden bei y = ${feet}`);
+            const hit = bodyBlock(t, x, z, feet);
+            assert.equal(hit, null, `${entry.id}: Spawn (${x}, ${y}, ${z}) steckt in einer Box ${JSON.stringify(hit)}`);
+        }
+    }
+});
+
+test('Bombplant-Karten: Autoren-Layout steht frei und hält 30 m Abstand', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
+    for (const id of ['dust2', 'vertigo', 'arid']) {
+        const entry = manifest.maps.find(e => e.id === id);
+        assert.ok(entry, 'Karte fehlt: ' + id);
+        assert.ok(entry.modes.includes('bomb'), 'Bombplant fehlt bei ' + id);
+        const L = entry.bombLayout;
+        assert.ok(L && L.t && L.ct && Array.isArray(L.sites) && L.sites.length === 2, 'bombLayout fehlt: ' + id);
+        const t = loadTable(path.join(ROOT, 'maps', id + '.occluders.json'), id);
+        assert.ok(t, 'Tabelle fehlt: ' + id);
+        const points = [L.t, L.ct, ...L.sites, ...(L.tSpawns || []), ...(L.ctSpawns || [])];
+        for (const p of points) {
+            assert.ok(floorAt(t, p.x, p.z, p.y - 0.15, p.y + 0.15), `${id}: kein Boden bei (${p.x}, ${p.y}, ${p.z})`);
+            const hit = bodyBlock(t, p.x, p.z, p.y);
+            assert.equal(hit, null, `${id}: Punkt (${p.x}, ${p.y}, ${p.z}) steckt in einer Box ${JSON.stringify(hit)}`);
+        }
+        assert.ok(Math.hypot(L.t.x - L.ct.x, L.t.z - L.ct.z) >= 30, id + ': T/CT liegen unter 30 m auseinander');
+        assert.ok(Math.hypot(L.sites[0].x - L.sites[1].x, L.sites[0].z - L.sites[1].z) >= 30, id + ': A/B liegen unter 30 m auseinander');
+        assert.ok((L.tSpawns || []).length >= 2 && (L.ctSpawns || []).length >= 2, id + ': Teams-Spawns fehlen');
+        for (const [name, target] of [['A', L.sites[0]], ['B', L.sites[1]], ['CT', L.ct]]) {
+            assert.ok(reachable(t, L.t, target), `${id}: kein Weg von T nach ${name}`);
         }
     }
 });
@@ -490,7 +556,10 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
     const expected = {
         italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
         foundry: { wall: 1077, floor: 10176, slope: 868, total: 1077 },
-        terminal: { wall: 709, floor: 10920, slope: 614, total: 709 }
+        terminal: { wall: 709, floor: 10920, slope: 614, total: 709 },
+        dust2: { wall: 415, floor: 3232, slope: 176, total: 415 },
+        vertigo: { wall: 363, floor: 2824, slope: 68, total: 363 },
+        arid: { wall: 446, floor: 3260, slope: 182, total: 446 }
     };
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;

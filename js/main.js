@@ -114,6 +114,8 @@ function startBotHost() {
         },
         needLayout: () => !!modes && modes.state.mode !== 'dm' && !modes.layout,
         mapId: () => serverMapId,
+        // Autoren-Layout aus maps/index.json: exakte Basen, A/B-Plätze und Teams-Spawns.
+        bombLayout: () => (mapHandle && !mapLoading ? mapHandle.entry.bombLayout || null : null),
         eye: EYE_HEIGHT_STAND,
         collidersNear: (x, z) => collidersNear(x, z),
         groundY: (x, y, z) => {

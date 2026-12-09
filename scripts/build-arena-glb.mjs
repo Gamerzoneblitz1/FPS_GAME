@@ -386,6 +386,58 @@ function texLightFloor() {
     for (let i = 0; i < 16; i++) rect(d, rnd() * SIZE, rnd() * SIZE, 4 + rnd() * 30, 1, [164, 160, 152], 0.14);
     return d;
 }
+function texSand() {
+    const base = [196, 168, 120], rnd = rng(261), d = image(...base);
+    noise(d, 26, rnd);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+        const ripple = Math.sin((y / SIZE) * Math.PI * 2 * 9 + Math.sin((x / SIZE) * Math.PI * 2 * 2) * 1.4);
+        shade(d, x, y, 0.94 + ripple * 0.045);
+    }
+    for (let i = 0; i < 120; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 1 + rnd() * 4, rnd() < 0.5 ? [150, 124, 86] : [224, 200, 154], 0.16);
+    for (let i = 0; i < 18; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 8 + rnd() * 30, [176, 148, 104], 0.04);
+    return d;
+}
+function texSandstone() {
+    const base = [178, 144, 98], rnd = rng(271), d = image(...base);
+    noise(d, 18, rnd);
+    for (let y = 0; y < SIZE; y += 32) {
+        rect(d, 0, y, SIZE, 3, [126, 98, 64], 0.5);
+        rect(d, 0, y + 3, SIZE, 1, [214, 182, 132], 0.2);
+        const off = (y / 32) % 2 ? 24 : 0;
+        for (let x = off; x < SIZE; x += 64) rect(d, x, y, 2, 32, [138, 108, 72], 0.35);
+    }
+    for (let i = 0; i < 22; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 4 + rnd() * 22, rnd() < 0.5 ? [146, 116, 78] : [204, 172, 124], 0.05);
+    scratches(d, rnd, 26, [214, 186, 142], [112, 86, 58]);
+    return d;
+}
+function texAridWall() {
+    const base = [188, 158, 116], rnd = rng(281), d = image(...base);
+    noise(d, 16, rnd);
+    for (let i = 0; i < 34; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 5 + rnd() * 28, rnd() < 0.5 ? [160, 130, 92] : [210, 184, 142], 0.05);
+    for (let i = 0; i < 9; i++) {
+        let x = rnd() * SIZE, y = rnd() * SIZE, ang = Math.PI / 2 + (rnd() - 0.5) * 0.5;
+        for (let s = 0; s < 70; s++) {
+            put(d, x, y, [126, 100, 70], 0.16);
+            x += Math.cos(ang) * 1.2; y += Math.sin(ang) * 1.2;
+            ang += (rnd() - 0.5) * 0.12;
+        }
+    }
+    for (let y = 0; y < SIZE; y += 64) rect(d, 0, y, SIZE, 2, [146, 118, 82], 0.25);
+    return d;
+}
+function texVertigoConcrete() {
+    const base = [154, 154, 148], rnd = rng(291), d = image(...base);
+    noise(d, 14, rnd);
+    for (let x = 0; x < SIZE; x += 64) {
+        rect(d, x, 0, 2, SIZE, [118, 118, 112], 0.35);
+        rect(d, x + 2, 0, 1, SIZE, [190, 190, 182], 0.12);
+    }
+    for (let y = 0; y < SIZE; y += 64) rect(d, 0, y, SIZE, 2, [118, 118, 112], 0.28);
+    for (let i = 0; i < 16; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 6 + rnd() * 30, [104, 104, 100], 0.05);
+    for (let i = 0; i < 10; i++) rect(d, rnd() * SIZE, rnd() * SIZE, 1 + rnd() * 2, 20 + rnd() * 80, [92, 92, 88], 0.08);
+    scratches(d, rnd, 22, [196, 196, 190], [96, 96, 92]);
+    return d;
+}
 
 const TEXTURES = {
     concreteDark: texConcreteDark,
@@ -412,7 +464,11 @@ const TEXTURES = {
     teal: texTeal,
     marble: texMarble,
     blueFloor: texBlueFloor,
-    lightFloor: texLightFloor
+    lightFloor: texLightFloor,
+    sand: texSand,
+    sandstone: texSandstone,
+    aridWall: texAridWall,
+    vertigoConcrete: texVertigoConcrete
 };
 
 // ---------- Geometrie sammeln ----------
@@ -495,12 +551,12 @@ function createBuilder(mats) {
 
     // Rampe: Keil, der von der Fußkante (Höhe 0) zur Oberkante (Höhe h) ansteigt.
     // dir = '+x' | '-x' | '+z' | '-z' (Richtung des Anstiegs), Fuß liegt bei (cx, cz).
-    function ramp(m, cx, cz, width, run, h, dir) {
+    function ramp(m, cx, cz, width, run, h, dir, baseY = 0) {
         const axis = dir[1];
         const sign = dir[0] === '+' ? 1 : -1;
         const lateral = axis === 'x' ? [0, 0, 1] : [1, 0, 0];
         const along = axis === 'x' ? [sign, 0, 0] : [0, 0, sign];
-        const at = (s, t, y) => [cx + lateral[0] * s + along[0] * t, y, cz + lateral[2] * s + along[2] * t];
+        const at = (s, t, y) => [cx + lateral[0] * s + along[0] * t, baseY + y, cz + lateral[2] * s + along[2] * t];
         const w = width / 2;
         const A = at(-w, 0, 0), B = at(w, 0, 0);
         const C = at(-w, run, h), D = at(w, run, h);
@@ -841,6 +897,60 @@ const TERMINAL_MATS = {
     board: { texture: 'board', tile: 3 },
     frame: { color: 0x39414a, tile: 2 },
     red: { color: 0x8e2a22, tile: 2 },
+    stain: { texture: 'stain', tile: 8, transparent: true }
+};
+
+const DUST2_MATS = {
+    floor: { texture: 'sand', tile: 6 },
+    wall: { texture: 'sandstone', tile: 5 },
+    stone: { texture: 'sandstone', tile: 3 },
+    adobe: { texture: 'aridWall', tile: 4 },
+    wood: { texture: 'wood', tile: 1.6 },
+    dark: { texture: 'darkMetal', tile: 2.5 },
+    steel: { texture: 'steel', tile: 3 },
+    rust: { texture: 'rust', tile: 2.5 },
+    glass: { texture: 'glassTerminal', tile: 6 },
+    lamp: { texture: 'lamp', tile: 1.2 },
+    hazard: { texture: 'hazard', tile: 1.2 },
+    foliage: { texture: 'foliage', tile: 1.5 },
+    stain: { texture: 'stain', tile: 8, transparent: true },
+    red: { color: 0x6e241c, tile: 2 },
+    blue: { color: 0x24465e, tile: 2 }
+};
+
+const VERTIGO_MATS = {
+    floor: { texture: 'vertigoConcrete', tile: 5 },
+    floorLight: { texture: 'lightFloor', tile: 4 },
+    wall: { texture: 'plaster', tile: 5 },
+    concrete: { texture: 'vertigoConcrete', tile: 4 },
+    steel: { texture: 'whiteSteel', tile: 3 },
+    dark: { texture: 'darkMetal', tile: 2.5 },
+    glass: { texture: 'glassTerminal', tile: 6 },
+    roof: { texture: 'roof', tile: 3.5 },
+    wood: { texture: 'benchWood', tile: 1.4 },
+    hazard: { texture: 'hazard', tile: 1.2 },
+    grate: { texture: 'grating', tile: 1.2 },
+    lamp: { texture: 'lamp', tile: 1.2 },
+    rubber: { texture: 'rubber', tile: 1.6 },
+    red: { color: 0x7a241e, tile: 2 },
+    stain: { texture: 'stain', tile: 8, transparent: true }
+};
+
+const ARID_MATS = {
+    floor: { texture: 'sand', tile: 6 },
+    wall: { texture: 'aridWall', tile: 4.5 },
+    stone: { texture: 'sandstone', tile: 3 },
+    concrete: { texture: 'lightFloor', tile: 4 },
+    metal: { texture: 'steel', tile: 3 },
+    crate: { texture: 'wood', tile: 1.4 },
+    wood: { texture: 'wood', tile: 1.6 },
+    dark: { texture: 'darkMetal', tile: 2.5 },
+    rust: { texture: 'rust', tile: 2.5 },
+    glass: { texture: 'glassTerminal', tile: 6 },
+    lamp: { texture: 'lamp', tile: 1.2 },
+    hazard: { texture: 'hazard', tile: 1.2 },
+    foliage: { texture: 'foliage', tile: 1.5 },
+    teal: { texture: 'teal', tile: 3 },
     stain: { texture: 'stain', tile: 8, transparent: true }
 };
 
@@ -1663,9 +1773,379 @@ function buildTerminal() {
     return { id: 'terminal', file: 'maps/terminal.glb', parts: b.build() };
 }
 
+// ---------- Karte 3: Dust2 (eigener Blockout nach bekannter Wegeführung) ----------
+// Keine Valve-Dateien: Wände, Kisten und Fahrzeuge sind hier neu gebaut. Die Wege folgen nur
+// dem bekannten Lang/Mitte/B-Tunnel-Raster. Bombenplätze und Basen stehen in maps/index.json.
+function buildDust2() {
+    const b = createBuilder(DUST2_MATS);
+    const wallX = (m, x0, x1, z, h = 5, t = 0.6) => b.box(m, (x0 + x1) / 2, h / 2, z, Math.abs(x1 - x0), h, t);
+    const wallZ = (m, x, z0, z1, h = 5, t = 0.6) => b.box(m, x, h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
+    const crate = (x, z, y = 0, s = 2, m = 'wood') => b.box(m, x, y + s / 2, z, s, s, s);
+    const barrel = (x, z, y = 0) => {
+        b.cyl('rust', x, z, y, y + 1.05, 0.42, 10);
+        b.cyl('dark', x, z, y + 1.05, y + 1.12, 0.44, 10);
+    };
+    const car = (x, z, m = 'red') => {
+        b.box(m, x, 0.55, z, 4.2, 0.7, 2.0);
+        b.box('dark', x, 1.05, z, 2.2, 0.55, 1.8);
+        for (const dx of [-1.4, 1.4]) for (const dz of [-0.95, 0.95]) b.cyl('dark', x + dx, z + dz, 0, 0.55, 0.32, 8);
+    };
+    const palm = (x, z) => {
+        b.cyl('wood', x, z, 0, 4.2, 0.24, 8);
+        b.sphere('foliage', x, 4.6, z, 2.0, 0.7, 2.0, 8, 4);
+    };
+
+    b.floor('floor', 0, 0, 100, 100);
+    // Außenmauern: hoch genug, damit die unsichtbare Karte nicht die einzige Grenze ist.
+    wallX('adobe', -50, 50, -50, 8, 1);
+    wallX('adobe', -50, 50, 50, 8, 1);
+    wallZ('adobe', -50, -50, 50, 8, 1);
+    wallZ('adobe', 50, -50, 50, 8, 1);
+
+    // T-Basis (Süden): drei Ausgänge nach B, Mitte und Long.
+    wallX('adobe', -50, -38, 34);
+    wallX('adobe', -30, -6, 34);
+    wallX('adobe', 6, 30, 34);
+    wallX('adobe', 38, 50, 34);
+    for (const [x0, x1] of [[-38, -30], [-6, 6], [30, 38]]) b.box('stone', (x0 + x1) / 2, 4.6, 34, x1 - x0, 0.8, 0.8);
+    crate(-12, 42); crate(12, 42); crate(14, 38, 0, 2, 'wood');
+    b.box('red', -20, 2.2, 46, 7, 0.18, 4);
+    b.box('blue', 20, 2.2, 46, 7, 0.18, 4);
+    for (const x of [-20, 20]) for (const z of [44, 48]) b.cyl('wood', x, z, 0, 2.2, 0.12, 6);
+    palm(-44, 44); palm(44, 44);
+
+    // Mitte: zwei Wände, Mid Doors, Xbox.
+    wallZ('adobe', -6, -20, 34);
+    wallZ('adobe', 6, 4, 34);
+    wallZ('adobe', 6, -18, 0);
+    wallZ('adobe', 6, -24, -20);
+    wallX('adobe', -6, -2, 2, 5, 0.5);
+    wallX('adobe', 2, 6, 2, 5, 0.5);
+    b.box('stone', 0, 4.5, 2, 4, 0.8, 0.8);
+    crate(3, 8);
+    b.decal('hazard', 0, 2, 3.6, 0.4);
+
+    // Long A: zwei Tore, offener Korridor, Fahrzeug und Kisten.
+    wallZ('adobe', 28, 18, 34);
+    wallZ('adobe', 28, -18, 18);
+    wallZ('adobe', 46, -18, 34);
+    for (const z of [18, 22]) {
+        wallX('adobe', 28, 34, z, 5, 0.5);
+        wallX('adobe', 40, 46, z, 5, 0.5);
+        b.box('stone', 37, 4.5, z, 6, 0.8, 0.8);
+    }
+    crate(32, 28); crate(42, 12);
+    car(42, 6);
+    b.decal('stain', 36, 14, 5, 4);
+
+    // A-Platz (Nordosten) mit Long-Eingang, CT-Eingang und A-Short-Eingang.
+    wallX('adobe', 20, 42, -36, 6, 0.6);
+    wallZ('adobe', 42, -36, -18, 6, 0.6);
+    wallZ('adobe', 20, -36, -34, 6, 0.6);
+    wallZ('adobe', 20, -26, -24, 6, 0.6);
+    wallX('adobe', 20, 30, -18, 6, 0.6);
+    wallX('adobe', 38, 42, -18, 6, 0.6);
+    crate(26, -24); crate(36, -30);
+    car(38, -22, 'blue');
+    wallX('stone', 38, 42, -32, 2.2, 0.5);
+    wallZ('stone', 38, -36, -32, 2.2, 0.5);
+    b.decal('hazard', 34, -18, 7, 0.4);
+
+    // A Short: kurzer Gang von der Mitte zum A-Platz.
+    wallX('adobe', 6, 20, -18, 5, 0.5);
+    wallX('adobe', 6, 20, -24, 5, 0.5);
+    crate(12, -21); crate(17, -21, 0, 1.4, 'wood');
+
+    // B-Tunnel (Westen) mit Deck, Tor und Ausgang zum B-Platz.
+    wallZ('adobe', -48, -12, 34);
+    wallZ('adobe', -28, -12, 34);
+    b.box('stone', -38, 5.5, 21, 20, 0.4, 26);
+    wallX('adobe', -48, -40, 14, 5, 0.5);
+    wallX('adobe', -34, -28, 14, 5, 0.5);
+    b.box('stone', -37, 4.5, 14, 6, 0.8, 0.8);
+    for (const z of [10, 18, 26, 32]) b.box('lamp', -38, 5.2, z, 3, 0.08, 0.5);
+    crate(-44, 28); crate(-32, 22);
+
+    // B-Platz (Nordwesten).
+    wallX('adobe', -42, -20, -34, 6, 0.6);
+    wallZ('adobe', -42, -34, -12, 6, 0.6);
+    wallZ('adobe', -20, -34, -28, 6, 0.6);
+    wallZ('adobe', -20, -22, -12, 6, 0.6);
+    wallX('adobe', -42, -40, -12, 6, 0.6);
+    wallX('adobe', -34, -20, -12, 6, 0.6);
+    crate(-30, -20); crate(-36, -28);
+    car(-24, -16, 'red');
+    barrel(-40, -16); barrel(-38, -16); barrel(-26, -30);
+    b.decal('stain', -32, -22, 6, 5);
+
+    // CT-Basis (Norden) mit zwei Seitenkorridoren zu A und B.
+    wallX('adobe', -12, 12, -46, 6, 0.6);
+    wallZ('adobe', -12, -46, -30, 6, 0.6);
+    wallZ('adobe', 12, -46, -30, 6, 0.6);
+    wallX('adobe', -12, -4, -30, 6, 0.6);
+    wallX('adobe', 4, 12, -30, 6, 0.6);
+    b.box('stone', 0, 5.5, -30, 8, 0.8, 0.8);
+    wallX('adobe', 12, 20, -34, 5, 0.5);
+    wallX('adobe', 12, 20, -26, 5, 0.5);
+    wallX('adobe', -20, -12, -34, 5, 0.5);
+    wallX('adobe', -20, -12, -26, 5, 0.5);
+    crate(-6, -42); crate(6, -42);
+    b.decal('hazard', 0, -30, 7, 0.4);
+
+    // Ein paar Felsen und Palmen außerhalb der Wege.
+    for (const [x, z] of [[-44, -44], [44, -44], [-44, 20], [44, 30]]) {
+        b.sphere('stone', x, 0.9, z, 2.2, 0.9, 1.6, 7, 4);
+    }
+    palm(-46, 30); palm(46, -30);
+
+    return { id: 'dust2', file: 'maps/dust2.glb', parts: b.build() };
+}
+
+// ---------- Karte 4: Vertigo (eigener Baukörper mit drei Ebenen) ----------
+// T-Basis unten, B auf Ebene 1, A und CT auf Ebene 2. Zwei lange Rampen verbinden die Ebenen.
+function buildVertigo() {
+    const b = createBuilder(VERTIGO_MATS);
+    const wallXAt = (m, x0, x1, z, y0, h = 6, t = 0.6) => b.box(m, (x0 + x1) / 2, y0 + h / 2, z, Math.abs(x1 - x0), h, t);
+    const wallZAt = (m, x, z0, z1, y0, h = 6, t = 0.6) => b.box(m, x, y0 + h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
+    const slab = (x0, x1, z0, z1, top) => b.box('floor', (x0 + x1) / 2, top - 0.15, (z0 + z1) / 2, x1 - x0, 0.3, z1 - z0);
+    const crate = (x, z, y = 0, s = 2, m = 'wood') => b.box(m, x, y + s / 2, z, s, s, s);
+    const rail = (x0, z0, x1, z1, y, h = 1.1) => b.railing('steel', x0, z0, x1, z1, y, h);
+    const glassWall = (m, x0, x1, z, y0, h = 3) => b.box(m, (x0 + x1) / 2, y0 + h / 2, z, Math.abs(x1 - x0), h, 0.12);
+
+    // Ebene 0: T-Basis.
+    b.floor('floor', 0, 24, 60, 32);
+    wallXAt('concrete', -30, 30, 40, 0, 6, 0.8);
+    wallZAt('concrete', -30, 8, 40, 0, 6, 0.8);
+    wallZAt('concrete', 30, 8, 40, 0, 6, 0.8);
+    wallXAt('concrete', -30, -4, 8, 0, 6, 0.8);
+    wallXAt('concrete', 4, 30, 8, 0, 6, 0.8);
+    crate(-10, 36); crate(10, 36);
+    b.box('hazard', 0, 0.02, 26, 5.6, 0.04, 0.5);
+    b.box('red', -20, 2.4, 38, 6, 0.2, 3);
+    b.box('red', 20, 2.4, 38, 6, 0.2, 3);
+    for (const x of [-20, 20]) for (const z of [36, 40]) b.cyl('steel', x, z, 0, 2.4, 0.12, 6);
+
+    // Rampe 0 -> 1: endet genau an der Südkante des Ebene-1-Bodens (z = 8).
+    b.ramp('concrete', 0, 28, 6, 20, 6, '-z');
+    for (const x of [-3, 3]) {
+        b.bar('steel', [x, 1.0, 28], [x, 7.0, 8], 0.18, 1.0);
+        b.bar('hazard', [x, 0.15, 28], [x, 6.15, 8], 0.22, 0.18);
+    }
+    b.box('hazard', 0, 0.02, 28, 5.6, 0.04, 0.5);
+
+    // Ebene 1: B-Platz, Umlauf und Loch für die zweite Rampe.
+    slab(-30, 17, -20, 8, 6);
+    slab(23, 30, -20, 8, 6);
+    slab(17, 23, -8, 8, 6);
+    wallXAt('concrete', -30, 17, -20, 6, 6, 0.8);
+    wallXAt('concrete', 23, 30, -20, 6, 6, 0.8);
+    wallZAt('concrete', -30, -20, 8, 6, 6, 0.8);
+    wallZAt('concrete', 30, -20, 8, 6, 6, 0.8);
+    wallXAt('concrete', -30, -4, 8, 6, 6, 0.8);
+    wallXAt('concrete', 4, 30, 8, 6, 6, 0.8);
+    // B-Platz: niedrige Deckung, Kisten und ein Fenster zum Mittelgang.
+    wallXAt('concrete', -30, -14, -18, 6, 2.4, 0.5);
+    wallZAt('concrete', -14, -18, -12, 6, 2.4, 0.5);
+    wallZAt('concrete', -14, -4, 0, 6, 2.4, 0.5);
+    crate(-26, -14, 6); crate(-20, -4, 6); crate(-28, 2, 6, 1.6, 'wood');
+    b.box('hazard', -22, 6.02, -8, 5.6, 0.04, 0.5);
+    rail(-30, -20, -30, 8, 6);
+    rail(30, -20, 30, 8, 6);
+    rail(17, -20, 17, -8, 6);
+    rail(23, -20, 23, -8, 6);
+    glassWall('glass', -30, -14, -20, 7.5, 3);
+
+    // Rampe 1 -> 2: endet genau an der Südkante des Ebene-2-Bodens (z = -24).
+    b.ramp('concrete', 20, -8, 6, 16, 6, '-z', 6);
+    for (const x of [17, 23]) {
+        b.bar('steel', [x, 7.0, -8], [x, 13.0, -24], 0.18, 1.0);
+        b.bar('hazard', [x, 6.15, -8], [x, 12.15, -24], 0.22, 0.18);
+    }
+    b.box('hazard', 20, 6.02, -8, 5.6, 0.04, 0.5);
+
+    // Ebene 2: A-Platz und CT-Basis.
+    slab(-20, 30, -40, -24, 12);
+    wallXAt('concrete', -20, 30, -40, 12, 6, 0.8);
+    wallZAt('concrete', -20, -40, -24, 12, 6, 0.8);
+    wallZAt('concrete', 30, -40, -24, 12, 6, 0.8);
+    wallXAt('concrete', -20, 17, -24, 12, 6, 0.8);
+    wallXAt('concrete', 23, 30, -24, 12, 6, 0.8);
+    // A-Platz mit Deckung und offenem Eingang von der Rampe.
+    wallZAt('concrete', 14, -40, -34, 12, 3.2, 0.5);
+    wallZAt('concrete', 14, -28, -24, 12, 3.2, 0.5);
+    crate(28, -36, 12); crate(16, -30, 12); crate(26, -26, 12, 1.6, 'wood');
+    b.box('hazard', 24, 12.02, -28, 5.6, 0.04, 0.5);
+    // CT-Basis mit Sichtschutz und Glasfront.
+    wallXAt('concrete', -12, -4, -36, 12, 2.2, 0.5);
+    wallXAt('concrete', 4, 12, -36, 12, 2.2, 0.5);
+    crate(-8, -32, 12, 1.6, 'wood'); crate(8, -32, 12, 1.6, 'wood');
+    glassWall('glass', -20, 30, -40, 13.5, 3);
+    rail(-20, -24, 17, -24, 12);
+    rail(23, -24, 30, -24, 12);
+    rail(-20, -40, -20, -24, 12);
+    rail(30, -40, 30, -24, 12);
+
+    // Stützen, Gerüst und Kran: Vertigo soll nach Baustelle aussehen.
+    for (const [x, z] of [[-28, -18], [28, -18], [-28, 6], [28, 6], [-18, -38], [28, -38]]) {
+        b.cyl('steel', x, z, 0, 18, 0.35, 8);
+    }
+    for (const y of [6, 12, 18]) {
+        // Querbalken an den Rampenöffnungen teilen, sonst bleibt zu wenig Kopfraum.
+        if (y === 12) {
+            b.bar('steel', [-30, y, -20], [17, y, -20], 0.18, 0.18);
+            b.bar('steel', [23, y, -20], [30, y, -20], 0.18, 0.18);
+        } else b.bar('steel', [-30, y, -20], [30, y, -20], 0.18, 0.18);
+        if (y === 6) {
+            b.bar('steel', [-30, y, 8], [-3, y, 8], 0.18, 0.18);
+            b.bar('steel', [3, y, 8], [30, y, 8], 0.18, 0.18);
+        } else b.bar('steel', [-30, y, 8], [30, y, 8], 0.18, 0.18);
+    }
+    for (const x of [-30, -15, 0, 15, 30]) b.bar('steel', [x, 0, -20], [x, 18, -20], 0.12, 0.12);
+    b.box('roof', 5, 18.2, -32, 50, 0.25, 16);
+    b.box('glass', 5, 18.1, -32, 46, 0.12, 12);
+    b.box('dark', 26, 12, 20, 2.2, 24, 2.2);
+    b.bar('steel', [26, 24, 20], [-12, 24, 20], 0.4, 0.5);
+    b.bar('dark', [26, 24, 20], [26, 18, 20], 0.08, 0.08);
+    b.box('hazard', 26, 23.7, 20, 2.4, 0.3, 2.4);
+    b.box('hazard', -12, 23.8, 20, 1.2, 0.4, 1.2);
+
+    // Warnstreifen an den Kanten und ein paar Ölflecken.
+    for (const [x, z, sx, sz] of [[0, 8, 56, 0.4], [0, -20, 56, 0.4], [0, -24, 46, 0.4], [0, -40, 46, 0.4]]) b.decal('hazard', x, z, sx, sz, 0.02);
+    b.decal('stain', -20, 2, 5, 4, 6.02);
+    b.decal('stain', 10, -30, 6, 4, 12.02);
+
+    return { id: 'vertigo', file: 'maps/vertigo.glb', parts: b.build() };
+}
+
+// ---------- Karte 5: Arid (Port der MIT-lizenzierten Browser-Shooter-Vorlage) ----------
+// Quelle: vkopitsa/browser-shooter, src/zones/arid.ts (MIT). Die Wege, Basen und Bombenplätze
+// sind übernommen; Geometrie und Texturen baut dieses Skript selbst.
+function buildArid() {
+    const b = createBuilder(ARID_MATS);
+    const wallX = (m, x0, x1, z, h = 5, t = 0.5) => b.box(m, (x0 + x1) / 2, h / 2, z, Math.abs(x1 - x0), h, t);
+    const wallZ = (m, x, z0, z1, h = 5, t = 0.5) => b.box(m, x, h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
+    const crate = (x, z, y = 0, s = 2, m = 'crate') => b.box(m, x, y + s / 2, z, s, s, s);
+    const barrel = (x, z, y = 0) => {
+        b.cyl('rust', x, z, y, y + 1.05, 0.42, 10);
+        b.cyl('dark', x, z, y + 1.05, y + 1.12, 0.44, 10);
+    };
+    const palm = (x, z) => {
+        b.cyl('wood', x, z, 0, 4.0, 0.22, 8);
+        b.sphere('foliage', x, 4.4, z, 1.9, 0.65, 1.9, 8, 4);
+    };
+
+    b.floor('floor', 0, 0, 100, 100);
+    wallX('wall', -50, 50, -50, 6, 1);
+    wallX('wall', -50, 50, 50, 6, 1);
+    wallZ('wall', -50, -50, 50, 6, 1);
+    wallZ('wall', 50, -50, 50, 6, 1);
+
+    // T-Basis (Süden) mit drei Ausgängen.
+    wallX('wall', -22, -14, 33);
+    wallX('wall', -8, -2, 33);
+    wallX('wall', 8, 22, 33);
+    wallZ('wall', -22, 33, 50);
+    crate(14, 42); crate(-14, 42); crate(10, 38, 0, 2, 'crate');
+    b.box('rust', -18, 2.2, 46, 6, 0.18, 4);
+    for (const x of [-18, 18]) for (const z of [44, 48]) b.cyl('wood', x, z, 0, 2.2, 0.12, 6);
+    palm(-44, 44); palm(44, 44);
+
+    // Mitte mit Mid Doors und Xbox.
+    wallZ('wall', -2, -24, 33);
+    wallZ('wall', 8, 8, 33);
+    wallZ('wall', 8, -10, -5);
+    wallX('wall', -2, 1, -5, 5, 0.5);
+    wallX('wall', 5, 8, -5, 5, 0.5);
+    b.box('stone', 3, 4.5, -5, 4, 0.8, 0.8);
+    crate(5, -2);
+    b.decal('hazard', 3, -5, 3.6, 0.4);
+
+    // A Short: Rampe, Catwalk und erhöhter A-Platz.
+    b.ramp('concrete', 8, 8, 4, 4, 2.2, '+x');
+    b.box('concrete', 17.5, 2.05, 8, 11, 0.3, 5);
+    b.box('concrete', 24, 2.05, -6, 5, 0.3, 8);
+    b.box('concrete', 23, 2.05, -10, 4, 0.3, 16);
+    for (const [x, z] of [[12, 5.5], [23, 5.5], [21.5, -10], [26.5, -10], [21, -18], [25, -18]]) b.cyl('metal', x, z, 0, 2.05, 0.18, 6);
+    b.railing('metal', 12, 10.5, 23, 10.5, 2.2, 1.0);
+    b.railing('metal', 12, 5.5, 21, 5.5, 2.2, 1.0);
+    b.railing('metal', 21.5, -2, 21.5, -10, 2.2, 1.0);
+    b.railing('metal', 21, -2, 21, -18, 2.2, 1.0);
+    b.railing('metal', 25, -2, 25, -18, 2.2, 1.0);
+    // A-Platz: dünne Decke auf Stützen. Ein massiver Sockel würde an der Rampe eine
+    // 2,5 m hohe Voxelwand erzeugen und den Aufstieg blockieren.
+    b.box('concrete', 32, 1.85, -22, 14, 0.3, 8);
+    for (const [x, z] of [[26, -25], [38, -25], [26, -19], [38, -19]]) b.cyl('concrete', x, z, 0, 1.85, 0.28, 8);
+    b.ramp('concrete', 36, -12, 4, 6, 2.0, '-z');
+    b.railing('metal', 34, -12, 34, -18, 0.0, 1.0);
+    b.railing('metal', 38, -12, 38, -18, 0.0, 1.0);
+    crate(26, -20, 2); crate(40, -16);
+    b.box('stone', 43, 0.7, -26, 0.5, 1.4, 8);
+    b.box('stone', 44, 0.7, -30, 10, 1.4, 0.5);
+    b.decal('hazard', 32, -18, 7, 0.4, 2.02);
+
+    // Long A mit zwei Toren, Fahrzeug und Pit.
+    wallZ('wall', 38, 18, 33);
+    for (const z of [26, 21]) {
+        wallX('wall', 38, 42, z, 5, 0.5);
+        wallX('wall', 46, 50, z, 5, 0.5);
+        b.box('stone', 44, 4.5, z, 4, 0.8, 0.8);
+    }
+    wallZ('wall', 38, -12, 18);
+    b.box('metal', 34, 1.2, 8, 4, 2.4, 7);
+    b.box('stone', 49, 0.7, -5, 0.5, 1.4, 10);
+    b.box('stone', 44, 0.7, 1, 10, 1.4, 0.5);
+    b.box('stone', 44, 0.7, -9, 10, 1.4, 0.5);
+    b.decal('stain', 36, 14, 5, 4);
+
+    // B-Tunnel (Westen) mit Deck und oberem Zugang.
+    wallZ('wall', -38, -10, 38);
+    b.box('stone', -44, 5.25, 24, 12, 0.5, 28);
+    b.box('stone', -44, 5.25, 0, 12, 0.5, 20);
+    wallX('wall', -50, -47, 38, 5, 0.5);
+    wallX('wall', -41, -38, 38, 5, 0.5);
+    b.box('stone', -44, 4.5, 38, 6, 0.8, 0.8);
+    for (const z of [8, 16, 24, 32]) b.box('lamp', -44, 5.0, z, 3, 0.08, 0.5);
+    crate(-44, 28); crate(-32, 22);
+
+    // B-Platz mit Toren, Fenster und Humvee.
+    wallX('wall', -48, -22, -28);
+    wallZ('wall', -44, -28, -8);
+    wallX('wall', -44, -38, -10, 5, 0.5);
+    wallX('wall', -32, -23, -10, 5, 0.5);
+    b.box('stone', -35, 4.5, -10, 6, 0.8, 0.8);
+    wallZ('wall', -24, -20, -10, 2.0, 0.5);
+    b.box('wall', -24, 4.75, -15, 0.5, 1.5, 10);
+    b.box('metal', -30, 1.25, -17, 4, 2.5, 7);
+    crate(-40, -22); crate(-28, -22);
+    barrel(-42, -16); barrel(-40, -16); barrel(-26, -26);
+    b.decal('stain', -34, -20, 6, 5);
+
+    // CT-Basis (Norden).
+    wallX('wall', -22, -12, -38);
+    wallX('wall', 8, 22, -38);
+    b.box('stone', -2, 4.5, -38, 20, 0.8, 0.8);
+    b.box('concrete', -10, 1, -33, 3, 2, 3);
+    b.box('concrete', 4, 1, -33, 3, 2, 3);
+    b.decal('hazard', 0, -38, 7, 0.4);
+
+    // Sandfelsen, Markisen und Palmen außerhalb der Wege.
+    for (const [x, z] of [[-44, -44], [44, -44], [-44, 20], [44, 30]]) b.sphere('stone', x, 0.9, z, 2.2, 0.9, 1.6, 7, 4);
+    palm(-46, 30); palm(46, -30);
+
+    return { id: 'arid', file: 'maps/arid.glb', parts: b.build() };
+}
+
+const ARENA_MATS = {
+    foundry: FOUNDRY_MATS,
+    terminal: TERMINAL_MATS,
+    dust2: DUST2_MATS,
+    vertigo: VERTIGO_MATS,
+    arid: ARID_MATS
+};
+
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
-for (const arena of [buildFoundry(), buildTerminal()]) {
-    writeGlb(path.join(ROOT, arena.file), arena.parts, arena.id === 'foundry' ? FOUNDRY_MATS : TERMINAL_MATS);
+for (const arena of [buildFoundry(), buildTerminal(), buildDust2(), buildVertigo(), buildArid()]) {
+    writeGlb(path.join(ROOT, arena.file), arena.parts, ARENA_MATS[arena.id]);
     // Spawnpunkte haben genau einen Eigentümer: maps/index.json.
     const entry = manifest.maps.find((m) => m.id === arena.id);
     console.log('  Spawns (maps/index.json):', JSON.stringify(entry && entry.spawns));
