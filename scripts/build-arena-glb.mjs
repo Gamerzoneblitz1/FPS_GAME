@@ -1,66 +1,478 @@
 // build-arena-glb.mjs — baut die beiden Arena-Karten maps/foundry.glb und maps/terminal.glb.
 // Aufruf: npm run build:arena
 //
-// Die Karten sind reine Boxen und Rampen (keine Texturen, kein Download). Der Server baut daraus
-// über scripts/build-occluders.mjs die Granaten-Occluder; der Client lädt sie wie jede andere GLB.
-// Farben sind sRGB (0xRRGGBB); die GLB-Materialien sind KHR_materials_unlit, damit glbmap.js
-// denselben CS2-Look (Wandtextur + Beleuchtung) erzeugt wie bei Italy und Mirage.
+// Die Karten bestehen aus Boxen, Rampen, Rohren und Texturen, die dieses Skript selbst erzeugt
+// (PNG im GLB, kein Download, keine fremden Assets). Der Server baut daraus über
+// scripts/build-occluders.mjs die Granaten-Occluder; der Client lädt sie wie jede andere GLB.
+// Die Materialien sind KHR_materials_unlit; glbmap.js macht daraus Lambert-Materialien, damit
+// Sonne und Himmel die Karte beleuchten. Texturen bleiben dadurch sRGB-korrekt.
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const SIZE = 256;                       // Kantenlänge aller Texturen (Potenz von 2 für Mipmaps)
+
+// ---------- PNG schreiben (ohne Abhängigkeit) ----------
+const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+        t[n] = c >>> 0;
+    }
+    return t;
+})();
+function crc32(buf) {
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+    const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+    const name = Buffer.from(type, 'ascii');
+    const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(Buffer.concat([name, data])));
+    return Buffer.concat([len, name, data, crc]);
+}
+function encodePng(rgba) {
+    const raw = Buffer.alloc((SIZE * 4 + 1) * SIZE);
+    for (let y = 0; y < SIZE; y++) {
+        raw[y * (SIZE * 4 + 1)] = 0;                                   // Filter: none
+        Buffer.from(rgba.buffer, y * SIZE * 4, SIZE * 4).copy(raw, y * (SIZE * 4 + 1) + 1);
+    }
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(SIZE, 0);
+    ihdr.writeUInt32BE(SIZE, 4);
+    ihdr[8] = 8; ihdr[9] = 6; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+    return Buffer.concat([
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+        pngChunk('IHDR', ihdr),
+        pngChunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
+        pngChunk('IEND', Buffer.alloc(0))
+    ]);
+}
+
+// ---------- Textur-Helfer ----------
+function rng(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a = (a + 0x6D2B79F5) >>> 0;
+        let t = a;
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+const wrapI = (v) => ((Math.floor(v) % SIZE) + SIZE) % SIZE;
+function image(r, g, b, a = 255) {
+    const d = new Uint8ClampedArray(SIZE * SIZE * 4);
+    for (let i = 0; i < d.length; i += 4) { d[i] = r; d[i + 1] = g; d[i + 2] = b; d[i + 3] = a; }
+    return d;
+}
+function put(d, x, y, c, a = 1) {
+    const i = (wrapI(y) * SIZE + wrapI(x)) * 4;
+    d[i] += (c[0] - d[i]) * a;
+    d[i + 1] += (c[1] - d[i + 1]) * a;
+    d[i + 2] += (c[2] - d[i + 2]) * a;
+    if (a > 0) d[i + 3] = Math.min(255, d[i + 3] + a * 255);
+}
+function rect(d, x, y, w, h, c, a = 1) {
+    for (let iy = 0; iy < h; iy++) for (let ix = 0; ix < w; ix++) put(d, x + ix, y + iy, c, a);
+}
+function disc(d, cx, cy, r, c, a = 1) {
+    const x0 = Math.floor(cx - r), x1 = Math.ceil(cx + r), y0 = Math.floor(cy - r), y1 = Math.ceil(cy + r);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const dist = Math.hypot(x - cx, y - cy);
+        if (dist > r) continue;
+        put(d, x, y, c, a * Math.min(1, (r - dist) * 1.4));
+    }
+}
+function noise(d, amount, rnd) {
+    for (let i = 0; i < d.length; i += 4) {
+        const n = (rnd() - 0.5) * amount;
+        d[i] += n; d[i + 1] += n; d[i + 2] += n;
+    }
+}
+function shade(d, x, y, k) {
+    const i = (wrapI(y) * SIZE + wrapI(x)) * 4;
+    d[i] *= k; d[i + 1] *= k; d[i + 2] *= k;
+}
+function scratches(d, rnd, n, light = [200, 198, 190], dark = [38, 38, 40]) {
+    for (let i = 0; i < n; i++) {
+        const x = rnd() * SIZE, y = rnd() * SIZE, len = 4 + rnd() * 34, ang = rnd() * Math.PI * 2;
+        const c = rnd() < 0.5 ? light : dark;
+        for (let s = 0; s < len; s++) put(d, x + Math.cos(ang) * s, y + Math.sin(ang) * s, c, 0.12 + rnd() * 0.2);
+    }
+}
+
+// ---------- Texturen ----------
+function texConcreteDark() {
+    const base = [74, 71, 66], rnd = rng(11), d = image(...base);
+    noise(d, 22, rnd);
+    for (let i = 0; i < 1400; i++) put(d, rnd() * SIZE, rnd() * SIZE, [base[0] + 42, base[1] + 40, base[2] + 36], 0.1);
+    for (let i = 0; i < 26; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 6 + rnd() * 46, [base[0] - 30, base[1] - 28, base[2] - 26], 0.04 + rnd() * 0.06);
+    for (const p of [0, 128]) {
+        rect(d, 0, p, SIZE, 2, [base[0] - 22, base[1] - 22, base[2] - 20], 0.55);
+        rect(d, p, 0, 2, SIZE, [base[0] - 22, base[1] - 22, base[2] - 20], 0.55);
+        rect(d, 0, p + 2, SIZE, 1, [base[0] + 24, base[1] + 22, base[2] + 20], 0.14);
+    }
+    for (let c = 0; c < 7; c++) {
+        let x = rnd() * SIZE, y = rnd() * SIZE, ang = rnd() * Math.PI * 2;
+        for (let s = 0; s < 60; s++) {
+            put(d, x, y, [base[0] - 40, base[1] - 38, base[2] - 36], 0.35);
+            ang += (rnd() - 0.5) * 0.7;
+            x += Math.cos(ang) * 1.6; y += Math.sin(ang) * 1.6;
+        }
+    }
+    return d;
+}
+function texCorrugated() {
+    const rnd = rng(23), d = image(128, 88, 66);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+        const k = 0.86 + 0.13 * Math.sin((x / SIZE) * Math.PI * 2 * 12) + (rnd() - 0.5) * 0.05;
+        shade(d, x, y, k);
+    }
+    for (let i = 0; i < 46; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 4 + rnd() * 24, i % 3 ? [152, 94, 54] : [94, 62, 42], 0.05 + rnd() * 0.07);
+    for (let i = 0; i < 28; i++) rect(d, rnd() * SIZE, rnd() * SIZE, 1 + Math.floor(rnd() * 2), 18 + rnd() * 120, [82, 54, 38], 0.05);
+    rect(d, 0, 126, SIZE, 3, [58, 42, 32], 0.5);
+    rect(d, 0, 129, SIZE, 1, [170, 128, 98], 0.14);
+    for (let x = 8; x < SIZE; x += 32) { disc(d, x, 127, 2.2, [58, 46, 38], 0.7); disc(d, x - 1, 126, 1.2, [192, 160, 130], 0.3); }
+    scratches(d, rnd, 30, [170, 130, 100], [60, 42, 32]);
+    return d;
+}
+function texSteel() {
+    const base = [72, 80, 90], rnd = rng(31), d = image(...base);
+    noise(d, 16, rnd);
+    for (const p of [0, 128]) {
+        rect(d, 0, p, SIZE, 2, [base[0] - 34, base[1] - 34, base[2] - 32], 0.55);
+        rect(d, p, 0, 2, SIZE, [base[0] - 34, base[1] - 34, base[2] - 32], 0.55);
+    }
+    for (let gx = 16; gx < SIZE; gx += 32) for (let gy = 16; gy < SIZE; gy += 32) {
+        disc(d, gx, gy, 2.4, [base[0] - 44, base[1] - 42, base[2] - 38], 0.7);
+        disc(d, gx - 0.8, gy - 0.8, 1.3, [base[0] + 56, base[1] + 54, base[2] + 50], 0.45);
+    }
+    scratches(d, rnd, 36);
+    for (let i = 0; i < 12; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 6 + rnd() * 26, [68, 58, 46], 0.04);
+    return d;
+}
+function texDarkMetal() {
+    const base = [52, 56, 62], rnd = rng(41), d = image(...base);
+    noise(d, 14, rnd);
+    scratches(d, rnd, 26, [118, 120, 124], [26, 28, 30]);
+    for (let i = 0; i < 16; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 5 + rnd() * 22, [30, 32, 34], 0.06);
+    return d;
+}
+function texRust() {
+    const base = [112, 70, 44], rnd = rng(51), d = image(...base);
+    noise(d, 22, rnd);
+    for (let i = 0; i < 60; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 4 + rnd() * 30, i % 2 ? [158, 94, 52] : [72, 44, 30], 0.05 + rnd() * 0.09);
+    for (let i = 0; i < 24; i++) rect(d, rnd() * SIZE, rnd() * SIZE, 1 + Math.floor(rnd() * 2), 20 + rnd() * 100, [64, 40, 28], 0.06);
+    return d;
+}
+function texWood() {
+    const base = [128, 96, 58], rnd = rng(61), d = image(...base);
+    noise(d, 18, rnd);
+    for (let y = 0; y < SIZE; y += 36) {
+        rect(d, 0, y, SIZE, 3, [64, 46, 28], 0.55);
+        rect(d, 0, y + 3, SIZE, 1, [176, 140, 96], 0.18);
+        for (let i = 0; i < 26; i++) {
+            const gy = y + 6 + rnd() * 26, gx = rnd() * SIZE, glen = 20 + rnd() * 80;
+            rect(d, gx, gy, glen, 1, rnd() < 0.5 ? [98, 72, 44] : [154, 120, 78], 0.18);
+        }
+        if (rnd() < 0.7) disc(d, rnd() * SIZE, y + 10 + rnd() * 18, 2 + rnd() * 4, [76, 54, 34], 0.35);
+    }
+    for (let i = 0; i < 12; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 8 + rnd() * 24, [86, 62, 38], 0.05);
+    scratches(d, rnd, 20, [176, 142, 98], [70, 50, 32]);
+    return d;
+}
+function texBrick() {
+    const rnd = rng(71), d = image(132, 122, 110);
+    noise(d, 14, rnd);
+    const bh = 24, bw = 56;
+    for (let row = 0; row < SIZE / bh; row++) {
+        const off = (row % 2) * (bw / 2);
+        for (let col = -1; col <= SIZE / bw; col++) {
+            const x = col * bw + off, y = row * bh;
+            const tone = 0.82 + rnd() * 0.34;
+            for (let iy = 2; iy < bh - 2; iy++) for (let ix = 2; ix < bw - 2; ix++) {
+                const bx = x + ix, by = y + iy;
+                const c = [118 * tone + (rnd() - 0.5) * 10, 66 * tone + (rnd() - 0.5) * 8, 48 * tone + (rnd() - 0.5) * 6];
+                put(d, bx, by, c, 1);
+            }
+            rect(d, x, y + bh - 2, bw, 2, [96, 88, 78], 0.7);
+        }
+        rect(d, 0, row * bh, SIZE, 2, [96, 88, 78], 0.7);
+    }
+    for (let i = 0; i < 26; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 6 + rnd() * 26, [52, 40, 32], 0.04);
+    return d;
+}
+function texHazard() {
+    const d = image(196, 160, 44), rnd = rng(81);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+        const stripe = ((x + y) % 64) < 32;
+        if (!stripe) put(d, x, y, [40, 40, 38], 1);
+    }
+    noise(d, 18, rnd);
+    scratches(d, rnd, 46, [210, 180, 90], [20, 20, 20]);
+    for (let i = 0; i < 14; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 4 + rnd() * 18, [70, 60, 40], 0.06);
+    return d;
+}
+function texGrating() {
+    const base = [34, 36, 38], rnd = rng(91), d = image(...base);
+    noise(d, 8, rnd);
+    for (let x = 0; x < SIZE; x += 16) {
+        rect(d, x, 0, 5, SIZE, [92, 96, 100], 1);
+        rect(d, x, 0, 2, SIZE, [122, 126, 130], 0.5);
+    }
+    for (let y = 0; y < SIZE; y += 16) {
+        rect(d, 0, y, SIZE, 4, [72, 76, 80], 0.85);
+        rect(d, 0, y, SIZE, 1, [116, 120, 124], 0.5);
+    }
+    for (let i = 0; i < 20; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 2 + rnd() * 8, [18, 18, 18], 0.3);
+    return d;
+}
+function texWinFoundry() {
+    const rnd = rng(101), d = image(210, 202, 184);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+        const t = y / SIZE;
+        put(d, x, y, [232 - 34 * t, 222 - 40 * t, 196 - 44 * t], 1);
+    }
+    for (let i = 0; i < 14; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 10 + rnd() * 40, [246, 240, 224], 0.08);
+    for (let i = 0; i < 20; i++) rect(d, rnd() * SIZE, 0, 1 + Math.floor(rnd() * 3), SIZE, [120, 112, 98], 0.04);
+    noise(d, 8, rnd);
+    rect(d, 0, 0, SIZE, 4, [86, 82, 74], 0.25);
+    rect(d, 0, SIZE - 4, SIZE, 4, [86, 82, 74], 0.25);
+    return d;
+}
+function texGlassTerminal() {
+    const rnd = rng(111), d = image(150, 205, 230);
+    for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) {
+        const t = y / SIZE;
+        put(d, x, y, [168 - 54 * t, 214 - 44 * t, 232 - 58 * t], 1);
+    }
+    for (let i = 0; i < 16; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 12 + rnd() * 44, [248, 252, 255], 0.1);
+    for (let i = 0; i < 10; i++) rect(d, rnd() * SIZE, 0, 2, SIZE, [96, 140, 160], 0.04);
+    noise(d, 5, rnd);
+    return d;
+}
+function texLamp() {
+    const rnd = rng(121), d = image(250, 238, 212);
+    noise(d, 7, rnd);
+    disc(d, 128, 128, 120, [255, 246, 226], 0.5);
+    return d;
+}
+function texEmber() {
+    const rnd = rng(131), d = image(46, 20, 12);
+    for (let i = 0; i < 40; i++) disc(d, 20 + rnd() * 216, 20 + rnd() * 216, 4 + rnd() * 24, [190 + rnd() * 60, 88 + rnd() * 50, 20], 0.22);
+    for (let i = 0; i < 14; i++) {
+        let x = rnd() * SIZE, y = rnd() * SIZE;
+        for (let s = 0; s < 40; s++) { put(d, x, y, [255, 190, 80], 0.4); x += (rnd() - 0.5) * 3; y += (rnd() - 0.5) * 3; }
+    }
+    return d;
+}
+function texStain() {
+    const rnd = rng(141), d = image(20, 18, 16, 0);
+    for (let i = 0; i < 14; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 8 + rnd() * 40, [26, 24, 22], 0.08 + rnd() * 0.1);
+    for (let i = 0; i < 260; i++) put(d, rnd() * SIZE, rnd() * SIZE, [30, 28, 26], 0.12);
+    return d;
+}
+function texRubber() {
+    const base = [44, 44, 46], rnd = rng(151), d = image(...base);
+    noise(d, 10, rnd);
+    for (let i = 0; i < 30; i++) rect(d, 0, rnd() * SIZE, SIZE, 1, [58, 58, 60], 0.05);
+    scratches(d, rnd, 18, [78, 78, 80], [24, 24, 26]);
+    return d;
+}
+function texPlaster() {
+    const base = [212, 208, 200], rnd = rng(161), d = image(...base);
+    noise(d, 9, rnd);
+    for (let i = 0; i < 16; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 8 + rnd() * 40, [base[0] - 22, base[1] - 24, base[2] - 26], 0.025);
+    scratches(d, rnd, 10, [230, 228, 222], [176, 172, 166]);
+    return d;
+}
+function texWhiteSteel() {
+    const base = [184, 189, 193], rnd = rng(171), d = image(...base);
+    noise(d, 8, rnd);
+    for (const p of [0, 128]) {
+        rect(d, 0, p, SIZE, 2, [base[0] - 30, base[1] - 30, base[2] - 30], 0.45);
+        rect(d, p, 0, 2, SIZE, [base[0] - 30, base[1] - 30, base[2] - 30], 0.45);
+    }
+    for (let gx = 24; gx < SIZE; gx += 48) for (let gy = 24; gy < SIZE; gy += 48) {
+        disc(d, gx, gy, 1.6, [base[0] - 34, base[1] - 34, base[2] - 34], 0.5);
+        disc(d, gx - 0.6, gy - 0.6, 0.9, [base[0] + 36, base[1] + 36, base[2] + 36], 0.4);
+    }
+    scratches(d, rnd, 14, [220, 224, 226], [150, 154, 158]);
+    return d;
+}
+function texRoof() {
+    const base = [128, 134, 139], rnd = rng(181), d = image(...base);
+    noise(d, 10, rnd);
+    for (let x = 0; x < SIZE; x += 16) {
+        rect(d, x, 0, 3, SIZE, [base[0] - 34, base[1] - 34, base[2] - 34], 0.5);
+        rect(d, x + 3, 0, 2, SIZE, [base[0] + 30, base[1] + 30, base[2] + 30], 0.3);
+    }
+    for (const p of [0, 128]) rect(d, 0, p, SIZE, 2, [base[0] - 40, base[1] - 40, base[2] - 40], 0.45);
+    for (let i = 0; i < 18; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 6 + rnd() * 30, [base[0] - 26, base[1] - 26, base[2] - 26], 0.04);
+    return d;
+}
+function texBenchWood() {
+    const base = [158, 114, 66], rnd = rng(191), d = image(...base);
+    noise(d, 12, rnd);
+    for (let y = 0; y < SIZE; y += 22) {
+        rect(d, 0, y, SIZE, 3, [86, 58, 32], 0.6);
+        rect(d, 0, y + 3, SIZE, 1, [196, 152, 100], 0.2);
+        for (let i = 0; i < 14; i++) rect(d, rnd() * SIZE, y + 6 + rnd() * 12, 18 + rnd() * 70, 1, rnd() < 0.5 ? [124, 86, 48] : [186, 142, 90], 0.2);
+    }
+    return d;
+}
+function texFoliage() {
+    const base = [48, 92, 50], rnd = rng(201), d = image(...base);
+    noise(d, 24, rnd);
+    for (let i = 0; i < 240; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 2 + rnd() * 7, rnd() < 0.5 ? [92, 146, 68] : [26, 58, 30], 0.3 + rnd() * 0.4);
+    return d;
+}
+function texBoard() {
+    const rnd = rng(211), d = image(16, 24, 36);
+    rect(d, 0, 0, SIZE, 34, [28, 64, 104], 1);
+    rect(d, 0, 34, SIZE, 3, [90, 130, 170], 0.5);
+    for (let row = 0; row < 7; row++) {
+        const y = 46 + row * 28;
+        rect(d, 0, y + 24, SIZE, 1, [52, 70, 92], 0.7);
+        for (let i = 0; i < 4; i++) {
+            const x = 12 + i * 62, w = 18 + rnd() * 30;
+            const c = i === 0 ? [232, 210, 132] : (i === 1 ? [120, 206, 150] : [226, 232, 238]);
+            rect(d, x, y + 7, w, 8, c, 0.85);
+        }
+    }
+    return d;
+}
+function texTeal() {
+    const rnd = rng(221), d = image(30, 110, 118);
+    noise(d, 12, rnd);
+    for (let i = 0; i < 12; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 6 + rnd() * 26, [16, 82, 92], 0.06);
+    return d;
+}
+function texMarble() {
+    const base = [204, 202, 196], rnd = rng(231), d = image(...base);
+    noise(d, 8, rnd);
+    for (let i = 0; i < 10; i++) {
+        let x = rnd() * SIZE, y = rnd() * SIZE, ang = rnd() * Math.PI * 2;
+        for (let s = 0; s < 120; s++) {
+            put(d, x, y, rnd() < 0.6 ? [168, 166, 160] : [236, 234, 228], 0.14);
+            ang += (rnd() - 0.5) * 0.25;
+            x += Math.cos(ang) * 1.4; y += Math.sin(ang) * 1.4;
+        }
+    }
+    return d;
+}
+function texBlueFloor() {
+    const base = [34, 84, 144], rnd = rng(241), d = image(...base);
+    noise(d, 10, rnd);
+    for (const p of [0, 128]) {
+        rect(d, 0, p, SIZE, 2, [20, 56, 102], 0.6);
+        rect(d, p, 0, 2, SIZE, [20, 56, 102], 0.6);
+        rect(d, 0, p + 2, SIZE, 1, [86, 136, 190], 0.25);
+        rect(d, p + 2, 0, 1, SIZE, [86, 136, 190], 0.25);
+    }
+    for (let i = 0; i < 12; i++) disc(d, rnd() * SIZE, rnd() * SIZE, 20 + rnd() * 70, [98, 156, 208], 0.05);
+    for (let i = 0; i < 28; i++) rect(d, rnd() * SIZE, rnd() * SIZE, 3 + rnd() * 22, 1, [18, 52, 94], 0.18);
+    return d;
+}
+function texLightFloor() {
+    const base = [210, 206, 196], rnd = rng(251), d = image(...base);
+    noise(d, 9, rnd);
+    for (const p of [0, 128]) { rect(d, 0, p, SIZE, 2, [176, 172, 164], 0.5); rect(d, p, 0, 2, SIZE, [176, 172, 164], 0.5); }
+    for (let i = 0; i < 16; i++) rect(d, rnd() * SIZE, rnd() * SIZE, 4 + rnd() * 30, 1, [164, 160, 152], 0.14);
+    return d;
+}
+
+const TEXTURES = {
+    concreteDark: texConcreteDark,
+    corrugated: texCorrugated,
+    steel: texSteel,
+    darkMetal: texDarkMetal,
+    rust: texRust,
+    wood: texWood,
+    brick: texBrick,
+    hazard: texHazard,
+    grating: texGrating,
+    winFoundry: texWinFoundry,
+    glassTerminal: texGlassTerminal,
+    lamp: texLamp,
+    ember: texEmber,
+    stain: texStain,
+    rubber: texRubber,
+    plaster: texPlaster,
+    whiteSteel: texWhiteSteel,
+    roof: texRoof,
+    benchWood: texBenchWood,
+    foliage: texFoliage,
+    board: texBoard,
+    teal: texTeal,
+    marble: texMarble,
+    blueFloor: texBlueFloor,
+    lightFloor: texLightFloor
+};
 
 // ---------- Geometrie sammeln ----------
-function createBuilder() {
-    const parts = new Map(); // Farbe -> { pos: [], nrm: [], idx: [], count }
+// mats: Name -> { texture | color, tile, transparent }
+function createBuilder(mats) {
+    const parts = new Map(); // Materialname -> { pos, nrm, idx, count }
 
-    function part(hex) {
-        let p = parts.get(hex);
-        if (!p) { p = { pos: [], nrm: [], idx: [], count: 0 }; parts.set(hex, p); }
+    function part(name) {
+        if (!mats[name]) throw new Error('Unbekanntes Material: ' + name);
+        let p = parts.get(name);
+        if (!p) { p = { name, pos: [], nrm: [], idx: [], count: 0 }; parts.set(name, p); }
         return p;
     }
-    function tri(hex, a, b, c, n) {
-        const p = part(hex);
+    function tri(m, a, b, c, n) {
+        const p = part(m);
         for (const v of [a, b, c]) p.pos.push(v[0], v[1], v[2]);
         for (let i = 0; i < 3; i++) p.nrm.push(n[0], n[1], n[2]);
         p.idx.push(p.count, p.count + 1, p.count + 2);
         p.count += 3;
     }
-    // Viereck mit Außenrichtung als Hinweis für die Windung (b/c tauschen, wenn sie falsch steht).
-    function quad(hex, a, b, c, d, hint) {
-        let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-        let vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+    function faceNormal(a, b, c) {
+        const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+        const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         const len = Math.hypot(nx, ny, nz) || 1;
-        nx /= len; ny /= len; nz /= len;
-        if (nx * hint[0] + ny * hint[1] + nz * hint[2] < 0) {
+        return [nx / len, ny / len, nz / len];
+    }
+    function quad(m, a, b, c, d, hint) {
+        let n = faceNormal(a, b, c);
+        if (n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] < 0) {
             const t = b; b = d; d = t;
-            nx = -nx; ny = -ny; nz = -nz;
+            n = [-n[0], -n[1], -n[2]];
         }
-        const n = [nx, ny, nz];
-        tri(hex, a, b, c, n);
-        tri(hex, a, c, d, n);
+        tri(m, a, b, c, n);
+        tri(m, a, c, d, n);
+    }
+    function triFace(m, a, b, c, hint) {
+        let n = faceNormal(a, b, c);
+        if (n[0] * hint[0] + n[1] * hint[1] + n[2] * hint[2] < 0) {
+            const t = b; b = c; c = t;
+            n = [-n[0], -n[1], -n[2]];
+        }
+        tri(m, a, b, c, n);
     }
 
     // Achsenparallele Box. Große Flächen werden in ≤ 4-m-Stücke geteilt: Der Server tastet
     // Wanddreiecke in 0,5-m-Schritten ab, ein 60-m-Dreieck wäre dafür zu teuer.
-    function box(hex, cx, cy, cz, sx, sy, sz) {
+    function box(m, cx, cy, cz, sx, sy, sz) {
         const x0 = cx - sx / 2, x1 = cx + sx / 2;
         const y0 = cy - sy / 2, y1 = cy + sy / 2;
         const z0 = cz - sz / 2, z1 = cz + sz / 2;
-        const step = 4;
-        const seg = (n) => Math.max(1, Math.ceil(n / step));
+        const seg = (n) => Math.max(1, Math.ceil(n / 4));
         const grid = (origin, u, v, nu, nv, hint) => {
-            for (let i = 0; i < nu; i++) {
-                for (let j = 0; j < nv; j++) {
-                    const p = (ci, cj) => [
-                        origin[0] + u[0] * (ci / nu) + v[0] * (cj / nv),
-                        origin[1] + u[1] * (ci / nu) + v[1] * (cj / nv),
-                        origin[2] + u[2] * (ci / nu) + v[2] * (cj / nv)
-                    ];
-                    quad(hex, p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1), hint);
-                }
+            for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+                const p = (ci, cj) => [
+                    origin[0] + u[0] * (ci / nu) + v[0] * (cj / nv),
+                    origin[1] + u[1] * (ci / nu) + v[1] * (cj / nv),
+                    origin[2] + u[2] * (ci / nu) + v[2] * (cj / nv)
+                ];
+                quad(m, p(i, j), p(i + 1, j), p(i + 1, j + 1), p(i, j + 1), hint);
             }
         };
         grid([x0, y0, z1], [sx, 0, 0], [0, 0, -sz], seg(sx), seg(sz), [0, -1, 0]);
@@ -71,83 +483,188 @@ function createBuilder() {
         grid([x1, y0, z1], [0, 0, -sz], [0, sy, 0], seg(sz), seg(sy), [1, 0, 0]);
     }
 
-    // Dreieck mit Außenrichtung als Windungshinweis (Rampenseiten).
-    function side(hex, a, b, c, hint) {
-        let ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-        let vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-        const len = Math.hypot(nx, ny, nz) || 1;
-        nx /= len; ny /= len; nz /= len;
-        if (nx * hint[0] + ny * hint[1] + nz * hint[2] < 0) {
-            const t = b; b = c; c = t;
-            nx = -nx; ny = -ny; nz = -nz;
-        }
-        tri(hex, a, b, c, [nx, ny, nz]);
-    }
-
-    // Boden: eine flache Fläche ohne Unterseite (keine Decke darunter).
-    function floor(hex, cx, cz, sx, sz, y = 0) {
+    function floor(m, cx, cz, sx, sz, y = 0) {
         const seg = (n) => Math.max(1, Math.ceil(n / 4));
         const x0 = cx - sx / 2, z0 = cz - sz / 2;
         const nx = seg(sx), nz = seg(sz);
         const at = (i, j) => [x0 + (sx * i) / nx, y, z0 + (sz * j) / nz];
-        for (let i = 0; i < nx; i++) {
-            for (let j = 0; j < nz; j++) {
-                quad(hex, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), [0, 1, 0]);
-            }
+        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+            quad(m, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), [0, 1, 0]);
         }
     }
 
     // Rampe: Keil, der von der Fußkante (Höhe 0) zur Oberkante (Höhe h) ansteigt.
     // dir = '+x' | '-x' | '+z' | '-z' (Richtung des Anstiegs), Fuß liegt bei (cx, cz).
-    function ramp(hex, cx, cz, width, run, h, dir) {
+    function ramp(m, cx, cz, width, run, h, dir) {
         const axis = dir[1];
         const sign = dir[0] === '+' ? 1 : -1;
         const lateral = axis === 'x' ? [0, 0, 1] : [1, 0, 0];
         const along = axis === 'x' ? [sign, 0, 0] : [0, 0, sign];
         const at = (s, t, y) => [cx + lateral[0] * s + along[0] * t, y, cz + lateral[2] * s + along[2] * t];
         const w = width / 2;
-        // Fußkante (t=0), Oberkante (t=run)
         const A = at(-w, 0, 0), B = at(w, 0, 0);
         const C = at(-w, run, h), D = at(w, run, h);
         const E = at(-w, run, 0), F = at(w, run, 0);
         const segW = Math.max(1, Math.ceil(width / 4));
         const segR = Math.max(1, Math.ceil(run / 4));
-        // Schräge in kleinen Vierecken, damit der Server sie günstig abtastet.
         // Jedes Segment startet auf der Höhe des vorigen Segments (sonst entsteht eine Sägezahn-Rampe).
-        for (let i = 0; i < segW; i++) {
-            for (let j = 0; j < segR; j++) {
-                const t0 = (run * j) / segR, t1 = (run * (j + 1)) / segR;
-                const y0 = (h * j) / segR, y1 = (h * (j + 1)) / segR;
-                const s0 = -w + (width * i) / segW, s1 = -w + (width * (i + 1)) / segW;
-                quad(hex, at(s0, t0, y0), at(s1, t0, y0), at(s1, t1, y1), at(s0, t1, y1), [0, 1, 0]);
-            }
+        for (let i = 0; i < segW; i++) for (let j = 0; j < segR; j++) {
+            const t0 = (run * j) / segR, t1 = (run * (j + 1)) / segR;
+            const y0 = (h * j) / segR, y1 = (h * (j + 1)) / segR;
+            const s0 = -w + (width * i) / segW, s1 = -w + (width * (i + 1)) / segW;
+            quad(m, at(s0, t0, y0), at(s1, t0, y0), at(s1, t1, y1), at(s0, t1, y1), [0, 1, 0]);
         }
-        // Rückwand unter dem oberen Rand: 0,1 m niedriger als die Rampe. Der 0,5-m-Kollisionsvoxel
-        // rundet sie damit auf Deckhöhe auf; eine Wand bis zur vollen Höhe würde als Lippe
-        // 0,5 m über das Deck ragen und den Ausstieg sperren. Die Deckplatte deckt die 0,1 m ab.
+        // Rückwand unter dem oberen Rand: 0,1 m niedriger als die Rampe, damit der 0,5-m-Voxel
+        // auf Deckhöhe aufrundet und keine Lippe über das Deck ragt.
         const wallH = Math.max(0, h - 0.1);
-        if (wallH > 0) quad(hex, E, F, at(w, run, wallH), at(-w, run, wallH), [0, 0, sign]);
-        // Seiten (Dreiecke), Unten
-        side(hex, A, E, C, [-lateral[0], 0, -lateral[2]]);
-        side(hex, B, F, D, [lateral[0], 0, lateral[2]]);
-        quad(hex, A, E, F, B, [0, -1, 0]);
+        if (wallH > 0) quad(m, E, F, at(w, run, wallH), at(-w, run, wallH), [0, 0, sign]);
+        triFace(m, A, E, C, [-lateral[0], 0, -lateral[2]]);
+        triFace(m, B, F, D, [lateral[0], 0, lateral[2]]);
+        quad(m, A, E, F, B, [0, -1, 0]);
+    }
+
+    // Flache Markierung knapp über dem Boden (Fahrbahnlinien, Ölflecken).
+    function decal(m, cx, cz, sx, sz, y = 0.015) {
+        quad(m, [cx - sx / 2, y, cz - sz / 2], [cx + sx / 2, y, cz - sz / 2],
+            [cx + sx / 2, y, cz + sz / 2], [cx - sx / 2, y, cz + sz / 2], [0, 1, 0]);
+    }
+
+    // Freier Balken zwischen zwei Punkten (Fachwerk, Geländer, Rohrbrücken).
+    function bar(m, a, b, w, h) {
+        const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
+        const len = Math.hypot(dx, dy, dz);
+        if (len < 1e-6) return;
+        const dir = [dx / len, dy / len, dz / len];
+        const upRef = Math.abs(dir[1]) > 0.9 ? [0, 0, 1] : [0, 1, 0];
+        let side = [dir[1] * upRef[2] - dir[2] * upRef[1], dir[2] * upRef[0] - dir[0] * upRef[2], dir[0] * upRef[1] - dir[1] * upRef[0]];
+        const sl = Math.hypot(...side) || 1;
+        side = [side[0] / sl, side[1] / sl, side[2] / sl];
+        const up = [side[1] * dir[2] - side[2] * dir[1], side[2] * dir[0] - side[0] * dir[2], side[0] * dir[1] - side[1] * dir[0]];
+        const hw = w / 2, hh = h / 2;
+        const corner = (p, s, u) => [
+            p[0] + side[0] * s * hw + up[0] * u * hh,
+            p[1] + side[1] * s * hw + up[1] * u * hh,
+            p[2] + side[2] * s * hw + up[2] * u * hh
+        ];
+        const a0 = corner(a, -1, -1), a1 = corner(a, 1, -1), a2 = corner(a, 1, 1), a3 = corner(a, -1, 1);
+        const b0 = corner(b, -1, -1), b1 = corner(b, 1, -1), b2 = corner(b, 1, 1), b3 = corner(b, -1, 1);
+        const neg = (v) => [-v[0], -v[1], -v[2]];
+        quad(m, a1, a2, b2, b1, side);
+        quad(m, a0, a3, b3, b0, neg(side));
+        quad(m, a3, a2, b2, b3, up);
+        quad(m, a0, a1, b1, b0, neg(up));
+        quad(m, a0, a1, a2, a3, neg(dir));
+        quad(m, b0, b1, b2, b3, dir);
+    }
+
+    function cyl(m, cx, cz, y0, y1, rBottom, seg = 12, rTop = rBottom) {
+        const ring = (y, r) => {
+            const out = [];
+            for (let i = 0; i < seg; i++) {
+                const t = (i / seg) * Math.PI * 2;
+                out.push([cx + Math.cos(t) * r, y, cz + Math.sin(t) * r]);
+            }
+            return out;
+        };
+        const lo = ring(y0, rBottom), hi = ring(y1, rTop);
+        for (let i = 0; i < seg; i++) {
+            const j = (i + 1) % seg;
+            const tm = ((i + 0.5) / seg) * Math.PI * 2;
+            quad(m, lo[i], lo[j], hi[j], hi[i], [Math.cos(tm), 0, Math.sin(tm)]);
+        }
+        if (rBottom > 0.001) for (let i = 0; i < seg; i++) {
+            const j = (i + 1) % seg;
+            triFace(m, [cx, y0, cz], lo[j], lo[i], [0, -1, 0]);
+        }
+        if (rTop > 0.001) for (let i = 0; i < seg; i++) {
+            const j = (i + 1) % seg;
+            triFace(m, [cx, y1, cz], hi[i], hi[j], [0, 1, 0]);
+        }
+    }
+
+    // Liegendes Rohr entlang x oder z.
+    function pipe(m, axis, cx, cy, cz, r, len, seg = 10) {
+        const ring = (s) => {
+            const out = [];
+            for (let i = 0; i < seg; i++) {
+                const t = (i / seg) * Math.PI * 2;
+                const u = Math.cos(t) * r, v = Math.sin(t) * r;
+                out.push(axis === 'x' ? [cx + len * s, cy + v, cz + u] : [cx + u, cy + v, cz + len * s]);
+            }
+            return out;
+        };
+        const lo = ring(-0.5), hi = ring(0.5);
+        for (let i = 0; i < seg; i++) {
+            const j = (i + 1) % seg;
+            const tm = ((i + 0.5) / seg) * Math.PI * 2;
+            const hint = axis === 'x' ? [0, Math.sin(tm), Math.cos(tm)] : [Math.cos(tm), Math.sin(tm), 0];
+            quad(m, lo[i], lo[j], hi[j], hi[i], hint);
+        }
+        const c0 = axis === 'x' ? [cx - len / 2, cy, cz] : [cx, cy, cz - len / 2];
+        const c1 = axis === 'x' ? [cx + len / 2, cy, cz] : [cx, cy, cz + len / 2];
+        for (let i = 0; i < seg; i++) {
+            const j = (i + 1) % seg;
+            triFace(m, c0, lo[j], lo[i], axis === 'x' ? [-1, 0, 0] : [0, 0, -1]);
+            triFace(m, c1, hi[i], hi[j], axis === 'x' ? [1, 0, 0] : [0, 0, 1]);
+        }
+    }
+
+    function sphere(m, cx, cy, cz, rx, ry, rz, segU = 9, segV = 5) {
+        const pt = (iu, iv) => {
+            const u = (iu / segU) * Math.PI * 2;
+            const v = -Math.PI / 2 + (iv / segV) * Math.PI;
+            return [cx + Math.cos(v) * Math.cos(u) * rx, cy + Math.sin(v) * ry, cz + Math.cos(v) * Math.sin(u) * rz];
+        };
+        for (let iv = 0; iv < segV; iv++) for (let iu = 0; iu < segU; iu++) {
+            const a = pt(iu, iv), b = pt(iu + 1, iv), c = pt(iu + 1, iv + 1), d = pt(iu, iv + 1);
+            const mx = (a[0] + c[0]) / 2 - cx, my = (a[1] + c[1]) / 2 - cy, mz = (a[2] + c[2]) / 2 - cz;
+            const ml = Math.hypot(mx, my, mz) || 1;
+            quad(m, a, b, c, d, [mx / ml, my / ml, mz / ml]);
+        }
+    }
+
+    // Treppe aus massiven Stufenblöcken. Die Steigung liegt unter stepHeight, der Boden-Raycast
+    // findet die Trittflächen; die Seiten bleiben begehbar.
+    function stairs(m, cx, cz, width, rise, run, steps, dir, baseY = 0) {
+        const axis = dir[1];
+        const sign = dir[0] === '+' ? 1 : -1;
+        for (let i = 0; i < steps; i++) {
+            const t = run * (i + 0.5);
+            const top = baseY + rise * (i + 1);
+            const px = cx + (axis === 'x' ? sign * t : 0);
+            const pz = cz + (axis === 'z' ? sign * t : 0);
+            box(m, px, top - (rise + 0.02) / 2, pz, axis === 'x' ? run : width, rise + 0.02, axis === 'z' ? run : width);
+        }
+    }
+
+    // Geländer entlang einer Achse. y = Standfläche, h = Höhe über der Standfläche.
+    function railing(m, x0, z0, x1, z1, y, h, post = 0.08) {
+        const alongX = Math.abs(x1 - x0) > Math.abs(z1 - z0);
+        const len = alongX ? Math.abs(x1 - x0) : Math.abs(z1 - z0);
+        if (len < 0.05) return;
+        const dir = alongX ? Math.sign(x1 - x0) : Math.sign(z1 - z0);
+        const n = Math.max(1, Math.round(len / 2));
+        for (let i = 0; i <= n; i++) {
+            const t = (i / n) * len;
+            box(m, alongX ? x0 + dir * t : x0, y + h / 2, alongX ? z0 : z0 + dir * t, post, h, post);
+        }
+        const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+        box(m, cx, y + h, cz, alongX ? len : post, 0.09, alongX ? post : len);
+        box(m, cx, y + h * 0.53, cz, alongX ? len : post * 0.8, 0.06, alongX ? post * 0.8 : len);
     }
 
     function build() {
         const out = [];
-        for (const [hex, p] of parts) {
-            out.push({
-                hex,
-                positions: new Float32Array(p.pos),
-                normals: new Float32Array(p.nrm),
-                indices: new Uint32Array(p.idx),
-                vertexCount: p.count
-            });
-        }
+        for (const p of parts.values()) out.push({
+            name: p.name,
+            positions: new Float32Array(p.pos),
+            normals: new Float32Array(p.nrm),
+            indices: new Uint32Array(p.idx),
+            vertexCount: p.count
+        });
         return out;
     }
-    return { box, floor, ramp, build };
+    return { box, floor, ramp, decal, bar, cyl, pipe, sphere, stairs, railing, quad, triFace, build };
 }
 
 // ---------- GLB schreiben ----------
@@ -159,7 +676,7 @@ function colorFactor(hex) {
     return [srgbToLinear((hex >> 16) & 255), srgbToLinear((hex >> 8) & 255), srgbToLinear(hex & 255), 1];
 }
 
-function writeGlb(file, parts) {
+function writeGlb(file, parts, mats) {
     const gltf = {
         asset: { version: '2.0', generator: 'fps-game arena builder' },
         extensionsUsed: ['KHR_materials_unlit'],
@@ -168,6 +685,9 @@ function writeGlb(file, parts) {
         nodes: [{ mesh: 0, name: 'arena' }],
         meshes: [{ name: 'arena', primitives: [] }],
         materials: [],
+        images: [],
+        textures: [],
+        samplers: [{ magFilter: 9729, minFilter: 9987, wrapS: 10497, wrapT: 10497 }],
         buffers: [{ byteLength: 0 }],
         bufferViews: [],
         accessors: []
@@ -176,7 +696,9 @@ function writeGlb(file, parts) {
     let byteLength = 0;
     const addBufferView = (buffer, target) => {
         while (byteLength % 4) { chunks.push(Buffer.alloc(1)); byteLength++; }
-        gltf.bufferViews.push({ buffer: 0, byteOffset: byteLength, byteLength: buffer.length, target });
+        const view = { buffer: 0, byteOffset: byteLength, byteLength: buffer.length };
+        if (target) view.target = target;
+        gltf.bufferViews.push(view);
         chunks.push(buffer);
         byteLength += buffer.length;
         return gltf.bufferViews.length - 1;
@@ -187,11 +709,9 @@ function writeGlb(file, parts) {
         const accessor = { bufferView, componentType: 5126, count: array.length / components, type: components === 2 ? 'VEC2' : 'VEC3' };
         if (withBounds) {
             const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-            for (let i = 0; i < array.length; i += components) {
-                for (let k = 0; k < components; k++) {
-                    min[k] = Math.min(min[k], array[i + k]);
-                    max[k] = Math.max(max[k], array[i + k]);
-                }
+            for (let i = 0; i < array.length; i += components) for (let k = 0; k < components; k++) {
+                min[k] = Math.min(min[k], array[i + k]);
+                max[k] = Math.max(max[k], array[i + k]);
             }
             accessor.min = min;
             accessor.max = max;
@@ -200,31 +720,63 @@ function writeGlb(file, parts) {
         return gltf.accessors.length - 1;
     };
 
+    const imageCache = new Map();
+    const textureCache = new Map();
+    function textureIndex(texName) {
+        if (textureCache.has(texName)) return textureCache.get(texName);
+        let image = imageCache.get(texName);
+        if (image === undefined) {
+            const painter = TEXTURES[texName];
+            if (!painter) throw new Error('Unbekannte Textur: ' + texName);
+            const png = encodePng(painter());
+            image = gltf.images.push({ bufferView: addBufferView(png), mimeType: 'image/png' }) - 1;
+            imageCache.set(texName, image);
+        }
+        const index = gltf.textures.push({ sampler: 0, source: image }) - 1;
+        textureCache.set(texName, index);
+        return index;
+    }
+
     for (const part of parts) {
+        const def = mats[part.name];
         const position = addVec(part.positions, 3, true);
         const normal = addVec(part.normals, 3, false);
-        // UVs aus der Weltposition: Die Wandtextur in glbmap.js wiederholt sich dann in Metern,
-        // statt auf einem Dreieck zu kleben (ohne UVs bleibt die Wand einfarbig).
+        // UVs aus der Weltposition: Texturen wiederholen sich in Metern statt auf einem Dreieck zu kleben.
+        const tile = def.tile || 4;
         const uvs = new Float32Array((part.positions.length / 3) * 2);
         for (let i = 0, j = 0; i < part.positions.length; i += 3, j += 2) {
             const x = part.positions[i], y = part.positions[i + 1], z = part.positions[i + 2];
             const nx = Math.abs(part.normals[i]), ny = Math.abs(part.normals[i + 1]), nz = Math.abs(part.normals[i + 2]);
-            if (ny > 0.7) { uvs[j] = x / 4; uvs[j + 1] = z / 4; }
-            else if (nx >= nz) { uvs[j] = z / 4; uvs[j + 1] = y / 4; }
-            else { uvs[j] = x / 4; uvs[j + 1] = y / 4; }
+            // glTF-Texturen liegen mit v=0 an der Bildoberkante; deshalb läuft v nach unten.
+            if (ny > 0.7) { uvs[j] = x / tile; uvs[j + 1] = z / tile; }
+            else if (nx >= nz) { uvs[j] = z / tile; uvs[j + 1] = -y / tile; }
+            else { uvs[j] = x / tile; uvs[j + 1] = -y / tile; }
         }
         const uv = addVec(uvs, 2, false);
         const indexBuffer = Buffer.from(part.indices.buffer, part.indices.byteOffset, part.indices.byteLength);
         const indexView = addBufferView(indexBuffer, 34963);
         gltf.accessors.push({ bufferView: indexView, componentType: 5125, count: part.indices.length, type: 'SCALAR' });
         const indices = gltf.accessors.length - 1;
-        gltf.materials.push({
-            name: 'mat' + part.hex.toString(16),
-            pbrMetallicRoughness: { baseColorFactor: colorFactor(part.hex), metallicFactor: 0, roughnessFactor: 1 },
+
+        const material = {
+            name: part.name,
+            pbrMetallicRoughness: { metallicFactor: 0, roughnessFactor: 1 },
             extensions: { KHR_materials_unlit: {} },
             doubleSided: true
+        };
+        if (def.texture) {
+            material.pbrMetallicRoughness.baseColorTexture = { index: textureIndex(def.texture) };
+        } else {
+            material.pbrMetallicRoughness.baseColorFactor = colorFactor(def.color || 0x808080);
+        }
+        if (def.transparent) { material.alphaMode = 'BLEND'; material.pbrMetallicRoughness.baseColorFactor = [1, 1, 1, 1]; }
+        gltf.materials.push(material);
+        gltf.meshes[0].primitives.push({
+            attributes: { POSITION: position, NORMAL: normal, TEXCOORD_0: uv },
+            indices,
+            material: gltf.materials.length - 1,
+            mode: 4
         });
-        gltf.meshes[0].primitives.push({ attributes: { POSITION: position, NORMAL: normal, TEXCOORD_0: uv }, indices, material: gltf.materials.length - 1, mode: 4 });
     }
     gltf.buffers[0].byteLength = byteLength;
 
@@ -250,93 +802,599 @@ function writeGlb(file, parts) {
     console.log(`${path.basename(file)}: ${parts.length} Materialien, ${triangles} Dreiecke, ${Math.round(total / 1024)} KB`);
 }
 
-// ---------- Karte 1: Foundry (Halle mit zwei Containern, Deck und zwei Rampen) ----------
+// ---------- Materialien ----------
+const FOUNDRY_MATS = {
+    floor: { texture: 'concreteDark', tile: 5 },
+    wall: { texture: 'corrugated', tile: 4.5 },
+    steel: { texture: 'steel', tile: 3 },
+    dark: { texture: 'darkMetal', tile: 2.5 },
+    rust: { texture: 'rust', tile: 2.5 },
+    wood: { texture: 'wood', tile: 1.6 },
+    brick: { texture: 'brick', tile: 2.6 },
+    hazard: { texture: 'hazard', tile: 1.2 },
+    grate: { texture: 'grating', tile: 1.2 },
+    glass: { texture: 'winFoundry', tile: 6 },
+    lamp: { texture: 'lamp', tile: 1.2 },
+    ember: { texture: 'ember', tile: 2.5 },
+    stain: { texture: 'stain', tile: 8, transparent: true },
+    rubber: { texture: 'rubber', tile: 1.6 },
+    red: { color: 0x7e1d16, tile: 2 },
+    teal: { color: 0x1d4d50, tile: 2 }
+};
+
+const TERMINAL_MATS = {
+    floor: { texture: 'blueFloor', tile: 5 },
+    floorLight: { texture: 'lightFloor', tile: 4 },
+    wall: { texture: 'plaster', tile: 5 },
+    steel: { texture: 'whiteSteel', tile: 3 },
+    dark: { texture: 'darkMetal', tile: 2.5 },
+    glass: { texture: 'glassTerminal', tile: 6 },
+    roof: { texture: 'roof', tile: 3.5 },
+    wood: { texture: 'benchWood', tile: 1.4 },
+    stone: { texture: 'marble', tile: 3 },
+    teal: { texture: 'teal', tile: 3 },
+    lamp: { texture: 'lamp', tile: 1.2 },
+    hazard: { texture: 'hazard', tile: 1.2 },
+    rubber: { texture: 'rubber', tile: 1.6 },
+    foliage: { texture: 'foliage', tile: 1.5 },
+    board: { texture: 'board', tile: 3 },
+    frame: { color: 0x39414a, tile: 2 },
+    stain: { texture: 'stain', tile: 8, transparent: true }
+};
+
+// ---------- Karte 1: Foundry (Stahlwerk) ----------
 function buildFoundry() {
-    const b = createBuilder();
-    const CONCRETE = 0x424950, STEEL = 0x555d66, WALL = 0x8b8274, RUST = 0x6b3a24;
-    const TEAL = 0x21484b, OCHRE = 0x6b5320, WOOD = 0x4b3a26, ACCENT = 0xd0591e, DARK = 0x3a4048;
+    const b = createBuilder(FOUNDRY_MATS);
 
-    // Boden (Oberkante y=0) und Außenwände
-    b.floor(CONCRETE, 0, 0, 64, 48);
-    b.box(WALL, 0, 5, -23.7, 64.6, 10, 0.6);
-    b.box(WALL, 0, 5, 23.7, 64.6, 10, 0.6);
-    b.box(WALL, -31.7, 5, 0, 0.6, 10, 47.4);
-    b.box(WALL, 31.7, 5, 0, 0.6, 10, 47.4);
+    // --- Hülle ---
+    b.floor('floor', 0, 0, 64, 48);
+    b.box('wall', 0, 6, -23.7, 64.6, 12, 0.6);
+    b.box('wall', 0, 6, 23.7, 64.6, 12, 0.6);
+    b.box('wall', -31.7, 6, 0, 0.6, 12, 47.4);
+    b.box('wall', 31.7, 6, 0, 0.6, 12, 47.4);
 
-    // Mitteldeck mit Stützen, Brüstung und zwei Rampen (Norden und Süden)
-    b.box(STEEL, 0, 2.85, 0, 14, 0.3, 14);
-    for (const x of [-5, 5]) for (const z of [-5, 5]) b.box(DARK, x, 1.35, z, 1, 2.7, 1);
-    b.box(STEEL, -6.9, 3.55, 0, 0.15, 1.1, 14);
-    b.box(STEEL, 6.9, 3.55, 0, 0.15, 1.1, 14);
-    b.ramp(STEEL, 0, -15, 5, 8, 3.0, '+z');
-    b.ramp(STEEL, 0, 15, 5, 8, 3.0, '-z');
-    b.box(ACCENT, -6.9, 3.05, 0, 0.2, 0.12, 14);
-    b.box(ACCENT, 6.9, 3.05, 0, 0.2, 0.12, 14);
+    // Sockelleiste und Pfeiler
+    for (const z of [-23.35, 23.35]) b.box('dark', 0, 0.22, z, 62.8, 0.44, 0.14);
+    for (const x of [-31.35, 31.35]) b.box('dark', x, 0.22, 0, 0.14, 0.44, 46.8);
+    for (const x of [-28, -20, -12, -4, 4, 12, 20, 28]) for (const z of [-23.15, 23.15]) b.box('steel', x, 6, z, 0.7, 12, 0.5);
+    for (const z of [-20, -12, -4, 4, 12, 20]) for (const x of [-31.15, 31.15]) b.box('steel', x, 6, z, 0.5, 12, 0.7);
 
-    // Container (teils gestapelt)
-    b.box(RUST, -20, 1.3, -12, 6, 2.6, 2.6);
-    b.box(TEAL, -20, 3.9, -12, 6, 2.6, 2.6);
-    b.box(OCHRE, 18, 1.3, -14, 6, 2.6, 2.6);
-    b.box(RUST, 18, 3.9, -14, 6, 2.6, 2.6);
-    b.box(TEAL, -22, 1.3, 14, 6, 2.6, 2.6);
-    b.box(RUST, 22, 1.3, 12, 6, 2.6, 2.6);
-    b.box(OCHRE, 0, 1.3, -20.5, 2.6, 2.6, 6);
-    b.box(TEAL, -26, 1.3, -2, 2.6, 2.6, 6);
-    b.box(OCHRE, 26, 1.3, 4, 2.6, 2.6, 6);
-
-    // Kisten als Deckung
-    for (const [x, z] of [[-10, -16], [-12, -16], [10, 16], [12, 16], [-18, 6], [18, -6], [-8, 18], [24, -18], [-24, 18]]) {
-        b.box(WOOD, x, 1, z, 2, 2, 2);
+    // Obere Fensterbänder (Tageslicht in der Halle)
+    for (const side of [-1, 1]) {
+        const zc = side * 23.34, zf = side * 23.24;
+        for (const cx of [-24, -16, -8, 0, 8, 16, 24]) {
+            b.box('glass', cx, 9.4, zc, 6.6, 2.4, 0.1);
+            b.box('steel', cx, 8.12, zf, 7.0, 0.18, 0.22);
+            b.box('steel', cx, 10.68, zf, 7.0, 0.18, 0.22);
+            for (const mx of [-2.2, 0, 2.2]) b.box('steel', cx + mx, 9.4, zf, 0.1, 2.4, 0.2);
+        }
+        const xc = side * 31.34, xf = side * 31.24;
+        for (const cz of [-16, -8, 0, 8, 16]) {
+            b.box('glass', xc, 9.4, cz, 0.1, 2.4, 6.6);
+            b.box('steel', xf, 8.12, cz, 0.22, 0.18, 7.0);
+            b.box('steel', xf, 10.68, cz, 0.22, 0.18, 7.0);
+            for (const mz of [-2.2, 0, 2.2]) b.box('steel', xf, 9.4, cz + mz, 0.2, 2.4, 0.1);
+        }
     }
 
-    // Stützpfeiler an den Wänden
-    for (const x of [-20, 20]) for (const z of [-22.9, 22.9]) b.box(DARK, x, 5, z, 1.2, 10, 1.2);
-    for (const z of [-14, 14]) for (const x of [-30.9, 30.9]) b.box(DARK, x, 5, z, 1.2, 10, 1.2);
+    // --- Dach mit Lichtband und Fachwerk ---
+    b.box('steel', 0, 11.7, -12.8, 62.8, 0.25, 21.2);
+    b.box('steel', 0, 11.7, 12.8, 62.8, 0.25, 21.2);
+    b.box('steel', -29.7, 11.7, 0, 3.4, 0.25, 4.4);
+    b.box('steel', 29.7, 11.7, 0, 3.4, 0.25, 4.4);
+    b.box('glass', 0, 11.7, 0, 56, 0.16, 4.4);
+    for (const z of [-2.2, 2.2]) b.box('dark', 0, 11.82, z, 56.4, 0.18, 0.18);
+    for (let x = -26; x <= 26; x += 4) b.box('dark', x, 11.82, 0, 0.12, 0.16, 4.4);
+    for (const x of [-28, -20, -12, -4, 4, 12, 20, 28]) {
+        b.bar('dark', [x, 9.9, -23], [x, 9.9, 23], 0.22, 0.22);
+        b.bar('dark', [x, 11.45, -23], [x, 11.45, 23], 0.16, 0.16);
+        for (let z = -21; z <= 21; z += 4) b.bar('dark', [x, 9.95, z], [x, 11.45, z], 0.12, 0.12);
+        for (let z = -19; z <= 19; z += 8) {
+            b.bar('dark', [x, 9.95, z], [x, 11.45, z + 4], 0.1, 0.1);
+            b.bar('dark', [x, 9.95, z + 4], [x, 11.45, z + 8], 0.1, 0.1);
+        }
+    }
+
+    // Hängelampen
+    for (const x of [-20, 0, 20]) for (const z of [-9, 9]) {
+        b.bar('dark', [x, 11.4, z], [x, 7.95, z], 0.05, 0.05);
+        b.cyl('dark', x, z, 7.5, 7.95, 0.58, 10, 0.18);
+        b.cyl('lamp', x, z, 7.44, 7.5, 0.34, 12);
+    }
+
+    // --- Portalkran ---
+    for (const z of [-6.5, 6.5]) b.bar('steel', [-30, 8.5, z], [30, 8.5, z], 0.22, 0.26);
+    b.bar('steel', [-8, 8.8, -23], [-8, 8.8, 23], 0.5, 0.62);
+    for (const z of [-6.5, 6.5]) b.box('dark', -8, 8.55, z, 2.4, 0.7, 1.0);
+    b.box('dark', -8, 9.35, 2, 1.5, 0.6, 1.4);
+    b.bar('dark', [-8, 9.05, 2], [-8, 5.7, 2], 0.05, 0.05);
+    b.box('steel', -8, 5.55, 2, 0.5, 0.5, 0.36);
+    b.box('hazard', -8, 5.25, 2, 0.3, 0.14, 0.24);
+
+    // --- Deck mit zwei Rampen ---
+    b.box('steel', 0, 2.85, 0, 14, 0.3, 14);
+    for (const x of [-5, 5]) for (const z of [-5, 5]) b.box('dark', x, 1.35, z, 1, 2.7, 1);
+    b.ramp('steel', 0, -15, 5, 8, 3.0, '+z');
+    b.ramp('steel', 0, 15, 5, 8, 3.0, '-z');
+
+    // Geländer mit Lücken für Rampen und Treppe
+    b.railing('steel', -7, -7, -7, 7, 3.0, 1.1);
+    b.railing('steel', 7, -7, 7, -1.5, 3.0, 1.1);
+    b.railing('steel', 7, 1.5, 7, 7, 3.0, 1.1);
+    b.railing('steel', -7, -7, -2.5, -7, 3.0, 1.1);
+    b.railing('steel', 2.5, -7, 7, -7, 3.0, 1.1);
+    b.railing('steel', -7, 7, -2.5, 7, 3.0, 1.1);
+    b.railing('steel', 2.5, 7, 7, 7, 3.0, 1.1);
+    for (const z of [-6.7, 6.7]) b.box('hazard', 0, 3.02, z, 13.4, 0.03, 0.24);
+    for (const x of [-6.7, 6.7]) b.box('hazard', x, 3.02, 0, 0.24, 0.03, 13.4);
+    b.decal('hazard', 0, -15.45, 5.6, 0.5);
+    b.decal('hazard', 0, 15.45, 5.6, 0.5);
+
+    // Handläufe an den Rampen (schräg)
+    const slopeRailZ = (x, zA, zB, yA, yB) => {
+        b.bar('steel', [x, yA + 1.0, zA], [x, yB + 1.0, zB], 0.09, 0.09);
+        b.bar('steel', [x, yA + 0.55, zA], [x, yB + 0.55, zB], 0.06, 0.06);
+        for (let i = 0; i <= 3; i++) {
+            const t = i / 3, y = yA + (yB - yA) * t, z = zA + (zB - zA) * t;
+            b.box('steel', x, y + 0.5, z, 0.08, 1.0, 0.08);
+        }
+    };
+    slopeRailZ(-2.55, -15, -7, 0, 3);
+    slopeRailZ(2.55, -15, -7, 0, 3);
+    slopeRailZ(-2.55, 15, 7, 0, 3);
+    slopeRailZ(2.55, 15, 7, 0, 3);
+
+    // --- Umlaufsteg an der Ostwand, Brücke und drei Treppen ---
+    b.box('grate', 29.9, 4.9, 0, 2.6, 0.2, 24);
+    for (const z of [-10, -4, 2, 8]) b.box('steel', 30.2, 2.4, z, 0.34, 4.8, 0.34);
+    b.railing('steel', 28.6, -12, 28.6, -9.3, 5.0, 1.1);
+    b.railing('steel', 28.6, -6.7, 28.6, -1.5, 5.0, 1.1);
+    b.railing('steel', 28.6, 1.5, 28.6, 12, 5.0, 1.1);
+    b.railing('steel', 28.6, -12, 31.2, -12, 5.0, 1.1);
+    b.railing('steel', 28.6, 12, 31.2, 12, 5.0, 1.1);
+
+    b.box('grate', 17.8, 4.9, 0, 21.6, 0.2, 3.0);
+    b.railing('steel', 7, -1.5, 28.6, -1.5, 5.0, 1.1);
+    b.railing('steel', 7, 1.5, 8.7, 1.5, 5.0, 1.1);
+    b.railing('steel', 11.3, 1.5, 28.6, 1.5, 5.0, 1.1);
+
+    // Treppe Deck -> Brücke
+    b.stairs('steel', 2.2, 0, 2.8, 0.25, 0.6, 8, '+x', 3.0);
+    for (const z of [-1.4, 1.4]) {
+        b.bar('steel', [2.2, 4.05, z], [7.0, 6.05, z], 0.09, 0.09);
+        b.bar('steel', [2.2, 3.6, z], [7.0, 5.6, z], 0.06, 0.06);
+        for (let i = 0; i <= 3; i++) {
+            const t = i / 3;
+            b.box('steel', 2.2 + 4.8 * t, 3.5 + 2.0 * t + 0.5, z, 0.08, 1.0, 0.08);
+        }
+    }
+
+    // Treppe Brücke -> Boden
+    b.stairs('steel', 10, 11.5, 2.6, 0.25, 0.5, 20, '-z');
+    for (const x of [8.7, 11.3]) {
+        b.bar('steel', [x, 1.05, 11.5], [x, 6.05, 1.5], 0.09, 0.09);
+        b.bar('steel', [x, 0.6, 11.5], [x, 5.6, 1.5], 0.06, 0.06);
+        for (let i = 0; i <= 4; i++) {
+            const t = i / 4;
+            b.box('steel', x, 1.0 + 5.0 * t + 0.5, 11.5 - 10 * t, 0.08, 1.0, 0.08);
+        }
+    }
+
+    // Treppe Umlaufsteg -> Boden
+    b.stairs('steel', 18.6, -8, 2.6, 0.25, 0.5, 20, '+x');
+    for (const z of [-9.3, -6.7]) {
+        b.bar('steel', [18.6, 1.05, z], [28.6, 6.05, z], 0.09, 0.09);
+        b.bar('steel', [18.6, 0.6, z], [28.6, 5.6, z], 0.06, 0.06);
+        for (let i = 0; i <= 4; i++) {
+            const t = i / 4;
+            b.box('steel', 18.6 + 10 * t, 1.0 + 5.0 * t + 0.5, z, 0.08, 1.0, 0.08);
+        }
+    }
+
+    // --- Schmelzofen mit Kamin (Nordwesten) ---
+    b.box('steel', -18.5, 0.25, -19.6, 8, 0.5, 6);
+    b.box('brick', -18.5, 3.4, -19.8, 7, 6.3, 5.6);
+    b.box('dark', -18.5, 2.0, -16.95, 3.6, 3.9, 0.24);
+    b.box('ember', -18.5, 2.0, -16.79, 2.9, 3.1, 0.08);
+    b.box('steel', -18.5, 4.05, -16.9, 3.9, 0.24, 0.4);
+    b.box('brick', -21, 7.2, -20.5, 3.6, 1.6, 3.6);
+    b.cyl('brick', -21, -20.5, 7.9, 15.4, 1.25, 14);
+    for (const y of [9.3, 11.3, 13.3, 15.1]) b.cyl('dark', -21, -20.5, y, y + 0.14, 1.36, 14);
+    b.cyl('dark', -21, -20.5, 15.4, 15.7, 1.5, 14, 1.1);
+    b.pipe('rust', 'x', -12.5, 6.6, -20.5, 0.28, 11);
+    for (const x of [-17, -12, -8]) b.pipe('steel', 'x', x, 6.6, -20.5, 0.36, 0.16);
+    b.pipe('rust', 'z', -6.8, 5.2, -20.5, 0.2, 5);
+    b.box('steel', -15.2, 1.4, -17.1, 1.2, 2.0, 0.4);
+    for (const [dx, col] of [[-0.3, 'red'], [0, 'hazard'], [0.3, 'lamp']]) b.box(col, -15.2 + dx, 1.9, -16.86, 0.14, 0.14, 0.06);
+
+    // --- Walzstraße (Nordosten) ---
+    b.box('steel', 18, 0.5, -19.5, 10.4, 1.0, 5.4);
+    for (const x of [15, 18, 21]) b.pipe('steel', 'z', x, 1.55, -19.5, 0.5, 4.8, 10);
+    for (const z of [-21.6, -17.4]) b.box('dark', 18, 1.7, z, 10.4, 2.4, 0.6);
+    b.box('dark', 24.4, 1.4, -20.9, 2.2, 2.4, 2.2);
+    b.box('hazard', 24.4, 2.66, -20.9, 2.3, 0.2, 2.3);
+    b.box('steel', 12.2, 1.2, -17.4, 1.0, 2.2, 0.5);
+    b.railing('steel', 13, -16.6, 23, -16.6, 0, 1.1);
+
+    // --- Container (Südwesten) ---
+    for (const [x, y, z, m] of [[-19.5, 1.3, 15.5, 'rust'], [-19.5, 3.9, 15.5, 'teal'], [-13, 1.3, 18.6, 'rust']]) {
+        b.box(m, x, y, z, 6, 2.6, 2.6);
+        b.box('dark', x, y, z + 1.32, 5.6, 0.16, 0.08);
+        for (const dx of [-1.8, -0.6, 0.6, 1.8]) b.box('dark', x + dx, y, z + 1.34, 0.1, 2.4, 0.06);
+    }
+
+    // --- Kisten, Paletten, Fässer ---
+    const crate = (x, y, z, s = 2) => {
+        b.box('wood', x, y + s / 2, z, s, s, s);
+        for (const [dx, dz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.box('dark', x + dx * (s / 2 - 0.06), y + s / 2, z + dz * (s / 2 - 0.06), 0.12, s, 0.12);
+    };
+    const pallet = (x, z, y = 0) => {
+        for (const dz of [-0.55, 0, 0.55]) b.box('wood', x, y + 0.12, z + dz, 1.7, 0.07, 0.36);
+        for (const dx of [-0.65, 0.65]) b.box('wood', x + dx, y + 0.055, z, 0.16, 0.11, 1.7);
+    };
+    const barrel = (x, z, m = 'rust') => {
+        b.cyl(m, x, z, 0, 0.95, 0.42, 10);
+        b.cyl('dark', x, z, 0.86, 0.91, 0.45, 10);
+        b.cyl('dark', x, z, 0.24, 0.29, 0.45, 10);
+    };
+    for (const [x, z, s] of [[18, 12, 2], [21.1, 12, 2], [18, 15.1, 2], [21.1, 15.1, 2]]) crate(x, 0, z, s);
+    crate(19.5, 0, 13.5, 2);
+    crate(19.5, 2, 13.5, 2);
+    crate(4, 0, 21, 2); crate(6.2, 0, 21, 2); crate(5.1, 0, 23.2, 2);
+    crate(-12, 0, -19.5, 2); crate(-14.2, 0, -19.5, 1.6);
+    for (const [x, z] of [[-27, 3], [-27, 4.1], [-25.9, 3.55], [-27, 5.2], [23, -8], [24.1, -8], [23, -9.1], [-8, 20], [-6.9, 20], [-8, 21.1]]) barrel(x, z);
+    pallet(16, 18.6); pallet(16, 18.6, 0.2); pallet(22.4, 16.4); pallet(-22.5, -8.5); pallet(-24.2, -8.5);
+
+    // --- Werkstatt und Details an der Südwand ---
+    b.box('steel', 14, 0.92, 22.5, 3.2, 0.12, 1.0);
+    for (const x of [12.6, 15.4]) b.box('dark', x, 0.45, 22.5, 0.14, 0.9, 0.9);
+    b.box('red', 15.2, 1.08, 22.5, 0.5, 0.28, 0.28);
+    b.box('dark', 13.4, 1.1, 22.4, 0.6, 0.3, 0.3);
+    b.box('steel', 14, 1.85, 23.05, 3.2, 1.5, 0.08);
+    for (const [dx, dy, m] of [[-1.1, 0.3, 'dark'], [-0.5, 0.1, 'red'], [0.2, 0.35, 'steel'], [0.9, 0.15, 'dark']]) b.box(m, 14 + dx, 1.85 + dy, 22.96, 0.22, dy + 0.3, 0.06);
+    for (const x of [24.6, 26, 27.4, 28.8]) {
+        b.box('steel', x, 1.05, 22.85, 1.3, 2.1, 0.6);
+        b.box('dark', x, 1.05, 22.54, 0.08, 1.8, 0.02);
+        b.box('dark', x, 1.85, 22.54, 0.5, 0.05, 0.02);
+    }
+    for (const [x, z] of [[-2, 22.9], [20, 22.9]]) {
+        b.box('red', x, 1.1, z, 0.36, 0.7, 0.24);
+        b.box('dark', x, 0.55, z, 0.5, 0.1, 0.3);
+    }
+
+    // Zusätzliche Requisiten an der Nordwand
+    for (const [x, z] of [[-9, -19.5], [-10.1, -19.5], [-9, -20.6], [6, -21]]) b.cyl('rust', x, z, 0, 0.95, 0.42, 10);
+    crate(1.5, 0, -21); crate(3.7, 0, -21);
+    b.box('hazard', -18.5, 3.5, -23.25, 5.0, 0.6, 0.1);
+    b.box('hazard', 18, 3.7, -23.25, 5.0, 0.6, 0.1);
+    b.box('red', -13.4, 1.4, -23.2, 0.8, 1.0, 0.2);
+    b.box('red', 11.6, 1.4, -23.2, 0.8, 1.0, 0.2);
+    crate(-4.5, 0, 3.5, 1.6);
+    b.cyl('teal', 4.6, 4.4, 0, 0.95, 0.42, 10);
+
+    // --- Gabelstapler und Kabeltrommeln ---
+    b.box('hazard', 16, 0.7, 3.6, 1.8, 0.95, 2.6);
+    b.box('dark', 16, 1.3, 2.7, 1.5, 0.55, 0.9);
+    b.box('dark', 16, 1.75, 2.35, 1.5, 0.8, 0.12);
+    b.box('steel', 15.4, 1.6, 5.1, 0.16, 3.2, 0.2);
+    b.box('steel', 16.6, 1.6, 5.1, 0.16, 3.2, 0.2);
+    b.box('steel', 16, 3.15, 5.1, 1.5, 0.16, 0.2);
+    b.box('steel', 16, 0.12, 6.4, 1.5, 0.1, 2.4);
+    for (const z of [2.8, 4.4]) b.pipe('rubber', 'x', 16, 0.36, z, 0.36, 2.0, 10);
+    b.pipe('wood', 'x', 23.5, 0.95, 5.0, 0.95, 1.7, 14);
+    b.pipe('dark', 'x', 23.5, 0.95, 5.0, 0.2, 1.85, 8);
+    b.pipe('wood', 'x', 25.5, 0.95, 8.5, 0.95, 1.7, 14);
+    b.pipe('dark', 'x', 25.5, 0.95, 8.5, 0.2, 1.85, 8);
+    b.box('steel', 14, 0.55, -4.5, 1.5, 1.1, 0.8);
+    b.box('dark', 14, 1.1, -4.5, 1.55, 0.06, 0.85);
+    for (const dx of [-0.55, 0.55]) b.pipe('rubber', 'x', 14 + dx, 0.12, -4.5, 0.12, 0.1, 8);
+
+    // --- Rohre, Kanäle und Kabel an den Wänden ---
+    for (const y of [8.0, 8.55, 9.1]) b.pipe('rust', 'z', -30.9, y, 0, 0.18, 44);
+    for (const y of [8.0, 8.55, 9.1]) for (let z = -20; z <= 20; z += 6) b.pipe('steel', 'z', -30.9, y, z, 0.24, 0.14);
+    b.box('steel', 0, 9.6, -22.6, 44, 0.9, 1.1);
+    for (const x of [-18, -6, 6, 18]) b.box('dark', x, 9.15, -22.6, 0.9, 0.1, 1.2);
+    for (const z of [-18, -10, 8, 16]) b.box('dark', 30.9, 7.4, z, 0.3, 0.18, 0.3);
+    b.box('dark', 31.0, 7.4, 0, 0.2, 0.12, 36);
+    for (const y of [4.4, 4.7]) b.box('dark', -30.9, y, 0, 0.16, 0.12, 34);
+
+    // --- Bodenmarkierungen, Gitter und Flecken ---
+    b.decal('grate', 0, 0, 0.7, 58, 0.012);
+    for (const x of [-8.8, 8.8]) b.decal('hazard', x, 0, 0.2, 17, 0.014);
+    b.decal('stain', -22, -4, 5, 4);
+    b.decal('stain', 5, 14, 6, 4.5);
+    b.decal('stain', 20, -5, 4, 3.2);
+    b.decal('stain', -3, -19, 4, 3);
+    b.decal('stain', 12, 6.5, 3.2, 2.4);
 
     return { id: 'foundry', file: 'maps/foundry.glb', parts: b.build() };
 }
 
-// ---------- Karte 2: Terminal (lange Halle, Mezzanin, Kioske) ----------
+// ---------- Karte 2: Terminal (Flughafenhalle) ----------
 function buildTerminal() {
-    const b = createBuilder();
-    const CONCRETE = 0x424950, STEEL = 0x5b636c, WALL = 0x9a938a, GLASS = 0x2d4d55;
-    const KIOSK = 0x5a4630, ACCENT = 0x1e7f8c, DARK = 0x3a4048;
+    const b = createBuilder(TERMINAL_MATS);
+    const roofY = (z) => 11.2 - Math.abs(z) * (2.6 / 19.4);
+    const roofBand = (m, x0, x1, z0, z1) => {
+        const nx = Math.max(1, Math.ceil((x1 - x0) / 4));
+        const nz = Math.max(1, Math.ceil(Math.abs(z1 - z0) / 4));
+        const at = (i, j) => {
+            const x = x0 + ((x1 - x0) * i) / nx;
+            const z = z0 + ((z1 - z0) * j) / nz;
+            return [x, roofY(z), z];
+        };
+        for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+            b.quad(m, at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1), [0, 1, 0]);
+        }
+    };
 
-    b.floor(CONCRETE, 0, 0, 72, 40);
-    b.box(WALL, 0, 4, -19.7, 72.6, 8, 0.6);
-    b.box(WALL, 0, 4, 19.7, 72.6, 8, 0.6);
-    b.box(WALL, -35.7, 4, 0, 0.6, 8, 39.4);
-    b.box(WALL, 35.7, 4, 0, 0.6, 8, 39.4);
+    // --- Hülle: unten massiv, oben Glasfassade, Satteldach mit Lichtbändern ---
+    b.floor('floor', 0, 0, 72, 40);
+    b.box('wall', -20.65, 2.1, 19.7, 31.3, 4.2, 0.6);
+    b.box('wall', 20.65, 2.1, 19.7, 31.3, 4.2, 0.6);
+    b.box('wall', 0, 3.9, 19.7, 10, 0.6, 0.6);
+    b.box('wall', 0, 2.1, -19.7, 72.6, 4.2, 0.6);
+    b.box('wall', -35.7, 2.1, 0, 0.6, 4.2, 39.4);
+    b.box('wall', 35.7, 2.1, 0, 0.6, 4.2, 39.4);
+    for (const z of [-19.35, 19.35]) b.box('stone', 0, 0.1, z, 71.4, 0.2, 0.12);
+    for (const x of [-35.35, 35.35]) b.box('stone', x, 0.1, 0, 0.12, 0.2, 38.4);
 
-    // Mezzanin über die Nordseite, erreichbar über eine breite Rampe
-    b.box(STEEL, 0, 3.85, -14, 40, 0.3, 10);
-    b.ramp(STEEL, -10, 4, 6, 13, 4.0, '-z');
-    b.box(STEEL, 7, 4.55, -9, 26, 1.1, 0.15);
-    b.box(STEEL, -17, 4.55, -9, 6, 1.1, 0.15);
-    b.box(ACCENT, 0, 4.05, -9.02, 40, 0.12, 0.2);
-    for (const x of [-16, 0, 16]) b.box(DARK, x, 1.85, -18.2, 1, 3.7, 1);
-
-    // Kioske und Bänke im offenen Feld
-    b.box(KIOSK, -18, 1.2, 6, 6, 2.4, 4);
-    b.box(KIOSK, 0, 1.2, -2, 6, 2.4, 4);
-    b.box(KIOSK, 18, 1.2, 6, 6, 2.4, 4);
-    for (const [x, z] of [[-6, 12], [6, 12], [6, -2], [26, -8], [-26, -8]]) {
-        b.box(DARK, x, 0.6, z, 3, 1.2, 1);
+    for (const x of [-30, -20, -10, 0, 10, 20, 30]) {
+        if (x !== 0) b.box('stone', x, 4.3, 19.15, 1.1, 8.6, 1.1);
+        b.box('stone', x, 4.3, -19.15, 1.1, 8.6, 1.1);
     }
-    // Glaswände neben der Rampe, nicht in ihrem Fuß: Bei x = ±10 lagen sie quer auf der Rampe.
-    b.box(GLASS, -24, 0.7, 2, 0.2, 1.4, 8);
-    b.box(GLASS, 24, 0.7, 2, 0.2, 1.4, 8);
+    for (const z of [-14, 0, 14]) for (const x of [-34.95, 34.95]) b.box('stone', x, 4.3, z, 1.1, 8.6, 1.1);
 
-    // Pfeilerreihe
-    for (const x of [-30, 30]) for (const z of [-12, 0, 12]) b.box(DARK, x, 4, z, 1, 8, 1);
-    for (const x of [-14, 14]) b.box(DARK, x, 4, 16, 1, 8, 1);
+    const baysX = [[-35.4, -30], [-30, -20], [-20, -10], [-10, 0], [0, 10], [10, 20], [20, 30], [30, 35.4]];
+    const glassBayZ = (x0, x1, z) => {
+        const w = x1 - x0, cx = (x0 + x1) / 2;
+        b.box('glass', cx, 6.3, z, w - 0.2, 4.2, 0.1);
+        b.box('steel', cx, 4.24, z, w - 0.1, 0.16, 0.2);
+        b.box('steel', cx, 8.36, z, w - 0.1, 0.16, 0.2);
+        b.box('frame', cx, 6.3, z + 0.02, w - 0.1, 0.08, 0.12);
+        for (let k = 1; k < 4; k++) b.box('frame', x0 + (w * k) / 4, 6.3, z + 0.02, 0.09, 4.2, 0.12);
+    };
+    for (const z of [-19.25, 19.25]) for (const [x0, x1] of baysX) glassBayZ(x0, x1, z);
+
+    const baysZ = [[-19.4, -14], [-14, 0], [0, 14], [14, 19.4]];
+    const glassBayX = (z0, z1, x) => {
+        const w = z1 - z0, cz = (z0 + z1) / 2;
+        b.box('glass', x, 6.3, cz, 0.1, 4.2, w - 0.2);
+        b.box('steel', x, 4.24, cz, 0.2, 0.16, w - 0.1);
+        b.box('steel', x, 8.36, cz, 0.2, 0.16, w - 0.1);
+        b.box('frame', x + 0.02, 6.3, cz, 0.12, 0.08, w - 0.1);
+        for (let k = 1; k < 4; k++) b.box('frame', x + 0.02, 6.3, z0 + (w * k) / 4, 0.12, 4.2, 0.09);
+    };
+    for (const x of [-35.25, 35.25]) for (const [z0, z1] of baysZ) glassBayX(z0, z1, x);
+
+    for (const s of [-1, 1]) {
+        roofBand('roof', -35.4, 35.4, 0, s * 4.5);
+        roofBand('roof', -35.4, -22, s * 4.5, s * 7.5);
+        roofBand('roof', 22, 35.4, s * 4.5, s * 7.5);
+        roofBand('glass', -22, 22, s * 4.5, s * 7.5);
+        roofBand('roof', -35.4, 35.4, s * 7.5, s * 19.4);
+    }
+    b.box('steel', 0, 11.05, 0, 71, 0.35, 0.4);
+    for (const z of [-19.3, 19.3]) b.box('steel', 0, 8.62, z, 71, 0.22, 0.3);
+    for (let x = -32; x <= 32; x += 4) for (const s of [-1, 1]) {
+        b.bar('steel', [x, roofY(0) - 0.12, 0], [x, roofY(19.3) - 0.12, s * 19.3], 0.1, 0.16);
+    }
+    for (const s of [-1, 1]) {
+        for (const z of [s * 4.5, s * 7.5]) b.box('steel', 0, roofY(z) + 0.06, z, 44.2, 0.1, 0.14);
+        for (let x = -20; x <= 20; x += 4) b.bar('steel', [x, roofY(s * 4.5) + 0.06, s * 4.5], [x, roofY(s * 7.5) + 0.06, s * 7.5], 0.1, 0.1);
+    }
+    for (let x = -32; x <= 32; x += 8) {
+        b.bar('steel', [x, 7.6, -18], [x, 7.6, 18], 0.2, 0.2);
+        for (const z of [-15, -5, 5, 15]) b.bar('steel', [x, 7.6, z], [x, roofY(z) - 0.25, z], 0.12, 0.12);
+    }
+
+    // Hängende Lichtleisten
+    for (const z of [-6, 0, 6]) for (const x of [-18, 0, 18]) {
+        b.box('steel', x, 7.05, z, 8, 0.16, 0.42);
+        b.box('lamp', x, 6.96, z, 7.6, 0.06, 0.3);
+        for (const dx of [-3.8, 3.8]) b.bar('dark', [x + dx, 7.1, z], [x + dx, roofY(z) - 0.2, z], 0.04, 0.04);
+    }
+
+    // --- Mezzanin ---
+    b.box('stone', 0, 3.825, -14.4, 48, 0.35, 10);
+    for (const x of [-18, -6, 6, 18]) b.box('steel', x, 1.95, -10.1, 0.55, 3.9, 0.55);
+    b.railing('steel', -24, -9.4, -13, -9.4, 4.0, 1.1);
+    b.railing('steel', -7, -9.4, 12, -9.4, 4.0, 1.1);
+    b.railing('steel', 15, -9.4, 24, -9.4, 4.0, 1.1);
+    b.railing('steel', -24, -19.4, -24, -9.4, 4.0, 1.1);
+    b.railing('steel', 24, -19.4, 24, -9.4, 4.0, 1.1);
+    for (const x of [-19.5, 11.5]) {
+        b.box('wall', x, 5.6, -16.1, 6, 3.2, 4.6);
+        b.box('glass', x, 5.6, -13.75, 5.4, 2.4, 0.1);
+        b.box('teal', x, 6.95, -13.72, 6, 0.42, 0.14);
+        b.box('dark', x, 5.2, -13.68, 1.2, 2.4, 0.12);
+        b.box('steel', x, 7.3, -16.1, 6.4, 0.18, 4.9);
+        b.box('teal', x, 7.42, -19.1, 6, 0.24, 0.12);
+    }
+
+    // --- Rampe und Treppe zum Mezzanin ---
+    // Beide enden exakt an der Mezzanin-Kante (z = -9,4); sonst liegt eine 0,4-m-Lücke vor dem Deck.
+    b.ramp('steel', -10, 4, 6, 13.4, 4.0, '-z');
+    b.decal('hazard', -10, 4.45, 6.4, 0.5);
+    const slopeRailZ = (x, zA, zB, yA, yB) => {
+        b.bar('steel', [x, yA + 1.0, zA], [x, yB + 1.0, zB], 0.09, 0.09);
+        b.bar('steel', [x, yA + 0.55, zA], [x, yB + 0.55, zB], 0.06, 0.06);
+        for (let i = 0; i <= 3; i++) {
+            const t = i / 3, y = yA + (yB - yA) * t, z = zA + (zB - zA) * t;
+            b.box('steel', x, y + 0.5, z, 0.08, 1.0, 0.08);
+        }
+    };
+    slopeRailZ(-13.05, 4, -9.4, 0, 4);
+    slopeRailZ(-6.95, 4, -9.4, 0, 4);
+    b.stairs('steel', 13.5, 2.0, 3, 0.2, 0.57, 20, '-z');
+    slopeRailZ(12.05, 2.0, -9.4, 0, 4);
+    slopeRailZ(14.95, 2.0, -9.4, 0, 4);
+
+    // --- Check-in mit Monitoren und Gepäckband ---
+    for (const cx of [-14, 14]) {
+        b.box('stone', cx, 0.55, -17.9, 16, 1.1, 1.2);
+        b.box('teal', cx, 0.62, -17.28, 16, 0.5, 0.06);
+        b.box('stone', cx, 1.13, -17.9, 16.4, 0.08, 1.45);
+        b.box('dark', cx, 0.45, -18.85, 15.4, 0.9, 0.7);
+        b.box('rubber', cx, 0.92, -18.85, 15.4, 0.06, 0.74);
+        for (let dx = -6.6; dx <= 6.6; dx += 2.2) {
+            b.box('dark', cx + dx, 1.28, -17.9, 0.18, 0.26, 0.18);
+            b.box('dark', cx + dx, 1.62, -17.95, 0.5, 0.34, 0.08);
+        }
+        b.box('teal', cx, 3.55, -19.24, 15, 0.7, 0.1);
+    }
+    for (const side of [-1, 1]) {
+        for (let i = 0; i <= 4; i++) {
+            const x = side * (8 + i * 3);
+            b.cyl('steel', x, -15.6, 0, 0.02, 0.22, 10);
+            b.cyl('steel', x, -15.6, 0.02, 0.95, 0.05, 8);
+            b.cyl('dark', x, -15.6, 0.9, 0.96, 0.08, 8);
+            if (i) b.bar('dark', [side * (8 + (i - 1) * 3), 0.86, -15.6], [x, 0.86, -15.6], 0.04, 0.09);
+        }
+    }
+
+    // --- Gepäckkarussell ---
+    const seg = 36;
+    for (let i = 0; i < seg; i++) {
+        const a0 = (i / seg) * Math.PI * 2, a1 = ((i + 1) / seg) * Math.PI * 2;
+        const P = (rx, rz, a, y) => [-20 + Math.cos(a) * rx, y, 8 + Math.sin(a) * rz];
+        const o0 = P(5.6, 3.0, a0, 0.85), o1 = P(5.6, 3.0, a1, 0.85);
+        const i0 = P(4.35, 1.75, a0, 0.85), i1 = P(4.35, 1.75, a1, 0.85);
+        const o0b = P(5.6, 3.0, a0, 0.08), o1b = P(5.6, 3.0, a1, 0.08);
+        const i0b = P(4.35, 1.75, a0, 0.08), i1b = P(4.35, 1.75, a1, 0.08);
+        const am = (a0 + a1) / 2;
+        b.quad('rubber', o0, o1, i1, i0, [0, 1, 0]);
+        b.quad('steel', o0b, o1b, o1, o0, [Math.cos(am), 0, Math.sin(am)]);
+        b.quad('steel', i0b, i1b, i1, i0, [-Math.cos(am), 0, -Math.sin(am)]);
+    }
+    for (const [a, m] of [[0.6, 'wood'], [2.4, 'dark'], [4.1, 'wood'], [5.4, 'dark']]) {
+        b.box(m, -20 + Math.cos(a) * 5.0, 1.16, 8 + Math.sin(a) * 2.4, 0.95, 0.62, 0.6);
+    }
+
+    // --- Café ---
+    b.box('stone', 21, 0.55, 5.2, 8, 1.1, 0.9);
+    b.box('stone', 21, 1.13, 5.2, 8.4, 0.08, 1.05);
+    b.box('teal', 21, 0.62, 5.66, 8, 0.5, 0.06);
+    b.box('stone', 21, 0.5, 10.4, 7.4, 1.0, 0.8);
+    b.box('dark', 19.2, 1.42, 5.2, 1.4, 0.6, 0.7);
+    b.box('glass', 23, 1.38, 5.2, 2.2, 0.55, 0.7);
+    b.box('board', 21, 2.55, 10.3, 6, 0.8, 0.12);
+    for (const [x, z] of [[18.3, 8.2], [21.4, 8.6], [23.9, 7.6]]) {
+        b.cyl('wood', x, z, 0.72, 0.79, 0.62, 14);
+        b.cyl('dark', x, z, 0.05, 0.72, 0.07, 8);
+        b.cyl('dark', x, z, 0, 0.06, 0.32, 10);
+        for (const [dx, dz] of [[-1.0, 0], [1.0, 0]]) {
+            b.cyl('dark', x + dx, z + dz, 0.54, 0.6, 0.24, 10);
+            b.cyl('dark', x + dx, z + dz, 0.03, 0.54, 0.055, 8);
+            b.cyl('dark', x + dx, z + dz, 0, 0.03, 0.26, 10);
+        }
+    }
+
+    // Café-Rückwand, Ablagen und Tassen
+    for (const y of [1.75, 2.15]) b.box('wood', 21, y, 10.55, 6.8, 0.06, 0.35);
+    for (let i = 0; i < 10; i++) b.box('lamp', 18.4 + i * 0.6, 2.24, 10.55, 0.16, 0.12, 0.16);
+    b.box('teal', 21, 2.95, 10.65, 7.0, 0.5, 0.1);
+
+    // --- Sitzbänke, Bäume, Info-Pavillon ---
+    const bench = (x, z, y = 0, alongX = true) => {
+        if (alongX) {
+            b.box('wood', x, y + 0.46, z, 2.2, 0.1, 0.5);
+            b.box('wood', x, y + 0.75, z + 0.29, 2.2, 0.5, 0.09);
+            for (const dx of [-0.85, 0.85]) b.box('dark', x + dx, y + 0.22, z, 0.1, 0.44, 0.44);
+        } else {
+            b.box('wood', x, y + 0.46, z, 0.5, 0.1, 2.2);
+            b.box('wood', x + 0.29, y + 0.75, z, 0.09, 0.5, 2.2);
+            for (const dz of [-0.85, 0.85]) b.box('dark', x, y + 0.22, z + dz, 0.44, 0.44, 0.1);
+        }
+    };
+    for (const x of [-6, 0, 6]) bench(x, 9.6);
+    for (const x of [-4, 2]) bench(x, -11.8, 4.0);
+    const tree = (x, z, y = 0) => {
+        b.box('stone', x, y + 0.35, z, 1.8, 0.7, 1.8);
+        b.box('dark', x, y + 0.71, z, 1.5, 0.06, 1.5);
+        b.cyl('wood', x, z, y + 0.7, y + 2.4, 0.17, 7);
+        b.sphere('foliage', x, y + 2.7, z, 1.25, 1.0, 1.25, 8, 5);
+        b.sphere('foliage', x + 0.5, y + 3.2, z - 0.3, 0.85, 0.7, 0.85, 7, 4);
+        b.sphere('foliage', x - 0.55, y + 2.4, z + 0.4, 0.8, 0.65, 0.8, 7, 4);
+    };
+    tree(-27, 4);
+    tree(-6, -3);
+    tree(7, 12);
+    tree(28, -6);
+    tree(-22, -11.5, 4.0);
+    for (const [x, z] of [[-28, 8], [16, 11.8], [-2, -13.6]]) {
+        b.box('stone', x, 0.35, z, 1.4, 0.7, 1.4);
+        b.sphere('foliage', x, 1.05, z, 0.7, 0.55, 0.7, 7, 4);
+    }
+    b.cyl('stone', 0, 3, 0, 1.2, 1.15, 16);
+    b.cyl('teal', 0, 3, 0.95, 1.12, 1.17, 16);
+    b.cyl('dark', 0, 3, 1.2, 1.26, 1.0, 16);
+    b.cyl('board', 0, 3, 1.24, 1.7, 1.02, 16);
+    b.cyl('steel', 0, 3, 1.7, 1.78, 1.15, 16);
+    for (const [x, z] of [[-6.2, 4.6], [-17.6, 4.0], [-13.2, 10.9], [-25.6, 11.8]]) b.box('dark', x, 0.3, z, 0.9, 0.6, 0.55);
+    b.box('teal', 0, 4.05, 18.95, 10, 0.7, 0.14);
+
+    // --- Sicherheitskontrolle ---
+    for (const x of [26, 31]) {
+        b.box('steel', x, 1.3, -1.4, 0.5, 2.6, 0.5);
+        b.box('steel', x, 1.3, 1.4, 0.5, 2.6, 0.5);
+        b.box('steel', x, 2.75, 0, 0.5, 0.4, 3.3);
+        b.box('dark', x, 1.5, -1.12, 0.18, 1.9, 0.5);
+        b.box('dark', x, 1.5, 1.12, 0.18, 1.9, 0.5);
+        b.box('hazard', x, 2.6, 0, 0.54, 0.12, 3.0);
+    }
+    b.box('steel', 28.5, 0.45, 2.9, 5.5, 0.9, 0.9);
+    b.box('steel', 28.5, 0.05, 2.9, 5.8, 0.1, 1.1);
+
+    // --- Kofferwagen, Abfalleimer, Wandtafeln ---
+    for (const [x, z] of [[-20, 12.5], [-16, 15.5]]) {
+        b.box('steel', x, 0.55, z, 1.9, 0.1, 0.95);
+        b.box('dark', x, 0.95, z - 0.42, 1.9, 0.08, 0.08);
+        for (const dx of [-0.8, 0.8]) b.box('dark', x + dx, 0.75, z - 0.42, 0.06, 0.5, 0.06);
+        for (const [dx, dz] of [[-0.7, -0.28], [0.7, -0.28], [-0.7, 0.28], [0.7, 0.28]]) b.pipe('dark', 'x', x + dx, 0.2, z + dz, 0.14, 0.09, 8);
+    }
+    for (const [x, z] of [[14, 11], [-8, 12.2], [26, 11.5], [-26, 10.5]]) b.cyl('dark', x, z, 0, 0.9, 0.32, 10);
+    for (const [x, m] of [[-24, 'teal'], [-18, 'board'], [18, 'teal'], [24, 'board']]) b.box(m, x, 2.2, 19.27, 2.6, 1.4, 0.1);
+    for (const [x, z] of [[-12, 7.5], [12, 7.5]]) {
+        b.box('teal', x, 5.4, z, 2.6, 0.55, 0.12);
+        for (const dx of [-1.1, 1.1]) b.bar('dark', [x + dx, 5.7, z], [x + dx, 7.2, z], 0.04, 0.04);
+    }
+
+    // --- Anzeigetafel und Eingang ---
+    b.box('steel', 0, 6.3, -2, 9.2, 2.0, 0.16);
+    b.box('dark', 0, 6.3, -2, 8.8, 1.6, 0.24);
+    b.box('teal', 0, 6.93, -2.14, 8.4, 0.3, 0.02);
+    for (let row = 0; row < 6; row++) {
+        const y = 5.72 + row * 0.22;
+        b.box('lamp', -2.8, y, -2.14, 3.0, 0.1, 0.02);
+        b.box('hazard', 2.7, y, -2.14, 1.1, 0.1, 0.02);
+    }
+    for (const dx of [-3.8, 3.8]) b.bar('dark', [dx, 7.3, -2], [dx, roofY(-2) - 0.2, -2], 0.05, 0.05);
+
+    for (const x of [-5, -2.5, 0, 2.5, 5]) {
+        b.box('steel', x, 1.75, 19.3, 0.1, 3.5, 0.16);
+        if (x < 5) b.box('glass', x + 1.25, 1.75, 19.3, 2.4, 3.4, 0.08);
+    }
+    b.box('steel', 0, 3.52, 19.3, 10.2, 0.16, 0.2);
+    b.box('steel', -3.6, 1.1, 19.18, 0.07, 0.9, 0.1);
+    b.box('steel', 3.6, 1.1, 19.18, 0.07, 0.9, 0.1);
+    b.box('steel', 0, 3.95, 17.9, 13, 0.2, 3.0);
+    for (const x of [-6, 6]) b.box('steel', x, 1.95, 17.9, 0.3, 3.9, 0.3);
+    b.decal('floorLight', 0, 17.2, 9, 2.2);
+
+    // --- Bodendetails ---
+    b.decal('floorLight', 0, 0, 60, 3.6, 0.012);
+    b.decal('floorLight', 0, 14.8, 40, 0.25, 0.012);
+    b.decal('stain', -20, 12, 5, 3.6);
+    b.decal('stain', 9, 5, 3.6, 3);
+    b.decal('stain', -4, -8, 4.2, 3.2);
+    b.decal('stain', 24, -4, 3, 2.6);
 
     return { id: 'terminal', file: 'maps/terminal.glb', parts: b.build() };
 }
 
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
 for (const arena of [buildFoundry(), buildTerminal()]) {
-    writeGlb(path.join(ROOT, arena.file), arena.parts);
+    writeGlb(path.join(ROOT, arena.file), arena.parts, arena.id === 'foundry' ? FOUNDRY_MATS : TERMINAL_MATS);
     // Spawnpunkte haben genau einen Eigentümer: maps/index.json.
     const entry = manifest.maps.find((m) => m.id === arena.id);
     console.log('  Spawns (maps/index.json):', JSON.stringify(entry && entry.spawns));

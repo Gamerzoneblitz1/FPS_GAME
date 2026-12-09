@@ -206,6 +206,66 @@ test('echte Slope-Dreiecke sind geladen und schneidbar', () => {
     }
 });
 
+// Höhe des Dreiecks an (x, z) über Baryzentren; null außerhalb.
+function triYAt(t, o, x, z) {
+    const ax = t[o], ay = t[o + 1], az = t[o + 2];
+    const bx = t[o + 3], by = t[o + 4], bz = t[o + 5];
+    const cx = t[o + 6], cy = t[o + 7], cz = t[o + 8];
+    const v0x = cx - ax, v0z = cz - az, v1x = bx - ax, v1z = bz - az;
+    const den = v0x * v1z - v1x * v0z;
+    if (Math.abs(den) < 1e-9) return null;
+    const v2x = x - ax, v2z = z - az;
+    const u = (v2x * v1z - v1x * v2z) / den;
+    const v = (v0x * v2z - v2x * v0z) / den;
+    if (u < -1e-6 || v < -1e-6 || u + v > 1 + 1e-6) return null;
+    return ay + u * (cy - ay) + v * (by - ay);
+}
+
+function surfaceAt(t, x, z, yMin, yMax) {
+    for (const [arr, n] of [[t.floors, t.floorCount], [t.slopes, t.slopeCount]]) {
+        for (let i = 0; i < n; i++) {
+            const y = triYAt(arr, i * 9, x, z);
+            if (y !== null && y >= yMin && y <= yMax) return true;
+        }
+    }
+    return false;
+}
+
+function floorAt(t, x, z, yMin, yMax) {
+    for (let i = 0; i < t.floorCount; i++) {
+        const f = t.floors, o = i * 9;
+        if (f[o + 1] < yMin || f[o + 4] < yMin || f[o + 7] < yMin) continue;
+        if (f[o + 1] > yMax || f[o + 4] > yMax || f[o + 7] > yMax) continue;
+        if (triYAt(f, o, x, z) !== null) return true;
+    }
+    return false;
+}
+
+test('Arena-Spawns stehen auf Boden (Foundry und Terminal)', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
+    for (const entry of manifest.maps) {
+        if (entry.type !== 'glb' || !Array.isArray(entry.spawns)) continue;
+        const t = loadTable(path.join(ROOT, 'maps', entry.id + '.occluders.json'), entry.id);
+        assert.ok(t, 'Tabelle fehlt: ' + entry.id);
+        for (const [x, , z] of entry.spawns) {
+            assert.ok(floorAt(t, x, z, -0.05, 0.1), `${entry.id}: Spawn (${x}, ${z}) hat keinen Boden bei y = 0`);
+        }
+    }
+});
+
+test('Terminal: Rampe und Treppe schließen lückenlos an das Mezzanin an', () => {
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
+    const entry = manifest.maps.find(e => e.id === 'terminal');
+    const t = loadTable(path.join(ROOT, 'maps', 'terminal.occluders.json'), 'terminal');
+    assert.ok(entry && t);
+    // Der Weg nach oben darf vor der Deckkante (z = -9,4) nicht ins Leere laufen.
+    for (const x of [-10, 13.5]) {
+        for (const z of [-9.3, -9.15]) {
+            assert.ok(surfaceAt(t, x, z, 3.8, 4.1), `Terminal: kein Boden am oberen Ende (x = ${x}, z = ${z})`);
+        }
+    }
+});
+
 test('sourceHash reagiert auf jede platzierungsrelevante Einstellung', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     const entry = manifest.maps.find(e => e.type === 'glb');
@@ -393,8 +453,8 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
     const expected = {
         'mirage-cs2': { wall: 7114, floor: 39123, slope: 25928, total: 7114 },
         italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
-        foundry: { wall: 234, floor: 904, slope: 16, total: 234 },
-        terminal: { wall: 189, floor: 894, slope: 16, total: 189 }
+        foundry: { wall: 917, floor: 6852, slope: 764, total: 917 },
+        terminal: { wall: 514, floor: 6812, slope: 374, total: 514 }
     };
     for (const entry of manifest.maps) {
         if (entry.type !== 'glb') continue;

@@ -75,15 +75,23 @@ in die Tabelle. Die Scan-Kosten von `losBlocked` misst `npm run bench:occluders`
 ## Arenen aus dem Generator (Foundry, Terminal)
 
 `maps/foundry.glb` und `maps/terminal.glb` sind selbst erzeugte Arenen. Die Quelle ist
-`scripts/build-arena-glb.mjs` (Boxen und Rampen, keine Texturen, keine fremden Assets).
+`scripts/build-arena-glb.mjs`. Das Skript schreibt auch die Texturen (256×256-PNG aus Code,
+im GLB eingebettet): Beton, rostiges Wellblech, Stahlplatten, Ziegel, Holz, Fliesen- und
+Metallböden, Glas, Lampen und Markierungen. Es gibt keine fremden Assets und keinen Download.
+
+Foundry hat drei Ebenen (Boden, Deck, Laufsteg) und drei Treppen. Terminal hat zwei Ebenen
+(Boden, Mezzanin) mit breiter Rampe und Treppe. Dazu kommen Schmelzofen mit Kamin,
+Walzstraße, Portalkran, Rohre, Regale, Bänke, Gepäckband, Café, Check-in und
+Sicherheitsschleusen.
 
 ```bash
 npm run build:arena       # schreibt beide GLB neu
 npm run build:occluders   # schreibt die Occluder-Tabellen dazu
 ```
 
-Maße, Farben und Deckung stehen als Aufrufe in `buildFoundry()` bzw. `buildTerminal()`.
-Die Spawnpunkte stehen nur in `maps/index.json`; der Build gibt sie zur Kontrolle aus.
+Maße, Materialien, Texturen und Deckung stehen als Aufrufe in `buildFoundry()` bzw.
+`buildTerminal()`, die Texturfunktionen in `TEXTURES`. Die Spawnpunkte stehen nur in
+`maps/index.json`; der Build gibt sie zur Kontrolle aus.
 
 ## Hinweise
 

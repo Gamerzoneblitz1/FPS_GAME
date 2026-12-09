@@ -68,20 +68,21 @@
         "dm"
       ],
       "wallColor": "#a09788",
-      "sun": 1.9,
-      "sunColor": "#ffe4c0",
+      "sun": 1.7,
+      "sunColor": "#ffdcb0",
       "sunDir": [
         0.35,
         0.85,
         0.4
       ],
-      "ambient": 0.5,
+      "ambientColor": "#c6b6a2",
+      "ambient": 0.55,
       "hemisphere": 0.8,
       "skyTop": "#3c4a58",
       "skyHorizon": "#9aa7b4",
       "groundColor": "#5d5548",
-      "background": "#6d7480",
-      "fogDensity": 0.004,
+      "background": "#6c7177",
+      "fogDensity": 0.0045,
       "spawns": [
         [-26, 2, -18],
         [8, 2, -19],
@@ -106,20 +107,21 @@
         "dm"
       ],
       "wallColor": "#b0a89c",
-      "sun": 2.0,
+      "sun": 1.4,
       "sunColor": "#fff0d6",
       "sunDir": [
         0.52,
         0.78,
         0.34
       ],
-      "ambient": 0.55,
-      "hemisphere": 0.85,
+      "ambientColor": "#c8d2dc",
+      "ambient": 0.48,
+      "hemisphere": 0.78,
       "skyTop": "#4f83b8",
       "skyHorizon": "#d6dee4",
       "groundColor": "#6a6a66",
-      "background": "#9fb6c8",
-      "fogDensity": 0.003,
+      "background": "#a8bccc",
+      "fogDensity": 0.0016,
       "spawns": [
         [-30, 2, -14],
         [30, 2, -14],
@@ -127,7 +129,7 @@
         [30, 2, 14],
         [0, 2, 14],
         [-12, 2, 14],
-        [12, 2, 14],
+        [13.5, 2, 14],
         [0, 2, -6],
         [-22, 2, 0],
         [22, 2, 0]
