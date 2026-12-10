@@ -8,7 +8,7 @@
     "build:arena": "node scripts/build-arena-glb.mjs",
     "build:occluders": "node scripts/build-occluders.mjs",
     "bench:occluders": "node scripts/bench-occluders.mjs",
-    "test": "node test/stattrak.test.mjs && node test/error-box.test.mjs && node test/start-queue.test.mjs && node test/spray.test.mjs && node test/grenades.test.mjs && node test/occluders.test.mjs && node test/nade-server.test.mjs && node test/hands.test.mjs"
+    "test": "node test/stattrak.test.mjs && node test/error-box.test.mjs && node test/start-queue.test.mjs && node test/spray.test.mjs && node test/grenades.test.mjs && node test/occluders.test.mjs && node test/nade-server.test.mjs && node test/hands.test.mjs && node test/spawn-aim.test.mjs"
   },
   "dependencies": {
     "express": "^4.18.2",

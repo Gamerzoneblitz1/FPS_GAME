@@ -13,6 +13,7 @@ import { createBotHost } from './bots.js';
 import { createModes, TEAM_COLORS } from './modes.js';
 import { DEFAULTS as CONTROL_DEFAULTS, sanitizeControls, renderCrosshairSVG, wrapAngle, CROSSHAIR_STYLES, CROSSHAIR_COLORS } from './settings.js';
 import { pendingStartAction } from './start-queue.js';
+import { aimForSpawn } from './spawn-aim.mjs';
 
 // Socket-Server: gleicher Origin wie die Seite (Render liefert Frontend + Socket aus).
 // Nur beim lokalen Oeffnen als Datei (file://) wird der produktive Render-Server genutzt.
@@ -887,6 +888,7 @@ function init() {
             velocity.set(0, 0, 0);
             canJump = true;
             health = 100; updateHealthUI();
+            faceSpawn(me.x, me.z);
             if (isDead) doRespawn();
         }
     });
@@ -3053,13 +3055,109 @@ function collidersNear(x, z) {
     return colliderGrid.get(cellKey(Math.floor(x / CGRID), Math.floor(z / CGRID))) || _noColliders;
 }
 
-// Blickrichtung beim Spawn: Team-Yaw aus maps/index.json (spawnYaw), sonst zur Kartenmitte.
-function faceSpawn(x, z, team) {
-    const entry = mapManifest && mapManifest.maps.find(m => m.id === currentMapId);
-    const deg = entry && entry.spawnYaw && entry.spawnYaw[String(team || '').toLowerCase()];
-    const yaw = Number.isFinite(deg) ? deg * Math.PI / 180 : Math.atan2(x, z);
-    camera.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+// Kollisionsboxen für die Spawn-Blickrichtung. WeakMap: jede geladene Karte hat ihre eigene Liste.
+const spawnAimBoxCache = new WeakMap();
+function spawnAimBoxes() {
+    if (!Array.isArray(colliders) || colliders.length === 0) return [];
+    let boxes = spawnAimBoxCache.get(colliders);
+    if (boxes) return boxes;
+    boxes = [];
+    for (const b of colliders) {
+        if (!b || !b.min || !b.max) continue;
+        boxes.push([b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]);
+    }
+    spawnAimBoxCache.set(colliders, boxes);
+    return boxes;
+}
+
+// Blickrichtung beim Spawn: freie Sichtlinie in die Karte, nicht gegen die nächste Wand.
+// Die Kollisionsdaten sind beim Aufruf geladen; die Kamera steht bereits am Spawnpunkt.
+function faceSpawn(x, z) {
+    const aim = aimForSpawn(x, z, camera.position.y, spawnAimBoxes());
+    const yaw = aim.yaw * Math.PI / 180;
+    const pitch = aim.pitch * Math.PI / 180;
+    camera.quaternion.setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
     _lookPrev = null; // Empfindlichkeits-Basis zurücksetzen, damit der erste Mauszug nicht springt
+}
+
+// ---- Aufzug (nur Karten mit "lift" in maps/index.json) ----
+let liftRig = null;
+let liftSupportY = null;
+
+function clearLift() {
+    if (!liftRig) { liftSupportY = null; return; }
+    scene.remove(liftRig.group);
+    liftRig.group.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) o.material.dispose();
+    });
+    liftRig = null;
+    liftSupportY = null;
+}
+
+function setupLift(entry) {
+    clearLift();
+    const L = entry && entry.lift;
+    if (!L || !scene) return;
+    const matSteel = new THREE.MeshStandardMaterial({ color: 0x68707a, metalness: 0.55, roughness: 0.5 });
+    const matHazard = new THREE.MeshStandardMaterial({ color: 0xd0aa2c, metalness: 0.2, roughness: 0.7 });
+    const g = new THREE.Group();
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(L.sx, 0.24, L.sz), matSteel);
+    deck.position.y = -0.12;
+    deck.receiveShadow = true;
+    g.add(deck);
+    const edge = 0.18, et = 0.035;
+    for (const [x, z, sx, sz] of [
+        [0, -L.sz / 2 + edge / 2, L.sx, edge],
+        [0, L.sz / 2 - edge / 2, L.sx, edge],
+        [-L.sx / 2 + edge / 2, 0, edge, L.sz],
+        [L.sx / 2 - edge / 2, 0, edge, L.sz]
+    ]) {
+        const e = new THREE.Mesh(new THREE.BoxGeometry(sx, et, sz), matHazard);
+        e.position.set(x, 0.02, z);
+        g.add(e);
+    }
+    for (const x of [-L.sx / 2 + 0.3, L.sx / 2 - 0.3]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, L.sz), matSteel);
+        beam.position.set(x, -0.35, 0);
+        g.add(beam);
+    }
+    g.position.set(L.x, L.bottom, L.z);
+    scene.add(g);
+    liftRig = { group: g, x: L.x, z: L.z, sx: L.sx, sz: L.sz, bottom: L.bottom, top: L.top, t: 0 };
+}
+
+// Die Plattform pendelt zwischen unten und oben (2,5 s Halt, 4 s hoch, 2,5 s Halt, 3 s runter).
+function updateLift(delta) {
+    liftSupportY = null;
+    if (!liftRig) return;
+    const L = liftRig;
+    L.t += delta;
+    const t = L.t % 12;
+    let k;
+    if (t < 2.5) k = 0;
+    else if (t < 6.5) k = (t - 2.5) / 4;
+    else if (t < 9) k = 1;
+    else k = 1 - (t - 9) / 3;
+    k = k * k * (3 - 2 * k);
+    const y = L.bottom + (L.top - L.bottom) * k;
+    const prevY = L.group.position.y;
+    L.group.position.y = y;
+    if (!isDead) {
+        const inside = Math.abs(camera.position.x - L.x) <= L.sx / 2 + 0.25 &&
+                       Math.abs(camera.position.z - L.z) <= L.sz / 2 + 0.25;
+        // Wer auf der Plattform steht, fährt mit: die Füße folgen der Plattformhöhe.
+        // Nicht beim Jump (sonst wird der Absprung jeden Frame zurückgesetzt) und nur
+        // innerhalb der echten Plattform, nicht am Rand der oberen Etage.
+        const onIt = Math.abs(camera.position.x - L.x) <= L.sx / 2 - 0.15 &&
+                     Math.abs(camera.position.z - L.z) <= L.sz / 2 - 0.15;
+        if (inside && velocity.y <= 0 && onIt && Math.abs(feetY - prevY) < 0.5) {
+            feetY = y;
+            liftSupportY = y;
+        } else if (inside && Math.abs(feetY - y) < 0.9) {
+            liftSupportY = y;
+        }
+    }
 }
 
 function teleportToRandomSpawn() {
@@ -3179,6 +3277,7 @@ async function switchMap(id) {
     setMapStatus(`Lade ${entry.name} …`);
     // alte Karte entfernen (Speicher freigeben); bis die neue steht, gibt es keine Kollision
     if (mapHandle) { mapHandle.dispose(); mapHandle = null; }
+    clearLift();
     colliders = []; groundMeshes = []; navMeshes = []; shootBlockers = []; skyboxGroup = null; portalRings = [];
     buildColliderGrid();
 
@@ -3201,6 +3300,7 @@ async function switchMap(id) {
         skyboxGroup = colliders.skyboxGroup || null;
         portalRings = colliders.portalRings || [];
         buildColliderGrid();
+        setupLift(handle.entry);
         try { localStorage.setItem('nv_map', currentMapId); } catch (e) { /* ignorieren */ }
         teleportToRandomSpawn();
         const title = document.getElementById('map-title');
@@ -3655,6 +3755,7 @@ function animate() {
     if (fpsEl) { fpsFrames++; if (time - fpsLast >= 500) { fpsEl.textContent = Math.round(fpsFrames * 1000 / (time - fpsLast)) + ' FPS'; fpsFrames = 0; fpsLast = time; } }
     const delta = (time - prevTime) / 1000;
 
+    updateLift(delta);
     applyMouseSensitivity(); // vor der Bewegung, damit die Laufrichtung zur korrigierten Blickrichtung passt
     if (isTouchDevice) updateAdaptiveQuality(time); // Handy: Auflösung/Bloom an die echten FPS anpassen
     pollGamepad(delta);                              // Bluetooth-Controller (Handy) bzw. USB-Pad (PC)
@@ -3827,7 +3928,8 @@ function animate() {
             new THREE.Vector3(0, -1, 0)
         );
         const groundHits = groundMeshes.length ? groundRaycaster.intersectObjects(groundMeshes, false) : [];
-        const groundY = groundHits.length > 0 ? groundHits[0].point.y : 0;
+        let groundY = groundHits.length > 0 ? groundHits[0].point.y : 0;
+        if (liftSupportY !== null && liftSupportY > groundY) groundY = liftSupportY;
 
         if (feetY <= groundY) {
             if (!canJump && velocity.y < -6) sfx.playLand(Math.min(1, -velocity.y / 22)); // Aufprall-Geräusch

@@ -336,6 +336,23 @@ test('Bombplant-Karten: Autoren-Layout steht frei und hält 30 m Abstand', () =>
     }
 });
 
+test('Vertigo: Brücke und Absturzkanten sind dicht', () => {
+    const t = loadTable(path.join(ROOT, 'maps', 'vertigo.occluders.json'), 'vertigo');
+    assert.ok(t, 'Vertigo-Tabelle fehlt');
+    // CT über die schmale Brücke bis zur Südlandung.
+    assert.ok(reachable(t, { x: 0, y: 12, z: -28 }, { x: 0, y: 12, z: -5 }), 'kein Weg von CT über die Brücke zur Südlandung');
+    assert.equal(bodyBlock(t, 0, -16, 12), null, 'Brückenmitte ist blockiert');
+    // Die Lücken neben dem Lift-Ausgang (z=-4) sind mit einer Brüstung geschlossen.
+    assert.ok(bodyBlock(t, 5, -4, 12), 'Südsteg bei x=5 ist offen');
+    assert.ok(bodyBlock(t, -5, -4, 12), 'Südsteg bei x=-5 ist offen');
+    // Die Glasflächen an x=±14 haben jetzt eine massive Brüstung als Occluder.
+    assert.ok(bodyBlock(t, 14, -17, 12), 'A-Glas ist offen');
+    assert.ok(bodyBlock(t, -14, -17, 12), 'B-Glas ist offen');
+    // Die Brückenseiten halten den Spieler auf dem 4-m-Steg.
+    assert.ok(bodyBlock(t, 2.1, -16, 12), 'Brückenseite ist offen');
+    assert.equal(bodyBlock(t, 0, -5, 12), null, 'Südlandung ist blockiert');
+});
+
 test('Foundry und Terminal: neue Flügel sind über offene Durchgänge erreichbar', () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'maps', 'index.json'), 'utf8'));
     const wallAt = (t, x, z, y = 1.5) => {
@@ -560,8 +577,8 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
         italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
         foundry: { wall: 1077, floor: 10176, slope: 868, total: 1077 },
         terminal: { wall: 709, floor: 10920, slope: 614, total: 709 },
-        dust2: { wall: 269, floor: 4174, slope: 212, total: 269 },
-        vertigo: { wall: 425, floor: 5340, slope: 44, total: 425 },
+        dust2: { wall: 318, floor: 4304, slope: 212, total: 318 },
+        vertigo: { wall: 364, floor: 5074, slope: 24, total: 364 },
         arid: { wall: 446, floor: 3260, slope: 182, total: 446 }
     };
     for (const entry of manifest.maps) {

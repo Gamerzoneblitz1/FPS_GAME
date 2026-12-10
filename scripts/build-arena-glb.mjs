@@ -1896,13 +1896,18 @@ function buildDust2() {
     b.decal('stain', 36, -36, 5, 4, 1.02);
 
     // ---- Short / Catwalk (erhöht, 1 m) ----
-    b.floor('stone', 18.5, -2, 21, 24, 1);
-    // Sockel unter dem Catwalk: hält Spieler aus dem Hohlraum darunter.
-    b.box('stone', 8.4, 0.5, -2, 0.8, 1.0, 24);
-    b.box('stone', 9.4, 0.5, 9.6, 2.0, 1.0, 0.8);
-    b.box('stone', 22.5, 0.5, 9.6, 13.0, 1.0, 0.8);
-    b.railing('steel', 8.3, -14, 8.3, 10, 1.0, 1.1);
-    b.railing('steel', 16.6, 10, 28.6, 10, 1.0, 1.1);
+    // Schmaler 4-m-Catwalk statt breiter Plattform: Treppenlandung, Walkway, Short-Apron.
+    b.box('stone', 13, 0.5, 7, 6, 1.0, 6);        // Landung x10..16, z4..10
+    b.box('stone', 14, 0.5, -3, 4, 1.0, 14);      // Catwalk x12..16, z-10..4
+    b.box('stone', 19, 0.5, -12, 14, 1.0, 4);     // Short-Apron x12..26, z-14..-10
+    b.box('hazard', 13, 1.02, 9.7, 5.6, 0.04, 0.4);
+    // Geländer nur an den offenen Kanten; die Treppe bleibt frei.
+    b.railing('steel', 12, -14, 12, 4, 1.0, 1.1);
+    b.railing('steel', 16, -10, 16, 10, 1.0, 1.1);
+    b.railing('steel', 10, 4, 12, 4, 1.0, 1.1);
+    b.railing('steel', 16, -10, 26, -10, 1.0, 1.1);
+    b.railing('steel', 26, -14, 26, -10, 1.0, 1.1);
+    b.railing('steel', 10, 4, 10, 10, 1.0, 1.1);
     // Treppe vom Mid-Niveau hoch zu Short.
     b.stairs('stone', 13, 12.5, 6, 0.334, 0.9, 3, '-z', 0);
     b.box('hazard', 13, 0.02, 13.5, 5.6, 0.04, 0.4);
@@ -1978,9 +1983,17 @@ function buildDust2() {
     b.decal('stain', -24, -30, 5, 4);
 
     // ---- B-Tunnel (Westen, überdacht) ----
+    // Schmaler S-Tunnel: 3,6-m-Gassen, B-Eingang und Hallenausgang je 4 m.
     wallZ('adobe', -42, -14, 22, 4.2);
     wallZ('adobe', -34, -14, 22, 4.2);
     b.box('stone', -38, 4.45, 4, 8.6, 0.5, 36.6);
+    // Trennwände: erst Ost-Gasse am B-Platz, dann West-Gasse zur Halle.
+    wallZ('adobe', -38, -14, 4, 4.2, 0.4);
+    wallZ('adobe', -38, 10, 22, 4.2, 0.4);
+    // Tote Gassen an beiden Enden schließen.
+    wallX('adobe', -42, -38, -14, 5.9, 0.4);
+    wallX('adobe', -38, -34, 22, 4.2, 0.4);
+    b.box('stone', -38, 4.0, 7, 8.4, 0.4, 0.4);   // Deckenbalken in der Kurve
     // Obere Tunnelhalle.
     wallZ('adobe', -42, 22, 40, 4.2);
     wallZ('adobe', -22, 22, 34, 4.2);
@@ -1995,10 +2008,11 @@ function buildDust2() {
     b.box('blue', -22.2, 1.5, 34.7, 0.16, 3.0, 1.3);
     b.box('blue', -22.2, 1.5, 39.3, 0.16, 3.0, 1.3);
     lintel(-22, -18, 37, 4.3);
-    for (const z of [2, 10, 18, 28, 36]) b.box('lamp', -38, 4.2, z, 2.6, 0.08, 0.5);
+    for (const [x, z] of [[-36, -8], [-36, 0], [-38, 7], [-40, 14], [-40, 20], [-31, 30], [-34, 36]]) b.box('lamp', x, 4.2, z, 2.0, 0.08, 0.5);
     crate(-40, 24, 0, 2);
     crate(-24, 24, 0, 1.8);
-    b.decal('hazard', -38, -13, 7.6, 0.4);
+    b.decal('hazard', -36, -13, 3.0, 0.4);
+    b.decal('hazard', -40, 21, 3.0, 0.4);
 
     // ---- Außenbereich: Felsen und Palmen ----
     for (const [x, z] of [[-46, -46], [46, -46], [-46, 12], [46, 8]]) {
@@ -2113,15 +2127,20 @@ function buildVertigo() {
     crate(-8, 12, 0, 1.6);
     crate(8, 24, 0, 1.6);
     barrel(-8.6, 25);
-    // Aufzugsschacht / Nottreppe: 12 m hoch, als steile Rampe begehbar.
-    b.ramp('concrete', 0, 12.5, 8, 16.5, 12, '-z');
-    wallZ('concrete', -4.6, -4, 12.5, 11.5, 0.6);
-    wallZ('concrete', 4.6, -4, 12.5, 11.5, 0.6);
-    b.box('hazard', 0, 0.03, 11.5, 7.6, 0.06, 0.4);
-    b.box('dark', 0, 12.05, -4, 8.4, 0.12, 0.5);
-    b.box('lamp', 0, 11.9, 3, 3.0, 0.08, 0.5);
-    rail(4.8, 11, 4.8, 0, 0);
-    rail(-4.8, 11, -4.8, 0, 0);
+    // Aufzug: 12 m hoher Schacht; die Plattform fährt automatisch auf und ab.
+    // Die bewegliche Plattform baut der Client aus dem "lift"-Eintrag in maps/index.json.
+    wallZ('concrete', -4.6, 2, 12.5, 12, 0.6);
+    wallZ('concrete', 4.6, 2, 12.5, 12, 0.6);
+    wallX('concrete', -4.6, -3, 12.5, 12, 0.6);
+    wallX('concrete', 3, 4.6, 12.5, 12, 0.6);
+    lintel(-3, 3, 12.5, 4.6, 0.9);
+    wallX('concrete', -3, 3, 12.5, 7, 0.6, 5);   // Schacht über der Tür geschlossen
+    wallX('concrete', -4.6, 4.6, 2, 12, 0.6);
+    slab(-4, 4, -4, 2.6, 12);
+    rail(-4.1, -4, -4.1, 2.6, 12, 1.15);
+    rail(4.1, -4, 4.1, 2.6, 12, 1.15);
+    b.box('lamp', 0, 11.9, 9.5, 3.0, 0.08, 0.5);
+    b.box('hazard', 0, 0.03, 12.1, 7.6, 0.06, 0.4);
     // Trennwand zum dunklen Untergeschoss unter der oberen Etage.
     // Die drei Aufgänge bleiben offen, sonst blockiert die Wand den letzten Schritt.
     wallX('concrete', -40, -34, -4, 11.4, 0.8);
@@ -2133,11 +2152,29 @@ function buildVertigo() {
     slab(-40, -14, -44, -4, 12);
     slab(14, 40, -44, -4, 12);
     slab(-14, 14, -44, -26, 12);
-    slab(-14, 14, -26, -4, 12);
-    // Zwischen den Sites: Top Mid. Leichte Brücke als Blickfang.
-    b.box('floorLight', 0, 12.1, -16, 8, 0.2, 20);
-    rail(-4.1, -26, -4.1, -4, 12.2, 0.9);
-    rail(4.1, -26, 4.1, -4, 12.2, 0.9);
+    slab(-14, 14, -8, -4, 12);
+    // Zwischen den Sites: echte Brücke über eine offene 18-m-Lücke.
+    // Schmale 4-m-Brücke wie im Original: 2 m pro Seite, Geländer an den Kanten.
+    b.box('floorLight', 0, 11.8, -16, 4, 0.4, 20);
+    b.box('steel', -2.1, 11.6, -16, 0.25, 0.5, 20);
+    b.box('steel', 2.1, 11.6, -16, 0.25, 0.5, 20);
+    rail(-2.0, -26, -2.0, -6, 12.0, 1.15);
+    rail(2.0, -26, 2.0, -6, 12.0, 1.15);
+    // Geschlossene Seitenträger: dünne Geländerpfosten allein lassen Lücken zum Absturz.
+    b.box('steel', -2.1, 12.5, -16, 0.25, 1.0, 20);
+    b.box('steel', 2.1, 12.5, -16, 0.25, 1.0, 20);
+    // Massive Brüstungen an den Lückenkanten, Öffnung nur so breit wie die Brücke.
+    b.box('concrete', 7.75, 12.5, -8, 11.5, 1.0, 0.3);    // x2..13,5
+    b.box('concrete', -7.75, 12.5, -8, 11.5, 1.0, 0.3);
+    b.box('concrete', 11.75, 12.5, -26, 3.5, 1.0, 0.3);  // x10..13,5
+    b.box('concrete', -11.75, 12.5, -26, 3.5, 1.0, 0.3);
+    // Stützen unter der Brücke und Warnstreifen an den Enden.
+    for (const z of [-22, -10]) {
+        b.box('steel', -2.2, 5.8, z, 0.4, 11.6, 0.4);
+        b.box('steel', 2.2, 5.8, z, 0.4, 11.6, 0.4);
+    }
+    b.decal('hazard', 0, -25, 3.6, 0.4, 12.02);
+    b.decal('hazard', 0, -7, 3.6, 0.4, 12.02);
 
     // ---- A-Platz (oben, Osten) ----
     wallZ('concrete', 14, -28, -20, 6, 0.8, 12);
@@ -2157,6 +2194,8 @@ function buildVertigo() {
     b.decal('stain', 24, -28, 5, 4, 12.02);
     glass(14, -17, 0.12, 13.6);
     b.box('glass', 14, 14.8, -17, 0.12, 3.0, 5.4);
+    // Massive Brüstung unter dem Glas: das Glas ist nur sichtbar, kein Occluder.
+    wallZ('concrete', 14, -19.7, -14.3, 1.4, 0.5, 12);
 
     // ---- B-Platz (oben, Westen) ----
     wallZ('concrete', -14, -28, -20, 6, 0.8, 12);
@@ -2177,6 +2216,8 @@ function buildVertigo() {
     b.decal('hazard', -28, -26, 6, 0.4, 12.02);
     b.decal('stain', -24, -16, 5, 4, 12.02);
     b.box('glass', -14, 14.8, -17, 0.12, 3.0, 5.4);
+    // Massive Brüstung unter dem Glas: das Glas ist nur sichtbar, kein Occluder.
+    wallZ('concrete', -14, -19.7, -14.3, 1.4, 0.5, 12);
 
     // ---- CT-Basis (oben, Norden) ----
     wallX('concrete', -10, 10, -38, 6, 0.8, 12);
@@ -2184,9 +2225,9 @@ function buildVertigo() {
     wallZ('concrete', -10, -28, -26, 6, 0.8, 12);
     wallZ('concrete', 10, -38, -34, 6, 0.8, 12);
     wallZ('concrete', 10, -28, -26, 6, 0.8, 12);
-    wallX('concrete', -10, -4, -26, 6, 0.8, 12);
-    wallX('concrete', 4, 10, -26, 6, 0.8, 12);
-    lintel(-4, 4, -26, 17.6);
+    wallX('concrete', -10, -2, -26, 6, 0.8, 12);
+    wallX('concrete', 2, 10, -26, 6, 0.8, 12);
+    lintel(-2, 2, -26, 17.6);
     // Verbinder zu A und B.
     wallX('concrete', -14, -10, -34, 6, 0.8, 12);
     wallX('concrete', -14, -10, -28, 6, 0.8, 12);
@@ -2216,8 +2257,14 @@ function buildVertigo() {
     for (const [x0, x1] of [[-40, -34], [-26, -8], [8, 26], [38, 40]]) {
         rail(x0, -4, x1, -4, 12);
     }
-    rail(-14, -4, -14, -34, 12);
-    rail(14, -4, 14, -34, 12);
+    // Die zwei Lücken neben dem Lift-Ausgang schließen: dort fällt man 12 m ins T-Mid.
+    rail(-8, -4, -4.1, -4, 12);
+    rail(4.1, -4, 8, -4, 12);
+    // Unter den Geländern eine massive Brüstung: die Pfosten allein haben 1,4-m-Lücken.
+    b.box('concrete', 6.05, 12.5, -4, 3.9, 1.0, 0.3);
+    b.box('concrete', -6.05, 12.5, -4, 3.9, 1.0, 0.3);
+    // Keine durchgehenden Geländer an x=±14: die Site-Wände/Glas sichern die Lücke,
+    // und die schmalen Geländer würden die CT-Gänge und den Südsteg im Occluder zustellen.
     // Warnstreifen an den Kanten.
     for (const [x, z, sx, sz] of [[-27, -4, 12, 0.4], [0, -4, 7.6, 0.4], [27, -4, 12, 0.4], [0, -8, 7.6, 0.4]]) b.decal('hazard', x, z, sx, sz, 12.02);
 
