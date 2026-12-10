@@ -313,6 +313,27 @@
       "groundColor": "#b89868",
       "background": "#c8b088",
       "fogDensity": 0.0017
+    },
+    {
+      "id": "backrooms",
+      "name": "Backrooms",
+      "type": "grid",
+      "file": "maps/backrooms.js",
+      "scale": 1,
+      "stepHeight": 0.8,
+      "modes": [
+        "dm"
+      ],
+      "spawns": [
+        [0, 2, 0],
+        [-6, 2, 6],
+        [6, 2, -6],
+        [-3, 2, -3],
+        [-36, 2, -36],
+        [33, 2, -36],
+        [-36, 2, 33],
+        [33, 2, 33]
+      ]
     }
   ]
 }

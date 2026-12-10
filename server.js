@@ -64,7 +64,7 @@ const FALLBACK_SPAWN_POINTS = [
     { x:  153, y: 2, z:  45 }, { x: 177,  y: 2, z:  45 }
 ];
 
-function loadSpawnPointsFromGrid(file) {
+function loadSpawnPointsFromGrid(file, fallback = null) {
     try {
         const src = fs.readFileSync(path.join(__dirname, file), 'utf8');
         const tileMatch = src.match(/const\s+TILE_SIZE\s*=\s*([\d.]+)/);
@@ -85,8 +85,8 @@ function loadSpawnPointsFromGrid(file) {
         console.log(`Spawnpunkte (${file}): ${points.length} (Grid ${cols}x${rows}, TILE_SIZE ${tile})`);
         return points;
     } catch (err) {
-        console.warn(`Fallback-Spawnpunkte (${file}):`, err.message);
-        return FALLBACK_SPAWN_POINTS;
+        console.warn(`Keine Spawnpunkte (${file}):`, err.message);
+        return fallback;   // nie die Spawns einer anderen Karte
     }
 }
 
@@ -116,8 +116,9 @@ function activeSpawnPoints() {
     const e = currentMapEntry();
     if (!(e.id in spawnCache)) {
         let pts = null;
-        if (e.type === 'grid') pts = loadSpawnPointsFromGrid(e.file);
-        else if (Array.isArray(e.spawns)) pts = e.spawns.map(a => ({ x: Number(a[0]), y: Number(a[1]), z: Number(a[2]) })).filter(finitePoint);
+        // Explizite Spawns haben Vorrang: nicht jedes Raster nutzt das Neon-Vault-Format.
+        if (Array.isArray(e.spawns) && e.spawns.length) pts = e.spawns.map(a => ({ x: Number(a[0]), y: Number(a[1]), z: Number(a[2]) })).filter(finitePoint);
+        else if (e.type === 'grid') pts = loadSpawnPointsFromGrid(e.file, e.id === 'neon-vault' ? FALLBACK_SPAWN_POINTS : null);
         spawnCache[e.id] = pts && pts.length ? pts : null;
     }
     return spawnCache[e.id] || learnedSpawns[e.id] || null; // null: noch keine bekannt -> der Client wählt selbst

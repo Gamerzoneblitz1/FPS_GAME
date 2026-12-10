@@ -46,6 +46,7 @@ export async function loadMap(scene, entry, onProgress = () => {}) {
         get background() { return scene.background; }, set background(v) { scene.background = v; },
         get fog() { return scene.fog; }, set fog(v) { scene.fog = v; }
     };
+    adapter.entry = entry;   // Rasterkarten können Spawns aus maps/index.json übernehmen
     let colliders;
     try {
         if (entry.type === 'glb') {

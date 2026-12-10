@@ -19,7 +19,8 @@ const RARITY_RANK = Object.fromEntries(RARITIES.map((r, i) => [r.key, i]));
 const MAP_ART = {
     italy: 'img/menu/map-italy.jpg',
     foundry: 'img/menu/map-foundry.jpg', terminal: 'img/menu/map-terminal.jpg',
-    dust2: 'img/menu/map-dust2.jpg', vertigo: 'img/menu/map-vertigo.jpg', arid: 'img/menu/map-arid.jpg'
+    dust2: 'img/menu/map-dust2.jpg', vertigo: 'img/menu/map-vertigo.jpg', arid: 'img/menu/map-arid.jpg',
+    backrooms: 'img/menu/map-backrooms.jpg'
 };
 const FALLBACK_MAPS = [
     { id: 'italy', name: 'Italy', modes: ['dm'] },
@@ -27,7 +28,8 @@ const FALLBACK_MAPS = [
     { id: 'terminal', name: 'Terminal', modes: ['dm'] },
     { id: 'dust2', name: 'Dust2', modes: ['dm', 'bomb'] },
     { id: 'vertigo', name: 'Vertigo', modes: ['dm', 'bomb'] },
-    { id: 'arid', name: 'Arid', modes: ['dm', 'bomb'] }
+    { id: 'arid', name: 'Arid', modes: ['dm', 'bomb'] },
+    { id: 'backrooms', name: 'Backrooms', modes: ['dm'] }
 ];
 
 const targetName = (target) => target === 'char' ? 'Soldat' : (WEAPON_CONFIGS[target] ? WEAPON_CONFIGS[target].name : 'Waffe');

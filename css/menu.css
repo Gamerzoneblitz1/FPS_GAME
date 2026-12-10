@@ -1138,6 +1138,10 @@
 .cs2-news-card:nth-child(2) .cs2-news-art { background: linear-gradient(135deg, #4a3514, #1a1206); color: #e5b04a; }
 .cs2-news-card:nth-child(3) .cs2-news-art { background: linear-gradient(135deg, #2b3f1f, #0c1508); color: #9bd66b; }
 .cs2-news-card:nth-child(4) .cs2-news-art { background: linear-gradient(135deg, #3c2035, #120810); color: #d18cff; }
+.cs2-news-card:nth-child(5) .cs2-news-art { background: linear-gradient(135deg, #4a4214, #171307); color: #e8d36a; }
+.cs2-news-card:nth-child(6) .cs2-news-art { background: linear-gradient(135deg, #143a4a, #071217); color: #6ad3e8; }
+.cs2-news-card:nth-child(7) .cs2-news-art { background: linear-gradient(135deg, #3a1420, #12070a); color: #e86a8a; }
+.cs2-news-card:nth-child(8) .cs2-news-art { background: linear-gradient(135deg, #2a1a4a, #0d0717); color: #b58ae8; }
 .cs2-news-body { min-width: 0; }
 .cs2-news-kicker { font-size: 8px; font-weight: 800; letter-spacing: 0.14em; color: #7ec8ff; text-transform: uppercase; }
 .cs2-news-body h3 { margin: 4px 0; font-size: 15px; font-weight: 600; color: #fff; }
