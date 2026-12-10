@@ -124,6 +124,8 @@ Das Spiel ist ein einzelner Node-Dienst: Express liefert die statischen Dateien 
 
 Auf Render Free ist das Dateisystem **nicht dauerhaft**: Ohne Upstash oder eine eingebundene Persistent Disk (mit `DATA_DIR` auf den Mount-Pfad) gehen Server-Spielstände bei Neustart oder Deploy verloren. Die lokale Kopie im Browser bleibt bestehen und wird beim nächsten Login wieder mit dem Server abgeglichen.
 
+**Bandbreite (wichtig):** Render Hobby enthält **5 GB ausgehenden Traffic pro Monat**; jedes weitere GB kostet 0,15 $. Ohne Zahlungsmittel schaltet Render bei Überschreitung alle Free-Dienste **bis zum Monatsende** ab (Seite zeigt „Workspace suspended“). Weiterlaufen: im Render-Dashboard **Remove usage limits** wählen (Zahlungsmittel hinterlegen) oder auf Pro wechseln (25 GB). Der Server hält den Verbrauch klein: JS/CSS/HTML und die Karten-GLBs gehen **gzip-komprimiert** raus (Sparpotenzial 15–86 %), `/img/` und `/icons/` sind einen Tag, `/vendor/` eine Woche cachebar. Karten und Code revalidieren per ETag: keine erneute Übertragung, aber Änderungen sind sofort sichtbar. Größter Einzelposten bleibt `maps/italy.glb` mit rund 11 MB (JPEG-Texturen); wer noch mehr sparen will, verkleinert dessen Texturen.
+
 ## Projektstruktur
 
 ```text

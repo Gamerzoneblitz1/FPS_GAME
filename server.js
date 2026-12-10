@@ -3,6 +3,7 @@ const http = require('http');
 const socketIo = require('socket.io');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const { loadTable, resolveNadeImpact, losBlocked, sourceHash } = require('./server/occluders.js');
 
 const app = express();
@@ -43,13 +44,103 @@ try {
 const BLOCKED_PATH = /^\/(server\.js|server\/|scripts\/|test\/|package(-lock)?\.json|data\/|node_modules\/|\.env|\.git)/i;
 app.use((req, res, next) => {
     // req.path ist noch kodiert ("/%73erver.js"), express.static dekodiert aber selbst.
-    // Deshalb hier dekodieren, sonst laesst sich der Quellcode per Prozent-Kodierung laden.
+    // Deshalb hier dekodieren und normalisieren, sonst laesst sich der Quellcode
+    // per Prozent-Kodierung oder /js/../server.js laden.
     let p = req.path;
     try { p = decodeURIComponent(p); } catch (e) { p = req.path; }
+    p = path.posix.normalize(p);
     return BLOCKED_PATH.test(p) ? res.status(404).end() : next();
 });
-app.use(express.static(__dirname));
-app.get('/', (req, res) => res.sendFile(__dirname + '/index.html'));
+// --- Bandbreite sparen -----------------------------------------------------
+// Render Hobby enthält 5 GB ausgehenden Traffic pro Monat. Ohne Zahlungsmittel
+// schaltet Render alle Free-Dienste bis Monatsende ab, sobald das Limit erreicht
+// ist. Karten-GLBs (1,5-11 MB) und der Client (rund 2 MB) sind der größte Anteil.
+// Deshalb: gzip für Text und GLB, dazu ETag-Cache, damit Wiederbesucher die
+// Karten nicht erneut übertragen bekommen. Die komprimierten Kopien bleiben im RAM.
+const GZIP_EXT = new Set(['.js', '.mjs', '.css', '.html', '.json', '.svg', '.txt', '.glb', '.gltf']);
+const GZIP_MIME = {
+    '.js': 'application/javascript; charset=utf-8',
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.txt': 'text/plain; charset=utf-8',
+    '.glb': 'model/gltf-binary',
+    '.gltf': 'model/gltf+json'
+};
+const GZIP_MIN_BYTES = 1024;               // kleinere Dateien lohnen nicht
+const GZIP_CACHE_LIMIT = 48 * 1024 * 1024; // komprimierte Kopien im RAM
+const gzipCache = new Map();
+let gzipCacheBytes = 0;
+
+function cacheControlFor(p) {
+    if (p.startsWith('/vendor/')) return 'public, max-age=604800';   // 1 Woche
+    if (/^\/(img|icons)\//.test(p)) return 'public, max-age=86400'; // 1 Tag
+    // Karten und Code revalidieren per ETag: kein erneuter Download, aber
+    // Aenderungen an Karten und Manifest sind sofort sichtbar.
+    return 'no-cache';
+}
+
+function gzipForFile(key, file, cb) {
+    const hit = gzipCache.get(key);
+    if (hit) { gzipCache.delete(key); gzipCache.set(key, hit); return cb(hit); } // LRU
+    fs.readFile(file, (err, raw) => {
+        if (err) return cb(null, err);
+        zlib.gzip(raw, { level: 6 }, (gzErr, out) => {
+            if (gzErr) return cb(null, gzErr);
+            gzipCache.set(key, out);
+            gzipCacheBytes += out.length;
+            while (gzipCacheBytes > GZIP_CACHE_LIMIT) {
+                const [oldKey, oldBuf] = gzipCache.entries().next().value;
+                gzipCache.delete(oldKey);
+                gzipCacheBytes -= oldBuf.length;
+            }
+            cb(out);
+        });
+    });
+}
+
+app.use((req, res, next) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+    // Kein Header = kein gzip; req.acceptsEncodings beachtet gzip;q=0 korrekt.
+    if (!req.headers['accept-encoding'] || !req.acceptsEncodings('gzip')) return next();
+    let p = req.path;
+    try { p = decodeURIComponent(p); } catch (e) { return next(); }
+    if (p === '' || p === '/') p = '/index.html';   // Startseite auch komprimieren
+    const ext = path.extname(p).toLowerCase();
+    if (!GZIP_EXT.has(ext)) return next();
+    const file = path.resolve(__dirname, '.' + p);
+    const rel = path.relative(__dirname, file).split(path.sep).join('/');
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return next();
+    fs.stat(file, (err, stat) => {
+        if (err || !stat.isFile() || stat.size < GZIP_MIN_BYTES) return next();
+        const headers = {
+            'Content-Type': GZIP_MIME[ext],
+            'Cache-Control': cacheControlFor('/' + rel),
+            'Vary': 'Accept-Encoding',
+            'ETag': `W/"gz-${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}"`
+        };
+        if (String(req.headers['if-none-match'] || '') === headers.ETag) {
+            res.writeHead(304, headers);
+            return res.end();
+        }
+        const key = `${file}|${stat.size}|${stat.mtimeMs}`;
+        gzipForFile(key, file, (out, gzErr) => {
+            if (gzErr || !out) return next();
+            headers['Content-Encoding'] = 'gzip';
+            headers['Content-Length'] = out.length;
+            res.writeHead(200, headers);
+            res.end(req.method === 'HEAD' ? undefined : out);
+        });
+    });
+});
+app.use(express.static(__dirname, {
+    setHeaders(res, filePath) {
+        const rel = path.relative(__dirname, filePath).split(path.sep).join('/');
+        res.setHeader('Cache-Control', cacheControlFor('/' + rel));
+    }
+}));
 
 // --- Spielerdaten ---
 const players = {};  // id -> { x, y, z, health, name, kills, deaths }
