@@ -904,6 +904,7 @@ const DUST2_MATS = {
     floor: { texture: 'sand', tile: 6 },
     wall: { texture: 'sandstone', tile: 5 },
     stone: { texture: 'sandstone', tile: 3 },
+    sand: { texture: 'sand', tile: 3 },
     adobe: { texture: 'aridWall', tile: 4 },
     wood: { texture: 'wood', tile: 1.6 },
     dark: { texture: 'darkMetal', tile: 2.5 },
@@ -923,6 +924,11 @@ const VERTIGO_MATS = {
     floorLight: { texture: 'lightFloor', tile: 4 },
     wall: { texture: 'plaster', tile: 5 },
     concrete: { texture: 'vertigoConcrete', tile: 4 },
+    stone: { texture: 'sandstone', tile: 3 },
+    sand: { texture: 'sand', tile: 3 },
+    yellow: { color: 0x8f741c, tile: 2 },
+    white: { color: 0xc9c9c2, tile: 2 },
+    blue: { color: 0x24465e, tile: 2 },
     steel: { texture: 'whiteSteel', tile: 3 },
     dark: { texture: 'darkMetal', tile: 2.5 },
     glass: { texture: 'glassTerminal', tile: 6 },
@@ -933,6 +939,7 @@ const VERTIGO_MATS = {
     lamp: { texture: 'lamp', tile: 1.2 },
     rubber: { texture: 'rubber', tile: 1.6 },
     red: { color: 0x7a241e, tile: 2 },
+    rust: { texture: 'rust', tile: 2.5 },
     stain: { texture: 'stain', tile: 8, transparent: true }
 };
 
@@ -1778,8 +1785,8 @@ function buildTerminal() {
 // dem bekannten Lang/Mitte/B-Tunnel-Raster. Bombenplätze und Basen stehen in maps/index.json.
 function buildDust2() {
     const b = createBuilder(DUST2_MATS);
-    const wallX = (m, x0, x1, z, h = 5, t = 0.6) => b.box(m, (x0 + x1) / 2, h / 2, z, Math.abs(x1 - x0), h, t);
-    const wallZ = (m, x, z0, z1, h = 5, t = 0.6) => b.box(m, x, h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
+    const wallX = (m, x0, x1, z, h = 6, t = 0.7, y0 = 0) => b.box(m, (x0 + x1) / 2, y0 + h / 2, z, Math.abs(x1 - x0), h, t);
+    const wallZ = (m, x, z0, z1, h = 6, t = 0.7, y0 = 0) => b.box(m, x, y0 + h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
     const crate = (x, z, y = 0, s = 2, m = 'wood') => b.box(m, x, y + s / 2, z, s, s, s);
     const barrel = (x, z, y = 0) => {
         b.cyl('rust', x, z, y, y + 1.05, 0.42, 10);
@@ -1794,109 +1801,210 @@ function buildDust2() {
         b.cyl('wood', x, z, 0, 4.2, 0.24, 8);
         b.sphere('foliage', x, 4.6, z, 2.0, 0.7, 2.0, 8, 4);
     };
+    const lintel = (x0, x1, z, y = 4.6, m = 'adobe') => b.box(m, (x0 + x1) / 2, y, z, Math.abs(x1 - x0), 1.0, 0.9);
+    const banner = (x, m) => {
+        b.box(m, x, 3.3, 45.5, 6.4, 0.16, 0.12);
+        b.box('dark', x, 4.55, 45.5, 6.8, 0.1, 0.16);
+    };
 
+    // Grundplatte und Außenhülle.
     b.floor('floor', 0, 0, 100, 100);
-    // Außenmauern: hoch genug, damit die unsichtbare Karte nicht die einzige Grenze ist.
-    wallX('adobe', -50, 50, -50, 8, 1);
-    wallX('adobe', -50, 50, 50, 8, 1);
-    wallZ('adobe', -50, -50, 50, 8, 1);
-    wallZ('adobe', 50, -50, 50, 8, 1);
+    wallX('adobe', -50, 50, -50, 9, 1);
+    wallX('adobe', -50, 50, 50, 9, 1);
+    wallZ('adobe', -50, -50, 50, 9, 1);
+    wallZ('adobe', 50, -50, 50, 9, 1);
 
-    // T-Basis (Süden): drei Ausgänge nach B, Mitte und Long.
-    wallX('adobe', -50, -38, 34);
-    wallX('adobe', -30, -6, 34);
-    wallX('adobe', 6, 30, 34);
-    wallX('adobe', 38, 50, 34);
-    for (const [x0, x1] of [[-38, -30], [-6, 6], [30, 38]]) b.box('stone', (x0 + x1) / 2, 4.6, 34, x1 - x0, 0.8, 0.8);
-    crate(-12, 42); crate(12, 42); crate(14, 38, 0, 2, 'wood');
-    b.box('red', -20, 2.2, 46, 7, 0.18, 4);
-    b.box('blue', 20, 2.2, 46, 7, 0.18, 4);
-    for (const x of [-20, 20]) for (const z of [44, 48]) b.cyl('wood', x, z, 0, 2.2, 0.12, 6);
-    palm(-44, 44); palm(44, 44);
+    // ---- T-Basis (Süden) ----
+    // Öffnungen: West = B-Tunnel, Mitte = Mid, Ost = Outside Long.
+    wallX('adobe', -18, 24, 46, 7);
+    wallZ('adobe', -18, 30, 34, 7);
+    wallZ('adobe', -18, 40, 46, 7);
+    wallZ('adobe', 24, 30, 34, 7);
+    wallZ('adobe', 24, 40, 46, 7);
+    wallX('adobe', -18, -5, 30, 7);
+    wallX('adobe', 5, 24, 30, 7);
+    lintel(-5, 5, 30, 4.9);
+    lintel(-18, -18, 34, 4.9);                 // dekorativer Sturz am Tunnelausgang
+    b.box('adobe', -18, 4.9, 37, 0.9, 1.0, 6.4);
+    b.box('adobe', 24, 4.9, 37, 0.9, 1.0, 6.4);
+    banner(-10, 'red');
+    banner(10, 'blue');
+    crate(-14, 43, 0, 1.8);
+    crate(19, 43, 0, 1.8);
+    barrel(-16, 32);
+    palm(-16.8, 45);
 
-    // Mitte: zwei Wände, Mid Doors, Xbox.
-    wallZ('adobe', -6, -20, 34);
-    wallZ('adobe', 6, 4, 34);
-    wallZ('adobe', 6, -18, 0);
-    wallZ('adobe', 6, -24, -20);
-    wallX('adobe', -6, -2, 2, 5, 0.5);
-    wallX('adobe', 2, 6, 2, 5, 0.5);
-    b.box('stone', 0, 4.5, 2, 4, 0.8, 0.8);
-    crate(3, 8);
-    b.decal('hazard', 0, 2, 3.6, 0.4);
+    // ---- Outside Long (Südosten) ----
+    wallX('adobe', 24, 42, 46, 7);
+    wallZ('adobe', 42, 30, 46, 7);
+    wallX('adobe', 24, 31, 30, 7);
+    wallX('adobe', 34, 42, 30, 7);
+    lintel(31, 34, 30, 4.5);
+    // Die blauen Long-Tore stehen offen an der Wand; der Durchlass ist ein 3-m-Choke.
+    b.box('blue', 29.4, 1.7, 30.45, 2.6, 3.4, 0.16);
+    b.box('blue', 35.6, 1.7, 30.45, 2.6, 3.4, 0.16);
+    b.box('dark', 29.4, 3.45, 30.45, 2.9, 0.14, 0.3);
+    b.box('dark', 35.6, 3.45, 30.45, 2.9, 0.14, 0.3);
+    b.decal('hazard', 32.5, 31.6, 3, 0.35);
+    crate(40, 43);
+    barrel(40.5, 32);
+    palm(26, 44);
 
-    // Long A: zwei Tore, offener Korridor, Fahrzeug und Kisten.
-    wallZ('adobe', 28, 18, 34);
-    wallZ('adobe', 28, -18, 18);
-    wallZ('adobe', 46, -18, 34);
-    for (const z of [18, 22]) {
-        wallX('adobe', 28, 34, z, 5, 0.5);
-        wallX('adobe', 40, 46, z, 5, 0.5);
-        b.box('stone', 37, 4.5, z, 6, 0.8, 0.8);
-    }
-    crate(32, 28); crate(42, 12);
-    car(42, 6);
-    b.decal('stain', 36, 14, 5, 4);
+    // ---- Long A (Ostseite) ----
+    wallZ('adobe', 29, -14, 30, 7);
+    wallZ('adobe', 44, -14, 30, 7);
+    // Blaue Container und Deckung. Die Mitte bleibt für den AWP-Kampf frei.
+    b.box('blue', 37.6, 1.2, 18, 6.0, 2.4, 2.6);
+    b.box('dark', 37.6, 2.5, 18, 6.2, 0.14, 2.8);
+    crate(32, 8, 0, 2.2);
+    crate(41.2, 1.2, 0, 1.8);
+    barrel(31.4, 25);
+    barrel(42.2, 24);
+    // Pit: niedrige Sand sackwand am Ende von Long, mit Engstelle nach A.
+    wallX('stone', 38, 44, -6, 1.15, 0.8);
+    b.box('stone', 40, 0.55, -8.2, 0.8, 1.1, 3.6);
+    b.decal('stain', 41, -7, 4.5, 3.4);
+    b.decal('hazard', 36.5, -12, 5, 0.35);
+    // Rampe von Long auf den erhöhten A-Platz.
+    b.ramp('stone', 38, -11, 8, 3, 1, '-z');
+    b.box('hazard', 38, 0.02, -10.4, 7.6, 0.04, 0.4);
 
-    // A-Platz (Nordosten) mit Long-Eingang, CT-Eingang und A-Short-Eingang.
-    wallX('adobe', 20, 42, -36, 6, 0.6);
-    wallZ('adobe', 42, -36, -18, 6, 0.6);
-    wallZ('adobe', 20, -36, -34, 6, 0.6);
-    wallZ('adobe', 20, -26, -24, 6, 0.6);
-    wallX('adobe', 20, 30, -18, 6, 0.6);
-    wallX('adobe', 38, 42, -18, 6, 0.6);
-    crate(26, -24); crate(36, -30);
-    car(38, -22, 'blue');
-    wallX('stone', 38, 42, -32, 2.2, 0.5);
-    wallZ('stone', 38, -36, -32, 2.2, 0.5);
-    b.decal('hazard', 34, -18, 7, 0.4);
+    // ---- A-Platz (Nordosten, 1 m erhöht) ----
+    b.floor('stone', 29, -28, 30, 28, 1);
+    wallX('adobe', 14, 44, -42, 8);
+    wallZ('adobe', 44, -42, -14, 8);
+    wallZ('adobe', 14, -42, -36, 8);
+    wallZ('adobe', 14, -30, -14, 8);
+    wallX('adobe', 14, 18, -14, 8);
+    wallX('adobe', 26, 34, -14, 8);
+    wallX('adobe', 42, 44, -14, 8);
+    lintel(18, 26, -14, 5.6);
+    lintel(34, 42, -14, 5.6);
+    b.box('adobe', 14, 5.6, -33, 0.9, 1.0, 6.4);
+    // CT-Rampe auf den A-Platz.
+    b.ramp('stone', 8, -33, 6, 6, 1, '+x');
+    b.box('hazard', 10.5, 0.02, -33, 0.4, 0.04, 5.6);
+    // Goose, Default-Kisten, Ninja und A-Platform.
+    b.box('stone', 17.6, 1.55, -39, 1.4, 0.9, 4.6);
+    crate(20.6, -39.4, 1);
+    b.box('stone', 21, 1.35, -23, 6, 0.7, 5.6);
+    crate(27.4, -31.2, 1, 2.4);
+    crate(30.4, -33.4, 1, 2.0);
+    crate(41.2, -38, 1, 2.2);
+    wallX('stone', 22, 26.4, -17.4, 1.0, 0.6, 1.0);
+    b.decal('hazard', 31, -27, 6.4, 0.4, 1.02);
+    b.decal('stain', 36, -36, 5, 4, 1.02);
 
-    // A Short: kurzer Gang von der Mitte zum A-Platz.
-    wallX('adobe', 6, 20, -18, 5, 0.5);
-    wallX('adobe', 6, 20, -24, 5, 0.5);
-    crate(12, -21); crate(17, -21, 0, 1.4, 'wood');
+    // ---- Short / Catwalk (erhöht, 1 m) ----
+    b.floor('stone', 18.5, -2, 21, 24, 1);
+    // Sockel unter dem Catwalk: hält Spieler aus dem Hohlraum darunter.
+    b.box('stone', 8.4, 0.5, -2, 0.8, 1.0, 24);
+    b.box('stone', 9.4, 0.5, 9.6, 2.0, 1.0, 0.8);
+    b.box('stone', 22.5, 0.5, 9.6, 13.0, 1.0, 0.8);
+    b.railing('steel', 8.3, -14, 8.3, 10, 1.0, 1.1);
+    b.railing('steel', 16.6, 10, 28.6, 10, 1.0, 1.1);
+    // Treppe vom Mid-Niveau hoch zu Short.
+    b.stairs('stone', 13, 12.5, 6, 0.334, 0.9, 3, '-z', 0);
+    b.box('hazard', 13, 0.02, 13.5, 5.6, 0.04, 0.4);
+    crate(7.2, 12.2, 0, 1.8);
+    // Wand zwischen Short und Long.
+    b.box('adobe', 29, 3.5, 10, 0.7, 7, 12.6);
+    wallX('adobe', 29, 29, 30, 7, 0.7);
 
-    // B-Tunnel (Westen) mit Deck, Tor und Ausgang zum B-Platz.
-    wallZ('adobe', -48, -12, 34);
-    wallZ('adobe', -28, -12, 34);
-    b.box('stone', -38, 5.5, 21, 20, 0.4, 26);
-    wallX('adobe', -48, -40, 14, 5, 0.5);
-    wallX('adobe', -34, -28, 14, 5, 0.5);
-    b.box('stone', -37, 4.5, 14, 6, 0.8, 0.8);
-    for (const z of [10, 18, 26, 32]) b.box('lamp', -38, 5.2, z, 3, 0.08, 0.5);
-    crate(-44, 28); crate(-32, 22);
+    // ---- Mid ----
+    wallZ('adobe', -5, -12, 30, 7);
+    wallZ('adobe', 5, -12, 4, 7);
+    wallZ('adobe', 5, 14, 30, 7);
+    // Mid Doors: zwei Flügel, 2,4 m Durchlass in der Mitte.
+    b.box('adobe', -3.1, 1.5, -12, 3.8, 3.0, 0.6);
+    b.box('adobe', 3.1, 1.5, -12, 3.8, 3.0, 0.6);
+    b.box('adobe', 0, 4.4, -12, 10, 2.2, 0.9);
+    b.box('blue', -3.1, 1.35, -11.62, 3.4, 2.7, 0.1);
+    b.box('blue', 3.1, 1.35, -11.62, 3.4, 2.7, 0.1);
+    b.decal('hazard', 0, -9.5, 1.8, 0.35);
+    barrel(-3.6, 19);
+    crate(3.4, 22.8, 0, 1.4);
+    // CT-Mid und Übergang zur CT-Basis.
+    wallZ('adobe', -5, -30, -12, 7);
+    wallZ('adobe', 5, -30, -12, 7);
+    wallX('adobe', -10, -4, -30, 7);
+    wallX('adobe', 4, 8, -30, 7);
+    lintel(-4, 4, -30, 4.9);
 
-    // B-Platz (Nordwesten).
-    wallX('adobe', -42, -20, -34, 6, 0.6);
-    wallZ('adobe', -42, -34, -12, 6, 0.6);
-    wallZ('adobe', -20, -34, -28, 6, 0.6);
-    wallZ('adobe', -20, -22, -12, 6, 0.6);
-    wallX('adobe', -42, -40, -12, 6, 0.6);
-    wallX('adobe', -34, -20, -12, 6, 0.6);
-    crate(-30, -20); crate(-36, -28);
-    car(-24, -16, 'red');
-    barrel(-40, -16); barrel(-38, -16); barrel(-26, -30);
-    b.decal('stain', -32, -22, 6, 5);
+    // ---- CT-Basis (Norden) ----
+    wallX('adobe', -10, 8, -44, 7);
+    wallZ('adobe', -10, -44, -38, 7);
+    wallZ('adobe', -10, -32, -30, 7);
+    wallZ('adobe', 8, -44, -36, 7);
+    wallZ('adobe', 8, -30, -30, 7);
+    wallX('adobe', -10, -4, -30, 7);
+    wallX('adobe', 4, 8, -30, 7);
+    b.box('sand', 0, 0.02, -36, 7, 0.04, 0.4);
+    crate(-8, -42, 0, 1.8);
+    crate(6, -42, 0, 1.8);
+    barrel(-8.6, -33);
 
-    // CT-Basis (Norden) mit zwei Seitenkorridoren zu A und B.
-    wallX('adobe', -12, 12, -46, 6, 0.6);
-    wallZ('adobe', -12, -46, -30, 6, 0.6);
-    wallZ('adobe', 12, -46, -30, 6, 0.6);
-    wallX('adobe', -12, -4, -30, 6, 0.6);
-    wallX('adobe', 4, 12, -30, 6, 0.6);
-    b.box('stone', 0, 5.5, -30, 8, 0.8, 0.8);
-    wallX('adobe', 12, 20, -34, 5, 0.5);
-    wallX('adobe', 12, 20, -26, 5, 0.5);
-    wallX('adobe', -20, -12, -34, 5, 0.5);
-    wallX('adobe', -20, -12, -26, 5, 0.5);
-    crate(-6, -42); crate(6, -42);
-    b.decal('hazard', 0, -30, 7, 0.4);
+    // ---- CT nach B ----
+    wallZ('adobe', -16, -38, -30, 7);     // B-Mauer nördlich der B-Türen
+    wallZ('adobe', -16, -24, -14, 7);     // B-Mauer südlich der B-Türen
+    wallZ('adobe', -10, -38, -36, 7);
+    wallZ('adobe', -10, -30, -24, 7);
+    wallX('adobe', -16, -10, -38, 7);
+    wallX('adobe', -16, -10, -24, 7);
+    b.box('blue', -15.6, 1.4, -29.0, 0.16, 2.8, 1.6);
+    b.box('blue', -15.6, 1.4, -25.0, 0.16, 2.8, 1.6);
+    b.box('dark', -15.4, 2.95, -27, 0.24, 0.16, 6.0);
+    b.decal('hazard', -13, -27, 4.6, 0.35);
 
-    // Ein paar Felsen und Palmen außerhalb der Wege.
-    for (const [x, z] of [[-44, -44], [44, -44], [-44, 20], [44, 30]]) {
+    // ---- B-Platz (Nordwesten) ----
+    wallX('adobe', -44, -16, -40, 8);
+    wallZ('adobe', -44, -40, -14, 8);
+    wallZ('adobe', -16, -40, -30, 8);
+    wallZ('adobe', -16, -24, -14, 8);
+    wallX('adobe', -44, -42, -14, 8);
+    wallX('adobe', -34, -16, -14, 8);
+    lintel(-42, -34, -14, 5.4);
+    b.box('adobe', -16, 5.4, -27, 0.9, 1.0, 6.4);
+    // B-Platform mit 0,7-m-Kante, Auto, Kisten und Fässern.
+    b.box('stone', -40, 0.35, -25, 8, 0.7, 18);
+    b.box('hazard', -36, 0.72, -25, 0.4, 0.04, 17.6);
+    car(-22, -18, 'red');
+    crate(-34, -31, 0, 2.6);
+    crate(-20, -34, 0, 1.8);
+    barrel(-37, -16.8, 0.7);
+    barrel(-41.6, -17.4, 0.7);
+    b.box('stone', -28, 0.5, -37, 4.4, 1.0, 1.2);
+    b.decal('hazard', -28, -26, 6.4, 0.4);
+    b.decal('stain', -24, -30, 5, 4);
+
+    // ---- B-Tunnel (Westen, überdacht) ----
+    wallZ('adobe', -42, -14, 22, 4.2);
+    wallZ('adobe', -34, -14, 22, 4.2);
+    b.box('stone', -38, 4.45, 4, 8.6, 0.5, 36.6);
+    // Obere Tunnelhalle.
+    wallZ('adobe', -42, 22, 40, 4.2);
+    wallZ('adobe', -22, 22, 34, 4.2);
+    wallZ('adobe', -22, 40, 40, 4.2);
+    wallX('adobe', -42, -22, 40, 4.2);
+    wallX('adobe', -34, -22, 22, 4.2);
+    b.box('stone', -32, 4.45, 31, 20.6, 0.5, 18.6);
+    // Verbinder zur T-Basis mit blauen Tunnel-Toren.
+    wallX('adobe', -22, -18, 34, 4.2);
+    wallX('adobe', -22, -18, 40, 4.2);
+    b.box('stone', -20, 4.45, 37, 4.6, 0.5, 6.6);
+    b.box('blue', -22.2, 1.5, 34.7, 0.16, 3.0, 1.3);
+    b.box('blue', -22.2, 1.5, 39.3, 0.16, 3.0, 1.3);
+    lintel(-22, -18, 37, 4.3);
+    for (const z of [2, 10, 18, 28, 36]) b.box('lamp', -38, 4.2, z, 2.6, 0.08, 0.5);
+    crate(-40, 24, 0, 2);
+    crate(-24, 24, 0, 1.8);
+    b.decal('hazard', -38, -13, 7.6, 0.4);
+
+    // ---- Außenbereich: Felsen und Palmen ----
+    for (const [x, z] of [[-46, -46], [46, -46], [-46, 12], [46, 8]]) {
         b.sphere('stone', x, 0.9, z, 2.2, 0.9, 1.6, 7, 4);
     }
-    palm(-46, 30); palm(46, -30);
+    palm(-46, 44); palm(46, 44); palm(-46, 36);
 
     return { id: 'dust2', file: 'maps/dust2.glb', parts: b.build() };
 }
@@ -1905,114 +2013,213 @@ function buildDust2() {
 // T-Basis unten, B auf Ebene 1, A und CT auf Ebene 2. Zwei lange Rampen verbinden die Ebenen.
 function buildVertigo() {
     const b = createBuilder(VERTIGO_MATS);
-    const wallXAt = (m, x0, x1, z, y0, h = 6, t = 0.6) => b.box(m, (x0 + x1) / 2, y0 + h / 2, z, Math.abs(x1 - x0), h, t);
-    const wallZAt = (m, x, z0, z1, y0, h = 6, t = 0.6) => b.box(m, x, y0 + h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
-    const slab = (x0, x1, z0, z1, top) => b.box('floor', (x0 + x1) / 2, top - 0.15, (z0 + z1) / 2, x1 - x0, 0.3, z1 - z0);
+    const wallX = (m, x0, x1, z, h = 6, t = 0.7, y0 = 0) => b.box(m, (x0 + x1) / 2, y0 + h / 2, z, Math.abs(x1 - x0), h, t);
+    const wallZ = (m, x, z0, z1, h = 6, t = 0.7, y0 = 0) => b.box(m, x, y0 + h / 2, (z0 + z1) / 2, t, h, Math.abs(z1 - z0));
+    const slab = (x0, x1, z0, z1, top, th = 0.4) => b.box('floor', (x0 + x1) / 2, top - th / 2, (z0 + z1) / 2, x1 - x0, th, z1 - z0);
     const crate = (x, z, y = 0, s = 2, m = 'wood') => b.box(m, x, y + s / 2, z, s, s, s);
-    const rail = (x0, z0, x1, z1, y, h = 1.1) => b.railing('steel', x0, z0, x1, z1, y, h);
-    const glassWall = (m, x0, x1, z, y0, h = 3) => b.box(m, (x0 + x1) / 2, y0 + h / 2, z, Math.abs(x1 - x0), h, 0.12);
+    const barrel = (x, z, y = 0) => {
+        b.cyl('rust', x, z, y, y + 1.05, 0.42, 10);
+        b.cyl('dark', x, z, y + 1.05, y + 1.12, 0.44, 10);
+    };
+    const rail = (x0, z0, x1, z1, y, h = 1.15) => b.railing('steel', x0, z0, x1, z1, y, h);
+    const glass = (x, z, len, y0) => {
+        b.box('glass', x, y0 + 1.6, z, len, 3.2, 0.12);
+        b.box('steel', x, y0 + 3.3, z, len + 0.4, 0.2, 0.3);
+        b.box('steel', x, y0 - 0.1, z, len + 0.4, 0.2, 0.3);
+        for (let d = -len / 2 + 0.6; d < len / 2; d += 1.8) b.box('steel', x + d, y0 + 1.6, z, 0.1, 3.2, 0.22);
+    };
+    const lintel = (x0, x1, z, y, t = 0.8, m = 'concrete') => b.box(m, (x0 + x1) / 2, y, z, Math.abs(x1 - x0), 0.8, t);
 
-    // Ebene 0: T-Basis.
-    b.floor('floor', 0, 24, 60, 32);
-    wallXAt('concrete', -30, 30, 40, 0, 6, 0.8);
-    wallZAt('concrete', -30, 8, 40, 0, 6, 0.8);
-    wallZAt('concrete', 30, 8, 40, 0, 6, 0.8);
-    wallXAt('concrete', -30, -4, 8, 0, 6, 0.8);
-    wallXAt('concrete', 4, 30, 8, 0, 6, 0.8);
-    crate(-10, 36); crate(10, 36);
-    b.box('hazard', 0, 0.02, 26, 5.6, 0.04, 0.5);
-    b.box('red', -20, 2.4, 38, 6, 0.2, 3);
-    b.box('red', 20, 2.4, 38, 6, 0.2, 3);
-    for (const x of [-20, 20]) for (const z of [36, 40]) b.cyl('steel', x, z, 0, 2.4, 0.12, 6);
-
-    // Rampe 0 -> 1: endet genau an der Südkante des Ebene-1-Bodens (z = 8).
-    b.ramp('concrete', 0, 28, 6, 20, 6, '-z');
-    for (const x of [-3, 3]) {
-        b.bar('steel', [x, 1.0, 28], [x, 7.0, 8], 0.18, 1.0);
-        b.bar('hazard', [x, 0.15, 28], [x, 6.15, 8], 0.22, 0.18);
+    // Boden und Außenhülle des Rohbaus.
+    b.floor('floor', 0, 0, 84, 88);
+    wallX('concrete', -40, 40, -44, 17, 1.0);
+    wallX('concrete', -40, 40, 44, 17, 1.0);
+    wallZ('concrete', -40, -44, 44, 17, 1.0);
+    wallZ('concrete', 40, -44, 44, 17, 1.0);
+    // Fensterbänder in der oberen Etage.
+    for (const x of [-30, -18, 0, 18, 30]) {
+        glass(x, -43.4, 5.6, 13.2);
     }
-    b.box('hazard', 0, 0.02, 28, 5.6, 0.04, 0.5);
-
-    // Ebene 1: B-Platz, Umlauf und Loch für die zweite Rampe.
-    slab(-30, 17, -20, 8, 6);
-    slab(23, 30, -20, 8, 6);
-    slab(17, 23, -8, 8, 6);
-    wallXAt('concrete', -30, 17, -20, 6, 6, 0.8);
-    wallXAt('concrete', 23, 30, -20, 6, 6, 0.8);
-    wallZAt('concrete', -30, -20, 8, 6, 6, 0.8);
-    wallZAt('concrete', 30, -20, 8, 6, 6, 0.8);
-    wallXAt('concrete', -30, -4, 8, 6, 6, 0.8);
-    wallXAt('concrete', 4, 30, 8, 6, 6, 0.8);
-    // B-Platz: niedrige Deckung, Kisten und ein Fenster zum Mittelgang.
-    wallXAt('concrete', -30, -14, -18, 6, 2.4, 0.5);
-    wallZAt('concrete', -14, -18, -12, 6, 2.4, 0.5);
-    wallZAt('concrete', -14, -4, 0, 6, 2.4, 0.5);
-    crate(-26, -14, 6); crate(-20, -4, 6); crate(-28, 2, 6, 1.6, 'wood');
-    b.box('hazard', -22, 6.02, -8, 5.6, 0.04, 0.5);
-    rail(-30, -20, -30, 8, 6);
-    rail(30, -20, 30, 8, 6);
-    rail(17, -20, 17, -8, 6);
-    rail(23, -20, 23, -8, 6);
-    glassWall('glass', -30, -14, -20, 7.5, 3);
-
-    // Rampe 1 -> 2: endet genau an der Südkante des Ebene-2-Bodens (z = -24).
-    b.ramp('concrete', 20, -8, 6, 16, 6, '-z', 6);
-    for (const x of [17, 23]) {
-        b.bar('steel', [x, 7.0, -8], [x, 13.0, -24], 0.18, 1.0);
-        b.bar('hazard', [x, 6.15, -8], [x, 12.15, -24], 0.22, 0.18);
+    for (const x of [-26, -8, 10, 28]) glass(x, 43.4, 5.6, 13.2);
+    for (const z of [-30, -18, 8, 22, 34]) {
+        b.box('glass', -39.4, 14.8, z, 0.12, 3.2, 5.4);
+        b.box('glass', 39.4, 14.8, z, 0.12, 3.2, 5.4);
     }
-    b.box('hazard', 20, 6.02, -8, 5.6, 0.04, 0.5);
 
-    // Ebene 2: A-Platz und CT-Basis.
-    slab(-20, 30, -40, -24, 12);
-    wallXAt('concrete', -20, 30, -40, 12, 6, 0.8);
-    wallZAt('concrete', -20, -40, -24, 12, 6, 0.8);
-    wallZAt('concrete', 30, -40, -24, 12, 6, 0.8);
-    wallXAt('concrete', -20, 17, -24, 12, 6, 0.8);
-    wallXAt('concrete', 23, 30, -24, 12, 6, 0.8);
-    // A-Platz mit Deckung und offenem Eingang von der Rampe.
-    wallZAt('concrete', 14, -40, -34, 12, 3.2, 0.5);
-    wallZAt('concrete', 14, -28, -24, 12, 3.2, 0.5);
-    crate(28, -36, 12); crate(16, -30, 12); crate(26, -26, 12, 1.6, 'wood');
-    b.box('hazard', 24, 12.02, -28, 5.6, 0.04, 0.5);
-    // CT-Basis mit Sichtschutz und Glasfront.
-    wallXAt('concrete', -12, -4, -36, 12, 2.2, 0.5);
-    wallXAt('concrete', 4, 12, -36, 12, 2.2, 0.5);
-    crate(-8, -32, 12, 1.6, 'wood'); crate(8, -32, 12, 1.6, 'wood');
-    glassWall('glass', -20, 30, -40, 13.5, 3);
-    rail(-20, -24, 17, -24, 12);
-    rail(23, -24, 30, -24, 12);
-    rail(-20, -40, -20, -24, 12);
-    rail(30, -40, 30, -24, 12);
+    // ---- T-Basis (Untergeschoss, Süden) ----
+    wallX('concrete', -14, 18, 42, 7);
+    wallZ('concrete', -14, 28, 34, 7);
+    wallZ('concrete', -14, 38, 42, 7);
+    wallZ('concrete', 18, 28, 32, 7);
+    wallZ('concrete', 18, 38, 42, 7);
+    wallX('concrete', -14, -4, 28, 7);
+    wallX('concrete', 4, 18, 28, 7);
+    lintel(-4, 4, 28, 5.2);
+    b.box('hazard', 0, 0.03, 30, 6, 0.06, 0.4);
+    b.box('red', -9, 3.2, 41.5, 6, 0.18, 0.12);
+    b.box('blue', 9, 3.2, 41.5, 6, 0.18, 0.12);
+    crate(-11, 39, 0, 1.8);
+    crate(15, 40, 0, 1.6);
+    barrel(16, 35);
+    b.decal('stain', 3, 34, 5, 4);
 
-    // Stützen, Gerüst und Kran: Vertigo soll nach Baustelle aussehen.
-    for (const [x, z] of [[-28, -18], [28, -18], [-28, 6], [28, 6], [-18, -38], [28, -38]]) {
-        b.cyl('steel', x, z, 0, 18, 0.35, 8);
+    // ---- B Main (Westen, unten) ----
+    wallZ('concrete', -38, 20, 38, 7);
+    wallX('concrete', -38, -14, 38, 7);
+    wallX('concrete', -38, -34, 20, 7);
+    wallX('concrete', -26, -14, 20, 7);
+    wallZ('concrete', -14, 20, 34, 7);
+    wallZ('concrete', -14, 38, 42, 7);
+    // B-Treppe: 12 m hoch, 30 Stufen.
+    b.stairs('concrete', -30, 20, 8, 0.4, 0.8, 30, '-z', 0);
+    wallZ('concrete', -34.6, -4, 20, 14, 0.6);
+    wallZ('concrete', -25.4, -4, 20, 14, 0.6);
+    rail(-34.4, 20, -34.4, -4, 0);
+    rail(-25.6, 20, -25.6, -4, 0);
+    b.box('hazard', -30, 0.03, 19, 7.6, 0.06, 0.4);
+    crate(-36, 22, 0, 1.8);
+    b.box('yellow', -20, 1.15, 28, 3.0, 2.3, 2.4);
+    b.box('dark', -20, 2.36, 28, 3.2, 0.12, 2.6);
+    barrel(-17.2, 23);
+
+    // ---- A Lower (Osten, unten) ----
+    wallZ('concrete', 38, 20, 40, 7);
+    wallX('concrete', 18, 38, 40, 7);
+    wallX('concrete', 18, 26, 20, 7);
+    wallZ('concrete', 18, 20, 32, 7);
+    wallZ('concrete', 18, 38, 40, 7);
+    // A-Rampe: 12 m hoch, 24 m lang; daneben das gelbe Gerüst.
+    b.ramp('concrete', 30, 20, 8, 24, 12, '-z');
+    b.stairs('steel', 36, 20, 4, 0.4, 0.8, 30, '-z', 0);
+    wallZ('hazard', 25.9, -4, 20, 12.4, 0.5, 0);
+    for (const z of [18, 12, 6, 0, -4]) {
+        b.bar('hazard', [26.4, 0, z], [26.4, 13, z], 0.16, 0.16);
+        b.bar('steel', [33.4, 0.6, z], [33.4, 12.4, z], 0.12, 0.12);
     }
-    for (const y of [6, 12, 18]) {
-        // Querbalken an den Rampenöffnungen teilen, sonst bleibt zu wenig Kopfraum.
-        if (y === 12) {
-            b.bar('steel', [-30, y, -20], [17, y, -20], 0.18, 0.18);
-            b.bar('steel', [23, y, -20], [30, y, -20], 0.18, 0.18);
-        } else b.bar('steel', [-30, y, -20], [30, y, -20], 0.18, 0.18);
-        if (y === 6) {
-            b.bar('steel', [-30, y, 8], [-3, y, 8], 0.18, 0.18);
-            b.bar('steel', [3, y, 8], [30, y, 8], 0.18, 0.18);
-        } else b.bar('steel', [-30, y, 8], [30, y, 8], 0.18, 0.18);
+    for (let z = 18; z >= -4; z -= 2) {
+        b.bar('hazard', [26.2, 12.8, z], [34, 12.8, z], 0.12, 0.12);
     }
-    for (const x of [-30, -15, 0, 15, 30]) b.bar('steel', [x, 0, -20], [x, 18, -20], 0.12, 0.12);
-    b.box('roof', 5, 18.2, -32, 50, 0.25, 16);
-    b.box('glass', 5, 18.1, -32, 46, 0.12, 12);
-    b.box('dark', 26, 12, 20, 2.2, 24, 2.2);
-    b.bar('steel', [26, 24, 20], [-12, 24, 20], 0.4, 0.5);
-    b.bar('dark', [26, 24, 20], [26, 18, 20], 0.08, 0.08);
-    b.box('hazard', 26, 23.7, 20, 2.4, 0.3, 2.4);
-    b.box('hazard', -12, 23.8, 20, 1.2, 0.4, 1.2);
+    rail(38.2, 20, 38.2, -4, 0);
+    b.box('hazard', 30, 0.03, 19, 7.6, 0.06, 0.4);
+    crate(23, 22, 0, 1.8);
+    barrel(37, 30);
+    b.decal('stain', 24, 30, 4.5, 4);
 
-    // Warnstreifen an den Kanten und ein paar Ölflecken.
-    for (const [x, z, sx, sz] of [[0, 8, 56, 0.4], [0, -20, 56, 0.4], [0, -24, 46, 0.4], [0, -40, 46, 0.4]]) b.decal('hazard', x, z, sx, sz, 0.02);
-    b.decal('stain', -20, 2, 5, 4, 6.02);
-    b.decal('stain', 10, -30, 6, 4, 12.02);
+    // ---- Mid (unten) und Treppe nach oben ----
+    wallZ('concrete', -10, 8, 28, 7);
+    wallZ('concrete', 10, 8, 28, 7);
+    wallX('concrete', -14, -10, 8, 7);
+    wallX('concrete', 10, 18, 8, 7);
+    crate(-8, 12, 0, 1.6);
+    crate(8, 24, 0, 1.6);
+    barrel(-8.6, 25);
+    // Aufzugsschacht / Nottreppe: 12 m hoch, als steile Rampe begehbar.
+    b.ramp('concrete', 0, 12.5, 8, 16.5, 12, '-z');
+    wallZ('concrete', -4.6, -4, 12.5, 11.5, 0.6);
+    wallZ('concrete', 4.6, -4, 12.5, 11.5, 0.6);
+    b.box('hazard', 0, 0.03, 11.5, 7.6, 0.06, 0.4);
+    b.box('dark', 0, 12.05, -4, 8.4, 0.12, 0.5);
+    b.box('lamp', 0, 11.9, 3, 3.0, 0.08, 0.5);
+    rail(4.8, 11, 4.8, 0, 0);
+    rail(-4.8, 11, -4.8, 0, 0);
+    // Trennwand zum dunklen Untergeschoss unter der oberen Etage.
+    // Die drei Aufgänge bleiben offen, sonst blockiert die Wand den letzten Schritt.
+    wallX('concrete', -40, -34, -4, 11.4, 0.8);
+    wallX('concrete', -26, -5.5, -4, 11.4, 0.8);
+    wallX('concrete', 5.5, 26, -4, 11.4, 0.8);
+    wallX('concrete', 38, 40, -4, 11.4, 0.8);
+
+    // ---- Obere Etage: Slabs ----
+    slab(-40, -14, -44, -4, 12);
+    slab(14, 40, -44, -4, 12);
+    slab(-14, 14, -44, -26, 12);
+    slab(-14, 14, -26, -4, 12);
+    // Zwischen den Sites: Top Mid. Leichte Brücke als Blickfang.
+    b.box('floorLight', 0, 12.1, -16, 8, 0.2, 20);
+    rail(-4.1, -26, -4.1, -4, 12.2, 0.9);
+    rail(4.1, -26, 4.1, -4, 12.2, 0.9);
+
+    // ---- A-Platz (oben, Osten) ----
+    wallZ('concrete', 14, -28, -20, 6, 0.8, 12);
+    wallZ('concrete', 14, -14, -8, 6, 0.8, 12);
+    wallX('concrete', 14, 40, -34, 6, 0.8, 12);
+    wallX('concrete', 14, 26, -8, 6, 0.8, 12);
+    wallX('concrete', 38, 40, -8, 6, 0.8, 12);
+    lintel(26, 38, -8, 17.2, 0.8);
+    // A-Platform und Sand sacks am Rampenkopf.
+    b.box('concrete', 22, 12.3, -10.6, 12, 0.6, 4.4);
+    b.box('stone', 31.4, 12.55, -10.4, 4.2, 1.1, 1.0);
+    crate(20, -24, 12, 2.0);
+    crate(22.4, -22, 12, 2.0);
+    crate(36, -30, 12, 2.2);
+    b.box('wood', 16.4, 13.1, -17, 0.8, 2.2, 4.4);
+    b.decal('hazard', 30, -20, 6, 0.4, 12.02);
+    b.decal('stain', 24, -28, 5, 4, 12.02);
+    glass(14, -17, 0.12, 13.6);
+    b.box('glass', 14, 14.8, -17, 0.12, 3.0, 5.4);
+
+    // ---- B-Platz (oben, Westen) ----
+    wallZ('concrete', -14, -28, -20, 6, 0.8, 12);
+    wallZ('concrete', -14, -14, -8, 6, 0.8, 12);
+    wallX('concrete', -40, -14, -34, 6, 0.8, 12);
+    wallX('concrete', -40, -38, -8, 6, 0.8, 12);
+    wallX('concrete', -26, -14, -8, 6, 0.8, 12);
+    // B-Platform, Electric Box, White Box, Wood-Wand.
+    b.box('concrete', -37, 12.3, -20, 6, 0.6, 20);
+    b.box('dark', -22, 13.2, -22, 2.5, 2.4, 2.5);
+    b.box('hazard', -22, 24.45, -22, 2.7, 0.1, 2.7);
+    b.box('white', -33.6, 13.0, -12, 1.8, 2.0, 1.8);
+    b.box('wood', -30, 13.1, -9.2, 5.0, 2.2, 0.7);
+    crate(-26, -30, 12, 2.2);
+    crate(-19, -31, 12, 1.8);
+    barrel(-36, -12, 12.6);
+    barrel(-38.2, -12, 12.6);
+    b.decal('hazard', -28, -26, 6, 0.4, 12.02);
+    b.decal('stain', -24, -16, 5, 4, 12.02);
+    b.box('glass', -14, 14.8, -17, 0.12, 3.0, 5.4);
+
+    // ---- CT-Basis (oben, Norden) ----
+    wallX('concrete', -10, 10, -38, 6, 0.8, 12);
+    wallZ('concrete', -10, -38, -34, 6, 0.8, 12);
+    wallZ('concrete', -10, -28, -26, 6, 0.8, 12);
+    wallZ('concrete', 10, -38, -34, 6, 0.8, 12);
+    wallZ('concrete', 10, -28, -26, 6, 0.8, 12);
+    wallX('concrete', -10, -4, -26, 6, 0.8, 12);
+    wallX('concrete', 4, 10, -26, 6, 0.8, 12);
+    lintel(-4, 4, -26, 17.6);
+    // Verbinder zu A und B.
+    wallX('concrete', -14, -10, -34, 6, 0.8, 12);
+    wallX('concrete', -14, -10, -28, 6, 0.8, 12);
+    wallX('concrete', 10, 14, -34, 6, 0.8, 12);
+    wallX('concrete', 10, 14, -28, 6, 0.8, 12);
+    crate(-8, -36, 12, 1.6);
+    crate(8, -36, 12, 1.6);
+    b.box('sand', 0, 12.02, -31, 7, 0.04, 0.4);
+
+    // Stützen unter der oberen Etage und Gerüst.
+    for (const [x, z] of [[-18, -26], [18, -26], [-18, -8], [18, -8], [-36, -38], [36, -38], [-36, -4], [36, -4]]) {
+        b.box('steel', x, 6, z, 0.7, 12, 0.7);
+    }
+    for (const [x, z] of [[-36, -30], [36, -30], [-36, -10], [36, -10]]) {
+        b.bar('hazard', [x, 12.4, z], [x, 17.4, z], 0.18, 0.18);
+    }
+    // Baukran über A.
+    b.box('yellow', 38, 21, -10, 1.8, 18, 1.8);
+    b.bar('yellow', [38, 29.5, -10], [20, 29.5, -12], 1.0, 1.0);
+    b.bar('yellow', [38, 28.6, -10], [20, 28.6, -12], 0.3, 0.3);
+    b.bar('dark', [22, 28.5, -11.8], [22, 19.5, -11.8], 0.08, 0.08);
+    b.box('hazard', 22, 19.3, -11.8, 0.8, 0.5, 0.8);
+    b.bar('dark', [38, 29.9, -10], [10, 29.9, 2], 0.2, 0.2);
+
+    // Geländer an der Südkannte der oberen Etage.
+    // Die Mitte bleibt frei: dort treffen die drei Aufgänge auf die obere Etage.
+    for (const [x0, x1] of [[-40, -34], [-26, -8], [8, 26], [38, 40]]) {
+        rail(x0, -4, x1, -4, 12);
+    }
+    rail(-14, -4, -14, -34, 12);
+    rail(14, -4, 14, -34, 12);
+    // Warnstreifen an den Kanten.
+    for (const [x, z, sx, sz] of [[-27, -4, 12, 0.4], [0, -4, 7.6, 0.4], [27, -4, 12, 0.4], [0, -8, 7.6, 0.4]]) b.decal('hazard', x, z, sx, sz, 12.02);
 
     return { id: 'vertigo', file: 'maps/vertigo.glb', parts: b.build() };
 }

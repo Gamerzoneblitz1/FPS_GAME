@@ -330,6 +330,9 @@ test('Bombplant-Karten: Autoren-Layout steht frei und hält 30 m Abstand', () =>
         for (const [name, target] of [['A', L.sites[0]], ['B', L.sites[1]], ['CT', L.ct]]) {
             assert.ok(reachable(t, L.t, target), `${id}: kein Weg von T nach ${name}`);
         }
+        for (const [name, target] of [['A', L.sites[0]], ['B', L.sites[1]]]) {
+            assert.ok(reachable(t, L.ct, target), `${id}: kein Weg von CT nach ${name}`);
+        }
     }
 });
 
@@ -557,8 +560,8 @@ test('committete Occluder-Tabellen sind vollständig und passen zur Karte', () =
         italy: { wall: 2635, floor: 6532, slope: 4033, total: 2635 },
         foundry: { wall: 1077, floor: 10176, slope: 868, total: 1077 },
         terminal: { wall: 709, floor: 10920, slope: 614, total: 709 },
-        dust2: { wall: 415, floor: 3232, slope: 176, total: 415 },
-        vertigo: { wall: 363, floor: 2824, slope: 68, total: 363 },
+        dust2: { wall: 269, floor: 4174, slope: 212, total: 269 },
+        vertigo: { wall: 425, floor: 5340, slope: 44, total: 425 },
         arid: { wall: 446, floor: 3260, slope: 182, total: 446 }
     };
     for (const entry of manifest.maps) {

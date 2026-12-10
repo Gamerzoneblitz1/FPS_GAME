@@ -928,6 +928,7 @@ function init() {
         feetY = p.y - currentEyeHeight;
         velocity.set(0, 0, 0);
         canJump = true;
+        faceSpawn(p.x, p.z, playerTeams && playerTeams[socket.id]);
     });
 
     socket.on('currentPlayers', (players) => {
@@ -944,6 +945,7 @@ function init() {
             camera.position.set(me.x, me.y + currentEyeHeight, me.z);
             feetY = me.y;
             velocity.set(0, 0, 0);
+            faceSpawn(me.x, me.z, playerTeams && playerTeams[socket.id]);
         }
     });
 
@@ -1013,6 +1015,7 @@ function init() {
                 feetY = data.respawnPos.y;
                 velocity.set(0, 0, 0);
                 canJump = true;
+                faceSpawn(data.respawnPos.x, data.respawnPos.z, playerTeams && playerTeams[socket.id]);
             } else {
                 teleportToRandomSpawn(); // .glb-Karten: Spawns kennt der Client (passt zur eingestellten Skalierung)
             }
@@ -3050,6 +3053,15 @@ function collidersNear(x, z) {
     return colliderGrid.get(cellKey(Math.floor(x / CGRID), Math.floor(z / CGRID))) || _noColliders;
 }
 
+// Blickrichtung beim Spawn: Team-Yaw aus maps/index.json (spawnYaw), sonst zur Kartenmitte.
+function faceSpawn(x, z, team) {
+    const entry = mapManifest && mapManifest.maps.find(m => m.id === currentMapId);
+    const deg = entry && entry.spawnYaw && entry.spawnYaw[String(team || '').toLowerCase()];
+    const yaw = Number.isFinite(deg) ? deg * Math.PI / 180 : Math.atan2(x, z);
+    camera.quaternion.setFromEuler(new THREE.Euler(0, yaw, 0, 'YXZ'));
+    _lookPrev = null; // Empfindlichkeits-Basis zurücksetzen, damit der erste Mauszug nicht springt
+}
+
 function teleportToRandomSpawn() {
     // Teammodus: an der eigenen Basis starten, nicht an einem zufaelligen Karten-Spawn.
     // Sonst liegt der Spawn hunderte Meter neben der Kaufzone und man kann zu Rundenbeginn nichts kaufen.
@@ -3063,6 +3075,7 @@ function teleportToRandomSpawn() {
             feetY = b.y;
             velocity.set(0, 0, 0);
             canJump = true;
+            faceSpawn(b.x, b.z, tm);
             return true;
         }
     }
@@ -3073,6 +3086,7 @@ function teleportToRandomSpawn() {
     feetY = p.y - currentEyeHeight;
     velocity.set(0, 0, 0);
     canJump = true;
+    faceSpawn(p.x, p.z, null);
     return true;
 }
 
