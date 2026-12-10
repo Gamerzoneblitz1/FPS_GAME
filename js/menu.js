@@ -43,6 +43,7 @@ const statTrakCount = (id) => {
     return Math.max(0, Number(b.getStatTrak(id, name)) || 0);
 };
 const modeLabel = (mode) => MODE_LABEL[mode] || String(mode || '').toUpperCase();
+const byMapName = (a, b) => a.name.localeCompare(b.name, 'de', { sensitivity: 'base' });
 
 let currentScreen = 'home';
 let homePreview = null;
@@ -50,7 +51,7 @@ let loPreviewCT = null, loPreviewT = null;
 let mapList = [];
 let playlists = fallbackPlaylists();
 let selection = { mapId: 'italy', mode: 'dm' };
-let playFilter = 'all';
+let playFilter = 'dm';
 let inventoryFilter = 'all';
 let inventorySort = 'recent';
 let inventorySearch = '';
@@ -68,7 +69,8 @@ let storeKey = '';
 
 function fallbackPlaylists() {
     const out = [];
-    for (const m of FALLBACK_MAPS) {
+    const ordered = FALLBACK_MAPS.slice().sort(byMapName);
+    for (const m of ordered) {
         for (const mode of m.modes) {
             out.push({ mapId: m.id, mapName: m.name, mode, modeName: modeLabel(mode), art: MAP_ART[m.id] || 'img/menu/home-bg.jpg', key: m.id + ':' + mode });
         }
@@ -88,7 +90,9 @@ function normalizeMaps(list) {
 
 function buildPlaylists() {
     const out = [];
-    for (const m of mapList) {
+    // Nach Name sortieren, damit die Karten in jedem Tab eine feste, lesbare Reihenfolge haben.
+    const ordered = mapList.slice().sort(byMapName);
+    for (const m of ordered) {
         const modes = MODE_ORDER.filter((mode) => m.modes.includes(mode));
         const use = modes.length ? modes : m.modes;
         for (const mode of use) {
@@ -105,6 +109,15 @@ function buildPlaylists() {
         const preferred = playlists.find((p) => p.mapId === 'italy' && p.mode === 'dm') || playlists[0];
         selection = { mapId: preferred.mapId, mode: preferred.mode };
     }
+}
+
+// Nur Tabs für Modi, die wirklich Karten haben. Kein "ALLE"-Tab.
+function playModes() {
+    return MODE_ORDER.filter((mode) => playlists.some((p) => p.mode === mode));
+}
+function ensurePlayFilter() {
+    const modes = playModes();
+    if (!modes.includes(playFilter)) playFilter = modes[0] || 'dm';
 }
 
 // ---------- Vorschaubilder ----------
@@ -207,8 +220,6 @@ function syncServerStatus() {
     const src = $('mm-status');
     const nav = $('cs2-server-status');
     const playReady = $('cs2-play-ready');
-    const playStatus = $('cs2-play-status');
-    const map = $('mm-map-status');
     const raw = (src && src.textContent ? src.textContent : '').replace(/\s+/g, ' ').trim();
     const bad = /✖|FEHLER|NICHT ERREICHBAR|VERLOREN/i.test(raw);
     if (nav) {
@@ -216,12 +227,6 @@ function syncServerStatus() {
         nav.classList.toggle('bad', bad);
     }
     if (playReady) playReady.textContent = raw && !bad ? 'BEREIT' : (bad ? 'OFFLINE' : 'VERBINDEN …');
-    if (playStatus) {
-        const mt = (map && map.textContent ? map.textContent : '').trim();
-        if (/lade|wird geladen/i.test(mt)) playStatus.textContent = 'KARTE LÄDT …';
-        else if (/⚠|nicht möglich|verfügbar/i.test(mt)) playStatus.textContent = mt.replace(/^⚠\s*/, '').toUpperCase();
-        else playStatus.textContent = 'BEREIT';
-    }
 }
 
 // ---------- Screens ----------
@@ -618,15 +623,17 @@ async function loadMaps() {
         mapList = normalizeMaps(FALLBACK_MAPS);
     }
     buildPlaylists();
+    ensurePlayFilter();
     renderMission();
     renderPlay();
 }
 
 function visiblePlaylists() {
-    return playFilter === 'all' ? playlists : playlists.filter((p) => p.mode === playFilter);
+    return playlists.filter((p) => p.mode === playFilter);
 }
 
 function ensurePlaySelection() {
+    ensurePlayFilter();
     const visible = visiblePlaylists();
     if (!visible.length) return;
     if (!visible.some((p) => p.mapId === selection.mapId && p.mode === selection.mode)) {
@@ -638,20 +645,22 @@ function renderPlay() {
     ensurePlaySelection();
     renderMission();
     const modesEl = $('cs2-play-modes');
-    if (modesEl) $$('button', modesEl).forEach((b) => b.classList.toggle('active', b.dataset.filter === playFilter));
-
-    const sideModes = $('cs2-play-side-modes');
-    if (sideModes) {
-        sideModes.innerHTML = MODE_ORDER.filter((mode) => playlists.some((p) => p.mode === mode)).map((mode) => {
-            const count = playlists.filter((p) => p.mode === mode).length;
-            return `<button class="cs2-radio${selection.mode === mode ? ' active' : ''}" data-play-mode="${mode}">${modeLabel(mode)}<small>${count}</small></button>`;
-        }).join('');
-    }
-    const sideMaps = $('cs2-play-side-maps');
-    if (sideMaps) {
-        const seen = new Set();
-        const maps = playlists.filter((p) => { if (seen.has(p.mapId)) return false; seen.add(p.mapId); return true; });
-        sideMaps.innerHTML = maps.map((p) => `<button class="cs2-radio${selection.mapId === p.mapId ? ' active' : ''}" data-play-map="${esc(p.mapId)}">${esc(p.mapName)}<small>${p.modeName}</small></button>`).join('');
+    if (modesEl) {
+        const modes = playModes();
+        // Tabs nur neu bauen, wenn sich die Modusliste ändert – sonst geht der Tastaturfokus verloren.
+        if (modesEl.dataset.modes !== modes.join('|')) {
+            modesEl.dataset.modes = modes.join('|');
+            modesEl.innerHTML = modes.map((mode) => {
+                const active = mode === playFilter;
+                return `<button data-filter="${esc(mode)}" class="${active ? 'active' : ''}" aria-pressed="${active}">${esc(modeLabel(mode))}</button>`;
+            }).join('');
+        } else {
+            $$('button', modesEl).forEach((b) => {
+                const active = b.dataset.filter === playFilter;
+                b.classList.toggle('active', active);
+                b.setAttribute('aria-pressed', active ? 'true' : 'false');
+            });
+        }
     }
 
     const cards = $('cs2-play-cards');
@@ -684,15 +693,19 @@ function renderPlay() {
 
 function selectPlaylist(mapId, mode) {
     if (!playlists.some((p) => p.mapId === mapId && p.mode === mode)) return;
+    playFilter = mode;
     selection = { mapId, mode };
     renderMission();
     renderPlay();
 }
 
 function setPlayFilter(filter) {
+    if (!playModes().includes(filter)) return;
     playFilter = filter;
     ensurePlaySelection();
     renderPlay();
+    const cards = $('cs2-play-cards');
+    if (cards) cards.scrollTop = 0;
 }
 
 function startSelected() {
@@ -862,35 +875,10 @@ function wireEvents() {
         const b = e.target.closest('[data-filter]');
         if (b) setPlayFilter(b.dataset.filter);
     });
-    const sideModes = $('cs2-play-side-modes');
-    if (sideModes) sideModes.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-play-mode]');
-        if (!b) return;
-        playFilter = b.dataset.playMode;
-        const p = playlists.find((x) => x.mode === playFilter);
-        if (p) selection = { mapId: p.mapId, mode: p.mode };
-        renderPlay();
-    });
-    const sideMaps = $('cs2-play-side-maps');
-    if (sideMaps) sideMaps.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-play-map]');
-        if (!b) return;
-        playFilter = 'all';
-        const p = playlists.find((x) => x.mapId === b.dataset.playMap);
-        if (p) selection = { mapId: p.mapId, mode: p.mode };
-        renderPlay();
-    });
     const cards = $('cs2-play-cards');
     if (cards) cards.addEventListener('click', (e) => {
         const b = e.target.closest('[data-map]');
         if (b) selectPlaylist(b.dataset.map, b.dataset.mode);
-    });
-    const clear = $('cs2-clear-all');
-    if (clear) clear.addEventListener('click', () => {
-        playFilter = 'all';
-        const p = playlists.find((x) => x.mapId === 'italy' && x.mode === 'dm') || playlists[0];
-        if (p) selection = { mapId: p.mapId, mode: p.mode };
-        renderPlay();
     });
     const go = $('cs2-go');
     if (go) go.addEventListener('click', startSelected);
@@ -938,9 +926,8 @@ function wireEvents() {
 }
 
 function wireObservers() {
-    const status = $('mm-status'), mapStatus = $('mm-map-status'), instructions = $('instructions');
+    const status = $('mm-status'), instructions = $('instructions');
     if (status) new MutationObserver(syncServerStatus).observe(status, { childList: true, characterData: true, subtree: true });
-    if (mapStatus) new MutationObserver(syncServerStatus).observe(mapStatus, { childList: true, characterData: true, subtree: true });
     if (instructions) new MutationObserver(() => {
         const visible = getComputedStyle(instructions).display !== 'none';
         if (!visible) { stopHomePreview(); stopLoadoutPreviews(); }
