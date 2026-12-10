@@ -1056,7 +1056,12 @@ function init() {
         showNotice('Kauf nicht möglich – ' + buyReasonText(d && d.reason).toLowerCase());
         if (buyOpen) renderBuyMenu();
     });
-    socket.on('pickupDenied', () => showNotice('Kein freier Waffenslot – G legt die aktuelle Waffe ab'));
+    socket.on('pickupDenied', (d) => {
+        const slot = d && d.slot;
+        showNotice(slot === 1 ? 'Sekundärwaffe belegt – G legt die aktuelle Waffe ab'
+            : slot === 0 ? 'Primärwaffe belegt – G legt die aktuelle Waffe ab'
+            : 'Kein freier Waffenslot – G legt die aktuelle Waffe ab');
+    });
 
     // ---- Waffen am Boden ----
     socket.on('drops', (list) => {
@@ -1415,6 +1420,27 @@ function checkCollisions(oldPosition) {
 // false = man wird von der Oberkante seitlich heruntergeschoben (Wände bleiben unbetretbar)
 const COLLIDER_TOPS_WALKABLE = true;
 const _stuckBox = new THREE.Box3();
+
+// Steigen unter einer Decke: buildColliders macht aus waagerechten Flächen keine Boxen (Dächer/Decken
+// laufen über den Boden-Raycast). Beim Springen (13 m/s -> ca. 2,9 m) ging der Spieler deshalb durch
+// niedrige Decken wie das B-Tunnel-Dach auf Dust2 und landete oben auf dem Dach. Dieser Raycast nach
+// oben stoppt den Aufstieg, sobald die Oberkante der Spielerbox die Decke erreicht.
+function clampRiseUnderCeiling(prevFeetY) {
+    if (velocity.y <= 0 || !groundMeshes.length) return;
+    const rise = feetY - prevFeetY;
+    if (rise <= 0) return;
+    const headOffset = currentEyeHeight * 1.25;      // Oberkante der Kollisionsbox über den Füßen
+    const px = camera.position.x, pz = camera.position.z;
+    groundRaycaster.set(new THREE.Vector3(px, prevFeetY + 0.05, pz), new THREE.Vector3(0, 1, 0));
+    groundRaycaster.far = rise + headOffset + 0.1;  // nur bis kurz über den Kopf suchen
+    const hit = groundRaycaster.intersectObjects(groundMeshes, false)[0];
+    groundRaycaster.far = Infinity;
+    if (!hit) return;
+    const maxRise = Math.max(0, hit.distance - 0.06 - headOffset);
+    if (rise <= maxRise) return;
+    feetY = prevFeetY + maxRise;
+    velocity.y = 0;                                  // Kopf gestoßen -> ab jetzt wieder fallen
+}
 
 // Sinkflug: wurde in diesem Frame die Oberkante einer Box von oben durchquert (und die Füße sind darüber)? -> darauf landen
 function landOnColliderTops(prevFeetY) {
@@ -2009,6 +2035,7 @@ function addDropMesh(d) {
     ring.position.y = -0.4;
     holder.add(ring);
     holder.userData.dropId = d.id;
+    holder.userData.w = d.w;                            // für den Slot beim Aufheben
     scene.add(holder);
     weaponDropMeshes.set(d.id, holder);
 }
@@ -2023,7 +2050,9 @@ function removeDropMesh(id) {
     weaponDropMeshes.delete(id);
 }
 function clearDropMeshes() { [...weaponDropMeshes.keys()].forEach(removeDropMesh); }
-// Aufheben wie in CS2: einfach drüberlaufen - der Server prüft Nähe und freien Slot
+// Aufheben wie in CS2: einfach drüberlaufen - der Server prüft Nähe und den Slot.
+// Gleiche Regel wie auf dem Server: Pistolen/Revolver -> Sekundär (1), alles andere -> Primär (0).
+const dropSlot = (w) => (WEAPON_CONFIGS[w] && WEAPON_CONFIGS[w].cat === 'pistol' ? 1 : 0);
 let lastPickupAt = 0;
 setInterval(() => {
     if (!hasEntered || isDead || !weapon || !weaponDropMeshes.size) return;
@@ -2034,6 +2063,7 @@ setInterval(() => {
     for (const [id, h] of weaponDropMeshes) {
         if (Math.hypot(h.position.x - camera.position.x, h.position.z - camera.position.z) > 1.9) continue;
         if (Math.abs(h.position.y - feetY) > 3) continue;
+        if (slots[dropSlot(h.userData.w)] !== null) continue;   // passender Slot ist belegt
         lastPickupAt = now;
         socket.emit('pickupWeapon', { id });
         break;
@@ -3839,7 +3869,19 @@ function animate() {
         // Augenhöhe sanft interpolieren (Ducken UND Sliden -> geduckte Höhe), Kollisionsbox
         // skaliert automatisch mit (siehe isColliding())
         const crouching = crouchInput || sliding;
-        const targetEyeHeight = crouching ? EYE_HEIGHT_CROUCH : EYE_HEIGHT_STAND;
+        let targetEyeHeight = crouching ? EYE_HEIGHT_CROUCH : EYE_HEIGHT_STAND;
+        // Aufstehen unter einer niedrigen Decke: die Kamera wächst nicht durch das Dach. Sonst konnte man
+        // aus einem geduckten Sprung unter dem Dust2-Tunnel-Dach den Kopf durch die Decke strecken.
+        if (targetEyeHeight > currentEyeHeight + 1e-4 && groundMeshes.length) {
+            groundRaycaster.set(new THREE.Vector3(camera.position.x, feetY + 0.05, camera.position.z), new THREE.Vector3(0, 1, 0));
+            groundRaycaster.far = targetEyeHeight * 1.25 + 0.1;
+            const ceil = groundRaycaster.intersectObjects(groundMeshes, false)[0];
+            groundRaycaster.far = Infinity;
+            if (ceil) {
+                const room = Math.max(EYE_HEIGHT_CROUCH, (ceil.distance - 0.06) / 1.25);
+                targetEyeHeight = Math.min(targetEyeHeight, room);
+            }
+        }
         currentEyeHeight += (targetEyeHeight - currentEyeHeight) * Math.min(1, 12 * delta);
         viewSettings.crouch = Math.min(1, Math.max(0, (EYE_HEIGHT_STAND - currentEyeHeight) / (EYE_HEIGHT_STAND - EYE_HEIGHT_CROUCH))); // für die Waffen-Animation
         viewSettings.slide = sliding ? 1 : 0;
@@ -3916,6 +3958,7 @@ function animate() {
 
         const prevFeetY = feetY;
         feetY += velocity.y * delta;
+        clampRiseUnderCeiling(prevFeetY); // nicht durch Decken/Dächer springen (Dust2 B-Tunnel)
         landOnColliderTops(prevFeetY); // von oben auf Wände/Säulen landen statt hineinzusinken
         unstickFromColliders();         // Notausstieg, falls man trotzdem in einem Block steckt
 

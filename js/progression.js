@@ -54,6 +54,10 @@ export function sanitize(s) {
         const ok = (v) => Number.isInteger(v) && v >= 0 && v < WEAPON_COUNT && v !== KNIFE_INDEX;
         if (ok(a) && ok(b) && a !== b) out.loadout = [a, b];
     }
+    // Slot-Regel wie im Spiel: Pistolen/Revolver in den Sekundär-Slot (Index 1), alles andere nach Primär.
+    // Das Menü beschriftet Slot 0 als PRIMÄR und Slot 1 als SEKUNDÄR.
+    const isPistol = (w) => !!(WEAPON_CONFIGS[w] && WEAPON_CONFIGS[w].cat === 'pistol');
+    if (isPistol(out.loadout[0]) && !isPistol(out.loadout[1])) out.loadout = [out.loadout[1], out.loadout[0]];
     if (Number.isInteger(s.knife) && s.knife >= 0 && s.knife < KNIFE_TYPE_COUNT) out.knife = s.knife;
     if (Number.isInteger(s.opened) && s.opened >= 0) out.opened = Math.min(s.opened, 1_000_000);
     // Zeitpunkt der letzten Ausrüstungsänderung: Server und Client entscheiden damit, wessen Ausrüstung neuer ist.

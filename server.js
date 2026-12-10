@@ -153,26 +153,26 @@ console.log('Karten:', MANIFEST.maps.map(m => m.id).join(', '), '| aktiv:', curr
 // der Map); schlägt das fehl, gilt die Rückfall-Tabelle (muss dann mit weapon.js übereinstimmen).
 // Reihenfolge und Werte müssen zu WEAPON_CONFIGS in js/weapon.js passen (Index = Waffen-Slot).
 const FALLBACK_WEAPONS = [
-    { name: 'AK-47',        price: 2700, damage: 36,  pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 2500, armorPen: 0.775, team: 'T' },
-    { name: 'Desert Eagle', price: 700,  damage: 53,  pellets: 1, fireCooldown: 0.225, magSize: 7,  reloadDuration: 2200, armorPen: 0.938, team: 'both' },
-    { name: 'AWP',          price: 4750, damage: 115, pellets: 1, fireCooldown: 1.46,  magSize: 5,  reloadDuration: 3700, armorPen: 0.975, team: 'both' },
-    { name: 'MP5-SD',       price: 1500, damage: 27,  pellets: 1, fireCooldown: 0.075, magSize: 30, reloadDuration: 2300, armorPen: 0.62,  team: 'both' },
-    { name: 'Nova',         price: 1050, damage: 13,  pellets: 8, fireCooldown: 0.88,  magSize: 8,  reloadDuration: 2600, armorPen: 0.5,   team: 'CT' },
-    { name: 'R8 Revolver',  price: 600,  damage: 55,  pellets: 1, fireCooldown: 0.5,   magSize: 8,  reloadDuration: 2100, armorPen: 0.938, team: 'both' },
-    { name: 'Knife',        price: 0,    damage: 40,  pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7, armorPen: 0, team: 'both' },
-    { name: 'Glock-18',     price: 200,  damage: 30,  pellets: 1, fireCooldown: 0.15,  magSize: 20, reloadDuration: 2000, armorPen: 0.47,  team: 'T' },
-    { name: 'USP-S',        price: 200,  damage: 35,  pellets: 1, fireCooldown: 0.17,  magSize: 12, reloadDuration: 2100, armorPen: 0.505, team: 'CT' },
-    { name: 'P250',         price: 300,  damage: 38,  pellets: 1, fireCooldown: 0.12,  magSize: 13, reloadDuration: 2200, armorPen: 0.64,  team: 'both' },
-    { name: 'M4A4',         price: 3100, damage: 33,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.7,   team: 'CT' },
-    { name: 'M4A1-S',       price: 2900, damage: 38,  pellets: 1, fireCooldown: 0.1,   magSize: 20, reloadDuration: 3000, armorPen: 0.7,   team: 'CT' },
-    { name: 'Galil AR',     price: 1800, damage: 30,  pellets: 1, fireCooldown: 0.09,  magSize: 35, reloadDuration: 2800, armorPen: 0.775, team: 'T' },
-    { name: 'AUG',          price: 3300, damage: 28,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.9,   team: 'CT' },
-    { name: 'SG 553',       price: 3000, damage: 30,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.9,   team: 'T' },
-    { name: 'MAC-10',       price: 1050, damage: 29,  pellets: 1, fireCooldown: 0.075, magSize: 30, reloadDuration: 2200, armorPen: 0.575, team: 'T' },
-    { name: 'MP9',          price: 1250, damage: 26,  pellets: 1, fireCooldown: 0.07,  magSize: 30, reloadDuration: 2200, armorPen: 0.6,   team: 'CT' },
-    { name: 'P90',          price: 2350, damage: 26,  pellets: 1, fireCooldown: 0.07,  magSize: 50, reloadDuration: 3200, armorPen: 0.69,  team: 'both' },
-    { name: 'XM1014',       price: 2000, damage: 13,  pellets: 6, fireCooldown: 0.25,  magSize: 7,  reloadDuration: 3200, armorPen: 0.8,   team: 'both' },
-    { name: 'SSG 08',       price: 1700, damage: 88,  pellets: 1, fireCooldown: 1.5,   magSize: 10, reloadDuration: 3000, armorPen: 0.85,  team: 'both' }
+    { name: 'AK-47',        price: 2700, damage: 36,  pellets: 1, fireCooldown: 0.1,   magSize: 30, reloadDuration: 2500, armorPen: 0.775, team: 'T',    cat: 'rifle' },
+    { name: 'Desert Eagle', price: 700,  damage: 53,  pellets: 1, fireCooldown: 0.225, magSize: 7,  reloadDuration: 2200, armorPen: 0.938, team: 'both', cat: 'pistol' },
+    { name: 'AWP',          price: 4750, damage: 115, pellets: 1, fireCooldown: 1.46,  magSize: 5,  reloadDuration: 3700, armorPen: 0.975, team: 'both', cat: 'rifle' },
+    { name: 'MP5-SD',       price: 1500, damage: 27,  pellets: 1, fireCooldown: 0.075, magSize: 30, reloadDuration: 2300, armorPen: 0.62,  team: 'both', cat: 'smg' },
+    { name: 'Nova',         price: 1050, damage: 13,  pellets: 8, fireCooldown: 0.88,  magSize: 8,  reloadDuration: 2600, armorPen: 0.5,   team: 'CT',   cat: 'shotgun' },
+    { name: 'R8 Revolver',  price: 600,  damage: 55,  pellets: 1, fireCooldown: 0.5,   magSize: 8,  reloadDuration: 2100, armorPen: 0.938, team: 'both', cat: 'pistol' },
+    { name: 'Knife',        price: 0,    damage: 40,  pellets: 1, fireCooldown: 0.55,  magSize: 1,  reloadDuration: 1000, infinite: true, melee: 2.7, armorPen: 0, team: 'both', cat: 'knife' },
+    { name: 'Glock-18',     price: 200,  damage: 30,  pellets: 1, fireCooldown: 0.15,  magSize: 20, reloadDuration: 2000, armorPen: 0.47,  team: 'T',    cat: 'pistol' },
+    { name: 'USP-S',        price: 200,  damage: 35,  pellets: 1, fireCooldown: 0.17,  magSize: 12, reloadDuration: 2100, armorPen: 0.505, team: 'CT',   cat: 'pistol' },
+    { name: 'P250',         price: 300,  damage: 38,  pellets: 1, fireCooldown: 0.12,  magSize: 13, reloadDuration: 2200, armorPen: 0.64,  team: 'both', cat: 'pistol' },
+    { name: 'M4A4',         price: 3100, damage: 33,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.7,   team: 'CT',   cat: 'rifle' },
+    { name: 'M4A1-S',       price: 2900, damage: 38,  pellets: 1, fireCooldown: 0.1,   magSize: 20, reloadDuration: 3000, armorPen: 0.7,   team: 'CT',   cat: 'rifle' },
+    { name: 'Galil AR',     price: 1800, damage: 30,  pellets: 1, fireCooldown: 0.09,  magSize: 35, reloadDuration: 2800, armorPen: 0.775, team: 'T',    cat: 'rifle' },
+    { name: 'AUG',          price: 3300, damage: 28,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.9,   team: 'CT',   cat: 'rifle' },
+    { name: 'SG 553',       price: 3000, damage: 30,  pellets: 1, fireCooldown: 0.09,  magSize: 30, reloadDuration: 3000, armorPen: 0.9,   team: 'T',    cat: 'rifle' },
+    { name: 'MAC-10',       price: 1050, damage: 29,  pellets: 1, fireCooldown: 0.075, magSize: 30, reloadDuration: 2200, armorPen: 0.575, team: 'T',    cat: 'smg' },
+    { name: 'MP9',          price: 1250, damage: 26,  pellets: 1, fireCooldown: 0.07,  magSize: 30, reloadDuration: 2200, armorPen: 0.6,   team: 'CT',   cat: 'smg' },
+    { name: 'P90',          price: 2350, damage: 26,  pellets: 1, fireCooldown: 0.07,  magSize: 50, reloadDuration: 3200, armorPen: 0.69,  team: 'both', cat: 'smg' },
+    { name: 'XM1014',       price: 2000, damage: 13,  pellets: 6, fireCooldown: 0.25,  magSize: 7,  reloadDuration: 3200, armorPen: 0.8,   team: 'both', cat: 'shotgun' },
+    { name: 'SSG 08',       price: 1700, damage: 88,  pellets: 1, fireCooldown: 1.5,   magSize: 10, reloadDuration: 3000, armorPen: 0.85,  team: 'both', cat: 'rifle' }
 ];
 function loadWeaponTable() {
     try {
@@ -202,7 +202,7 @@ function loadWeaponTable() {
 const WEAPONS = loadWeaponTable();
 // Schutz gegen stille Drift: Wenn die Quelle gelesen wurde, muss die Rückfall-Tabelle exakt dazu passen.
 // Sonst würde ein vergessener Fallback bei einem späteren Parserfehler andere Anti-Cheat-Werte liefern.
-const WEAPON_CHECK_FIELDS = ['name', 'price', 'damage', 'pellets', 'fireCooldown', 'magSize', 'reloadDuration', 'armorPen', 'team'];
+const WEAPON_CHECK_FIELDS = ['name', 'price', 'damage', 'pellets', 'fireCooldown', 'magSize', 'reloadDuration', 'armorPen', 'team', 'cat'];
 function fallbackMatches(table) {
     return table.length === FALLBACK_WEAPONS.length && table.every((w, i) => {
         const f = FALLBACK_WEAPONS[i];
@@ -365,6 +365,9 @@ const buyPrice = (w) => (isTeamMode() ? (WEAPONS[w] ? WEAPONS[w].price : 0) : 0)
 // Slots eines Spielers immer als zwei Einträge (null = leer)
 const loadoutSlots = (p) => [p.loadout[0] ?? null, p.loadout[1] ?? null];
 function setLoadoutSlots(p, slots) { p.loadout = [slots[0] ?? null, slots[1] ?? null]; }
+// Slot nach Waffentyp wie in CS2: Pistolen/Revolver in den Sekundär-Slot (Taste 2),
+// jede andere Schusswaffe in den Primär-Slot (Taste 1).
+const slotForWeapon = (w) => (WEAPONS[w] && WEAPONS[w].cat === 'pistol' ? 1 : 0);
 
 function buyWindow(p) {
     if (!p) return { ok: false, reason: 'dead' };
@@ -643,6 +646,10 @@ function sanitizeCosmetics(src) {
         const valid = (v) => Number.isInteger(v) && v >= 0 && v < WEAPONS.length && v !== KNIFE;
         if (valid(a) && valid(b) && a !== b) loadout = [a, b];
     }
+    // Gleiche Slot-Regel wie im Spiel: Pistole in den Sekundär-Slot (Index 1), sonst Primär (Index 0).
+    // Das Menü beschriftet Slot 0 als PRIMÄR und Slot 1 als SEKUNDÄR.
+    const isPistol = (w) => !!(WEAPONS[w] && WEAPONS[w].cat === 'pistol');
+    if (isPistol(loadout[0]) && !isPistol(loadout[1])) loadout = [loadout[1], loadout[0]];
     // Besitz (Skin-IDs aus Kisten) und Anzahl geöffneter Kisten; Kisten selbst ergeben sich aus dem Level (siehe progression.js)
     const owned = Array.isArray(src?.owned) ? [...new Set(src.owned.map(v => intIn(v, 0, MAX_SKIN_ID, 0)).filter(v => v > 0))].sort((x, y) => x - y).slice(0, MAX_SKIN_ID) : [];
     const opened = intIn(src?.opened, 0, 1000000, 0);
@@ -1422,11 +1429,11 @@ io.on('connection', (socket) => {
         if (!win.ok) { socket.emit('buyDenied', { reason: win.reason }); emitBuyState(socket.id); return; }
         const slots = loadoutSlots(me);
         if (slots.includes(w)) return;                                  // schon im Inventar
-        const slot = slots.indexOf(null);
-        if (slot < 0) { socket.emit('buyDenied', { reason: 'full' }); return; }   // erst mit G eine Waffe ablegen
+        const slot = slotForWeapon(w);                                  // Pistole -> 2, sonst -> 1
         const price = me.tester ? 0 : buyPrice(w);
         if (clampMoney(me.money) < price) { socket.emit('buyDenied', { reason: 'money', price }); emitBuyState(socket.id); return; }
         me.money = clampMoney((me.money ?? MONEY_START) - price);
+        if (slots[slot] !== null) addWeaponDrop(me, slots[slot]);      // alte Waffe dieses Slots fällt auf den Boden
         slots[slot] = w;
         setLoadoutSlots(me, slots);
         me.mags[w] = { ammo: WEAPONS[w].magSize, reloadUntil: 0 };
@@ -1536,8 +1543,8 @@ io.on('connection', (socket) => {
         if (Math.hypot(drop.x - me.x, drop.z - me.z) > 6) return;        // Position kommt zeitversetzt -> großer Radius
         const slots = loadoutSlots(me);
         if (slots.includes(drop.w)) { weaponDrops.splice(i, 1); io.emit('weaponPicked', { id, by: socket.id }); return; }
-        const slot = slots.indexOf(null);
-        if (slot < 0) { socket.emit('pickupDenied', { reason: 'full' }); return; }
+        const slot = slotForWeapon(drop.w);                             // Pistole -> 2, sonst -> 1
+        if (slots[slot] !== null) { socket.emit('pickupDenied', { reason: 'slot', slot }); return; }
         weaponDrops.splice(i, 1);
         slots[slot] = drop.w;
         setLoadoutSlots(me, slots);
